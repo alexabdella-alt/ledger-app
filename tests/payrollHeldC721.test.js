@@ -34,7 +34,7 @@ describe("★ the net-pay line a register replaces", () => {
 describe("★ a multi-line entry into a signed month is refused, never held", () => {
   it("so its caller's follow-up can't be skipped by a later re-post", () => {
     const app = readFileSync("src/App.jsx", "utf8");
-    const w = app.slice(app.indexOf("const persistMultiLineEntry = async"), app.indexOf("const persistMultiLineEntry = async") + 4000);
+    const w = app.slice(app.indexOf("const persistMultiLineEntry = async"), app.indexOf("const persistMultiLineEntry = async") + 4400);
     expect(w).not.toMatch(/setPendingSignedPeriodBooking/);
     expect(w).toMatch(/signed_period_booking_refused/);
   });

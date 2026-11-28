@@ -1,5 +1,5 @@
 // ★ C771 — PLAN & BILLING: Stripe's hosted pages do the money; a webhook writes the company's row;
-// the app reads it. Locking stays OFF until billing is switched on.
+// the app reads it. Locking is ON since C781 (2026-11-28).
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
@@ -21,10 +21,15 @@ describe("C771 — what a subscription means", () => {
     expect(billingState({ status: "canceled" }, { now: NOW })).toMatchObject({ kind: "canceled", readOnly: true });
     expect(billingState(null)).toMatchObject({ kind: "none", readOnly: false });
   });
-  it("★★★ NOTHING is locked until billing is switched on — and our own team never is", () => {
-    expect(BILLING_ENFORCED).toBe(false);
+  it("★★★ C781 — billing is switched on: an ended trial locks — and our own team never is", () => {
+    expect(BILLING_ENFORCED).toBe(true);
+    expect(isReadOnly(billingState({ status: "trialing", trial_ends_at: days(-30) }, { now: NOW }), { enforced: false })).toBe(false);
     const expired = billingState({ status: "trialing", trial_ends_at: days(-30) }, { now: NOW });
-    expect(isReadOnly(expired)).toBe(false);
+    expect(isReadOnly(expired)).toBe(true);
+    expect(isReadOnly(billingState({ status: "trialing", trial_ends_at: days(5) }, { now: NOW }))).toBe(false);
+    expect(isReadOnly(billingState({ status: "past_due", plan: "starter" }, { now: NOW }))).toBe(false);
+    expect(isReadOnly(billingState({ status: "canceled" }, { now: NOW }))).toBe(true);
+    expect(isReadOnly(billingState(null))).toBe(false);   // not loaded → never locked
     expect(isReadOnly(expired, { enforced: true })).toBe(true);
     expect(isReadOnly(expired, { enforced: true, reviewer: true })).toBe(false);
   });
@@ -62,7 +67,7 @@ describe("C771 — the page", () => {
   it("★★ wired: the route, the Settings row, the upload lock (behind the switch), the Home reminder", () => {
     const app = readFileSync("src/App.jsx", "utf8");
     expect(app).toContain('{view==="billing" && <BillingView />}');
-    expect(app).toContain("if (isReadOnly(billingState(subscription), { reviewer: !!navSeat?.isReviewerSeat })) { showNotification(READ_ONLY_UPLOAD_COPY");
+    expect(app).toContain(`if (trialLocked) { showNotification(readOnlyCopy(billingNow, "new documents can't be added"), "error"); return; }`);
     expect(readFileSync("src/lib/nav.js", "utf8")).toContain('["billing", "Plan & billing"]');
     expect(readFileSync("src/components/views/DashboardView.jsx", "utf8")).toContain("trial: cockpit ? null : trialReminder(billingStateNow),");
   });
@@ -122,5 +127,26 @@ describe("C771 — migration 102 (held)", () => {
     expect(m).toContain("revoke insert, update, delete on public.subscriptions from anon, authenticated;");
     expect(m).not.toMatch(/drop policy if exists (sub_select|subscriptions_select)/);
     expect(m).toContain("create trigger companies_start_trial after insert on public.companies");
+  });
+});
+
+import { readOnlyCopy } from "../src/lib/billing.js";
+describe("C781 — locked means read-only at every door that adds to the books", () => {
+  const app = readFileSync("src/App.jsx", "utf8");
+  const head = (sig, n = 400) => app.slice(app.indexOf(sig), app.indexOf(sig) + n);
+  it("★★★ the lock is worked out after the subscription is loaded (not before it exists)", () => {
+    expect(app.indexOf("const [subscription, setSubscription] = useState(null);")).toBeLessThan(app.indexOf("const trialLocked = isReadOnly(billingNow"));
+  });
+  it("★★★ both booking funnels, a statement, the upload and the assistant refuse", () => {
+    expect(head("const persistJournalEntry = async (invoice) => {")).toContain("if (trialLocked) { showNotification(readOnlyCopy(billingNow), \"error\"); return null; }");
+    expect(head("const persistMultiLineEntry = async (entry, { background = false } = {}) => {")).toContain("if (trialLocked) { if (!background) showNotification(readOnlyCopy(billingNow)");
+    expect(head("const handleBankFile = async (file,")).toContain("if (trialLocked) { showNotification(readOnlyCopy(billingNow, \"new statements can't be added\")");
+    expect(head("const handleUniversalUpload = async (files) => {", 700)).toContain("if (trialLocked) {");
+    expect(head("const handleChatSend = async (message) => {", 500)).toContain('readOnlyCopy(billingNow, "the assistant is paused")');
+  });
+  it("★★ the words say what happened and that nothing is lost", () => {
+    expect(readOnlyCopy({ kind: "expired" }, "the assistant is paused")).toBe("Your free trial has ended, so the assistant is paused. Everything you have is still here to see and download — choose a plan in Settings → Plan & billing to keep going.");
+    expect(readOnlyCopy({ kind: "canceled" })).toMatch(/^Your plan is canceled, so nothing new can be added\./);
+    expect(trialReminder({ kind: "canceled" })).toMatchObject({ urgent: true });
   });
 });

@@ -5,13 +5,14 @@
 // that row. Pure here: what the row means for the owner, in words, and whether the company is
 // read-only.
 //
-// ★ ENFORCEMENT IS OFF UNTIL BILLING IS SWITCHED ON. Every company was given a trial row (14 days until C773)
-// at creation (CompanySetup) and nothing ever ended it — so the test companies' trials expired
-// months ago. Locking on that data would lock everyone the moment this shipped. `BILLING_ENFORCED`
-// stays false until Stripe is live and existing companies have been given a fair trial; until then
-// the page and the countdown show, and nothing is locked.
+// ★ C781 — ENFORCEMENT IS ON (operator, 2026-11-28: "trials should lock when they end"). It was off
+// while the test companies' old trial rows had long expired; Stripe went live 2026-11-27 and every
+// company was reset to a fresh 30-day trial ending Dec 27, 2026, so nobody is locked today.
+// LOCKED = everything stays readable and downloadable, but nothing new goes in: no uploads, no
+// statements, no entries (the two booking funnels refuse), and the assistant is paused. A paid plan
+// (or Stripe still retrying a failed card — `past_due`) is never locked; our own team never is.
 // ═════════════════════════════════════════════════════════════════════════════
-export const BILLING_ENFORCED = false;
+export const BILLING_ENFORCED = true;
 // ★ C773 — THE FREE TRIAL IS 30 DAYS (operator, 2026-11-24: "a full 30 days, they need a month"). The
 // database trigger (migration 103) and CompanySetup use the same number; the Terms say the same.
 export const TRIAL_DAYS = 30;
@@ -96,10 +97,10 @@ export function billingHeadline(state) {
 export function billingSub(state) {
   switch (state && state.kind) {
     case "trial": return "Everything works during the trial. Choose a plan any time — you won't be charged until the trial ends.";
-    case "expired": return "You can still see and download everything. Choose a plan to keep adding documents.";
+    case "expired": return "You can still see and download everything. Choose a plan to keep adding to your books and using the assistant.";
     case "active": return "Change your card, switch plans, cancel, or download invoices in Manage billing.";
     case "past_due": return "Update your card in Manage billing — your books keep working while Stripe tries again.";
-    case "canceled": return "You can still see and download everything. Choose a plan to start again.";
+    case "canceled": return "You can still see and download everything. Choose a plan to start adding to your books again.";
     default: return "Choose a plan to get started.";
   }
 }
@@ -110,10 +111,14 @@ export function trialReminder(state) {
   if (state.kind === "trial" && state.daysLeft != null && state.daysLeft <= 3) {
     return { text: `Your free trial ends in ${plural(state.daysLeft, "day")} — choose a plan to keep everything running.`, urgent: false };
   }
-  if (state.kind === "expired") return { text: "Your free trial has ended — choose a plan to keep adding documents.", urgent: true };
+  if (state.kind === "expired") return { text: "Your free trial has ended — choose a plan to keep adding to your books.", urgent: true };
+  if (state.kind === "canceled") return { text: "Your plan is canceled — choose a plan to start adding to your books again.", urgent: true };
   if (state.kind === "past_due") return { text: "Your last payment didn't go through — update your card to keep your plan.", urgent: true };
   return null;
 }
 
-export const READ_ONLY_UPLOAD_COPY = "Your free trial has ended, so new documents can't be added. Everything you have is still here — choose a plan in Settings → Plan & billing to keep going.";
+// The words, by what the owner was trying to do; a canceled plan says so rather than "trial".
+const ended = (state) => (state && state.kind === "canceled" ? "Your plan is canceled" : "Your free trial has ended");
+export const readOnlyCopy = (state, what = "nothing new can be added") => `${ended(state)}, so ${what}. Everything you have is still here to see and download — choose a plan in Settings → Plan & billing to keep going.`;
+export const READ_ONLY_UPLOAD_COPY = readOnlyCopy({ kind: "expired" }, "new documents can't be added");
 export const BILLING_OFF_COPY = "Billing isn't switched on yet — nothing to pay for now.";
