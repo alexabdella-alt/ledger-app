@@ -13,7 +13,8 @@ import { buildPendingConfirmation, describeDestructiveAction } from "../src/lib/
 import { AI_ALLOWED_ACTIONS, AI_DESTRUCTIVE_ACTIONS } from "../src/lib/aiCapabilities.js";
 import { payFromOptions, OWN_MONEY } from "../src/lib/payFrom.js";
 import { renderViewHtml } from "./helpers/renderView.jsx";
-import ReceiptsToAdd from "../src/components/ReceiptsToAdd.jsx";
+import { ReceiptCard, RECEIPTS_KIND } from "../src/components/StackCards.jsx";
+import { homeQuestionItems } from "../src/lib/questionStack.js";
 
 const CHART = [
   { code: "1000", name: "Cash", category: "Assets", system_role: "cash" },
@@ -187,28 +188,27 @@ describe("C755 — Receipts to add", () => {
     expect(isToldPurchase(told("x"))).toBe(true);
   });
 
-  it("★★ Home renders the list with one-tap add and 'I don't have one'; nothing when there's nothing", () => {
-    const ctx = { invoices: base, docLibrary: [doc("b4")], attachReceipt: () => {}, waiveReceipt: () => {}, isViewer: false };
-    const h = renderViewHtml(ReceiptsToAdd, ctx).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
-    expect(h).toContain('aria-label="Receipts to add"');
-    expect(h).toContain("4 receipts to add");
-    expect((h.match(/data-receipt-add/g) || []).length).toBe(3);   // three shown…
-    expect(h).toContain("Show 1 more");                               // …and the rest one tap away
+  // C796 — each receipt is a card in Home's one stack of questions (last: nothing waits on them).
+  it("★★ each receipt is a card with one-tap add and 'I don't have one'; none when there's nothing", () => {
+    const items = receiptsToAdd({ invoices: base, docs: [doc("b4")], today: "2026-11-27" });
+    expect(items.length).toBe(4);
+    const its = homeQuestionItems([], [], { receipts: items });
+    expect(its.map((x) => x.type)).toEqual(["receipt", "receipt", "receipt", "receipt"]);
+    const told = items.find((x) => x.told) || items[0];
+    const h = renderViewHtml(() => <ReceiptCard x={told} onAnswer={() => {}} />, {}).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
+    expect(h).toContain(RECEIPTS_KIND);                                 // the assistant's guide names "Receipts to add"
+    expect(h).toContain(`Do you have the receipt for ${told.vendor}`);
+    expect(h).toContain("data-receipt-add");
     expect(h).toContain("I don't have one");
-    expect(h).toContain("you said the receipt is coming");
+    if (told.told) expect(h).toContain("you said the receipt is coming");
     expect(h).toMatch(/accept="image\/\*,\.pdf,\.heic,\.heif"/);
     expect(h).not.toMatch(/capture=/);                                // camera AND library on a phone
-    expect(renderViewHtml(ReceiptsToAdd, { ...ctx, invoices: [] })).toBe("");
-    expect(renderViewHtml(ReceiptsToAdd, { ...ctx, isViewer: true })).toBe("");
+    expect(receiptsToAdd({ invoices: [], docs: [], today: "2026-11-27" })).toEqual([]);
     const dash = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    // C794 — one Home for everyone: the bank questions and the waiting list up top, the receipts below
-    expect((dash.match(/<ReceiptsToAdd \/>/g) || []).length).toBe(1);
+    expect(dash).not.toMatch(/<ReceiptsToAdd|<PersonalSort/);
     expect(dash).not.toMatch(/cockpit/);
-    // C785 → C790 — the owner's bank questions come first: up top, under the bank sync
-    expect(dash.indexOf("<OwnerBankLines />")).toBeGreaterThan(-1);
-    expect(dash.indexOf("<OwnerBankLines />")).toBeLessThan(dash.indexOf("<ReceiptsToAdd />"));
-    expect(dash.indexOf("<HomeWaitingList navTo={navTo} />")).toBeLessThan(dash.indexOf("<ReceiptsToAdd />"));
   });
+
 });
 
 describe("C755 — the app and the assistant are wired", () => {

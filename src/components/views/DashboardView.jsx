@@ -8,8 +8,6 @@ import { plainWriteError } from "../../lib/plainWriteError";
 import { homeWaitingList, ownerNeedHeadline, WAIT } from "../../lib/homeWaiting";
 import { useCompletenessState, statementNeedsFrom } from "./MonthStatus";
 import { trialReminder } from "../../lib/billing";
-import ReceiptsToAdd from "../ReceiptsToAdd";
-import PersonalSort from "../PersonalSort";   // C779
 import AddToHomeScreen from "../AddToHomeScreen";
 import Icon from "../Icon";
 import { createPortal } from "react-dom";
@@ -770,10 +768,7 @@ export default function DashboardView() {
 
               {/* U6 (C380) — the Ask box left Home: Ask is in the menu. */}
 
-              {/* ★ C755 — receipts still to add: purchases told to the assistant, and recent spending of $75+ */}
-              <ReceiptsToAdd />
-              {/* ★ C779 — "Were these personal?": a mixed account sorted in one tap a week */}
-              <PersonalSort />
+              {/* ★ C755 receipts to add and C779 "Were these personal?" are cards in the stack up top (C796) */}
 
               {/* ★ C770 — on a phone, until it's installed or dismissed: how to put Shadow on the home screen */}
               <AddToHomeScreen />
@@ -834,7 +829,7 @@ export function HomeWaitingList({ navTo }) {
     heldQuestions: heldQuestions || [], heldUnreadable: heldUnreadable || [], heldPartial: heldPartial || [],
     heldInbound: Array.isArray(heldInbound) ? heldInbound : [], canDecideMail: !!(isAdmin || isOwner),
     bankMatch, taxDeadline: dl, taxEstimateText, overdueBills, overdueTotal, dueSoonBills, lateInvoices,
-    recurringSuggestions: Array.isArray(recurringSuggestions) ? recurringSuggestions : [],
+    recurringSuggestions: [],   // C796 — "set it up as a regular charge?" is a card in the stack up top
     heldStatements: heldStatementQuestions({ intakeRows: Array.isArray(intakeRows) ? intakeRows : [], bankAccounts: Array.isArray(bankAccounts) ? bankAccounts : [], uploadQueue: uploadQueue || [] }),   // C588
     uploadQueue: uploadQueue || [], hasAccountant: hasAttester !== false,   // C574 — defaults to "has one" while unknown
     ownerBankLines: bankQuestionCards.length,   // C641

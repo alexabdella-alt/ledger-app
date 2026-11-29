@@ -81,8 +81,9 @@ describe("C779 — what the answer writes", () => {
 
 describe("C779 — wired in", () => {
   it("★★★ Home shows the card; the app recodes to Owner's Draw through persistRecode and saves a rule per vendor", () => {
-    const home = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    expect(home).toContain("<PersonalSort />");
+    // C796 — the card is in Home's stack (OwnerBankLines), saved through sortPersonalCharges
+    const stack = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
+    expect(stack).toContain("() => sortPersonalCharges(list, ids)");
     const a = readFileSync("src/App.jsx", "utf8");
     const i = a.indexOf("const sortPersonalCharges = async");
     const block = a.slice(i, a.indexOf("};", a.indexOf("return true;", i)));
@@ -119,21 +120,27 @@ describe("C780 — what to keep back from a payment", () => {
 });
 
 import { renderViewHtml } from "./helpers/renderView.jsx";
-import PersonalSort from "../src/components/PersonalSort.jsx";
+import { PersonalCard } from "../src/components/StackCards.jsx";
+import { homeQuestionItems } from "../src/lib/questionStack.js";
 import { todayLocal } from "../src/lib/format.js";
-describe("C779 — the card on Home", () => {
+// C796 — "Were these personal?" is a card in Home's one stack of questions (no panel of its own).
+describe("C779 — the card on Home (in the stack, C796)", () => {
   const today = todayLocal();   // the card reads the LOCAL date — a UTC date fails this test every evening
-  const ctx = { invoices: [e(1, "NETFLIX.COM", 15.49, today), e(2, "KROGER #512", 84.10, today), e(3, "UBER EATS", 31, today)], rules: [], sortPersonalCharges: () => {}, isViewer: false };
+  const invoices = [e(1, "NETFLIX.COM", 15.49, today), e(2, "KROGER #512", 84.10, today), e(3, "UBER EATS", 31, today)];
+  const items = personalCandidates({ invoices, rules: [], today });
   it("★★★ lists each charge ticked as personal, one Save, and the separate-account tip", () => {
-    const h = renderViewHtml(PersonalSort, ctx).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
+    const h = renderViewHtml(() => <PersonalCard items={items} onAnswer={() => {}} />, {}).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
     expect(h).toContain("Were these personal?");
     expect((h.match(/data-personal-item=/g) || []).length).toBe(3);
     expect((h.match(/checked=""/g) || []).length).toBe(3);
     expect(h).toContain("Save — 3 personal");
     expect(h).toContain("a separate free checking account just for the business");
   });
-  it("★★ nothing for a view-only teammate, or when fewer than a batch are waiting", () => {
-    expect(renderViewHtml(PersonalSort, { ...ctx, isViewer: true })).toBe("");
-    expect(renderViewHtml(PersonalSort, { ...ctx, invoices: ctx.invoices.slice(0, 1) })).toBe("");
+  it("★★ one card in the stack when a batch is due; none when fewer are waiting", () => {
+    expect(personalSortDue(items)).toBe(true);
+    expect(homeQuestionItems([], [], { personal: items }).map((x) => x.type)).toEqual(["personal"]);
+    expect(personalSortDue(items.slice(0, 1))).toBe(false);
+    const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
+    expect(src).toContain("return sortPersonalCharges && personalSortDue(all) ? all.slice(0, PERSONAL_SHOW) : [];");
   });
 });

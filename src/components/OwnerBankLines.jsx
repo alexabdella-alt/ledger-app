@@ -5,6 +5,10 @@ import { bankLineQuestion, BANK_CHAT_COPY } from "../lib/bankLineChat";
 import { bankCategoryLabel } from "../lib/bankCategories";
 import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY } from "../lib/questionStack";
 import { ClarificationCard } from "./ClarificationFlow";
+import { RecurringCard, ReceiptCard, PersonalCard } from "./StackCards";
+import { personalCandidates, personalSortDue, PERSONAL_SHOW } from "../lib/personalSort";
+import { receiptsToAdd } from "../lib/toldPurchase";
+import { todayLocal, fmtMoney } from "../lib/format";
 import Icon from "./Icon";
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -95,13 +99,19 @@ const STACK_CSS = `
   .sc-qmeter-fill{transition:none}
 }`;
 
-const OUT_MS = 260;   // the slide-away; the next card is already in place underneath
+const OUT_MS = 260;
+const PERSONAL_TITLE = "Were these personal?";   // the slide-away; the next card is already in place underneath
 
 export default function OwnerBankLines() {
-  const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, clarificationQueue, setClarificationQueue, uploadQueue } = useERP();
+  const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, clarificationQueue, setClarificationQueue, uploadQueue,
+    recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, invoices, docLibrary, attachReceipt, waiveReceipt, rules, sortPersonalCharges } = useERP();
   const chart = CHART_OF_ACCOUNTS || [];
   const groups = React.useMemo(() => ownerLineGroups(statementExceptions || [], { chart }), [statementExceptions, chart]);
-  const items = React.useMemo(() => homeQuestionItems(clarificationQueue || [], groups), [clarificationQueue, groups]);
+  // C796 — the rest of what Home asks: repeating charges, the weekly personal sort, receipts still to add
+  const personal = React.useMemo(() => { const all = personalCandidates({ invoices: invoices || [], rules: rules || [], today: todayLocal() }); return sortPersonalCharges && personalSortDue(all) ? all.slice(0, PERSONAL_SHOW) : []; }, [invoices, rules, sortPersonalCharges]);
+  const receipts = React.useMemo(() => (attachReceipt ? receiptsToAdd({ invoices: invoices || [], docs: docLibrary || [], today: todayLocal() }) : []), [invoices, docLibrary, attachReceipt]);
+  const items = React.useMemo(() => homeQuestionItems(clarificationQueue || [], groups, { recurring: acceptRecurringSuggestion ? (Array.isArray(recurringSuggestions) ? recurringSuggestions : []) : [], personal, receipts }),
+    [clarificationQueue, groups, recurringSuggestions, acceptRecurringSuggestion, personal, receipts]);
   const [done, setDone] = React.useState([]);          // { key, text, total, count } — saved this visit
   const [pending, setPending] = React.useState([]);    // { key, label, total, count } — answered, saving behind the stack
   const [failed, setFailed] = React.useState({});      // key → why it came back
@@ -167,12 +177,25 @@ export default function OwnerBankLines() {
     });
   };
 
+  // C796 — any other card: move on at once, run the save, then the outcome (or the card comes back, saying so)
+  const answer = (it, label, fn, okText, failText) => {
+    begin(it, label);
+    (async () => { let ok = false; try { ok = await fn(); } catch { ok = false; } if (ok) finish(it, okText); else fail(it, failText); })();
+  };
+  const answerRecurring = (it, choice) => (choice === "yes"
+    ? answer(it, STACK_COPY.recurringSaving(it.r.vendor), () => acceptRecurringSuggestion(it.r), STACK_COPY.recurringDone(it.r.vendor), STACK_COPY.recurringFailed)
+    : answer(it, STACK_COPY.recurringDeclined(it.r.vendor), async () => { dismissRecurringSuggestion && dismissRecurringSuggestion(it.r, false); return true; }, STACK_COPY.recurringDeclined(it.r.vendor), STACK_COPY.recurringFailed));
+  const answerReceipt = (it, choice, file) => (choice === "add"
+    ? answer(it, STACK_COPY.receiptSaving, () => attachReceipt(file, it.x.entry), STACK_COPY.receiptDone(it.x.vendor), STACK_COPY.receiptFailed)
+    : answer(it, STACK_COPY.receiptWaived(it.x.vendor), () => waiveReceipt(it.x.entry), STACK_COPY.receiptWaived(it.x.vendor), STACK_COPY.receiptFailed));
+  const answerPersonal = (it, list, ids) => answer(it, STACK_COPY.personalSaving, () => sortPersonalCharges(list, ids), STACK_COPY.personalDone(ids.size), STACK_COPY.personalFailed);
+
   const openNow = new Set(items.map((x) => x.key));
   const pendingKeys = pending.map((x) => x.key);
   // a bank group stays listed until the bank lines reload, so a saved one is hidden by its key; a document question
   // is open while it is unresolved — and if a refused booking puts it back, it is open (and unsorted) again
-  const bankDone = done.filter((d) => d.key.startsWith("bank:")).map((d) => d.key);
-  const counted = done.filter((d) => d.key.startsWith("bank:") || !openNow.has(d.key));
+  const bankDone = done.filter((d) => !d.key.startsWith("doc:")).map((d) => d.key);   // C796 — every kind but a document question is hidden by its key once saved
+  const counted = done.filter((d) => !d.key.startsWith("doc:") || !openNow.has(d.key));
   const failedFirst = Object.keys(failed);
   const ordered = stackOrder(items, { skipped, doneKeys: [...bankDone, ...pendingKeys] });
   const open = [...ordered.filter((x) => failedFirst.includes(x.key)), ...ordered.filter((x) => !failedFirst.includes(x.key))];
@@ -181,12 +204,14 @@ export default function OwnerBankLines() {
   if (!open.length && !pending.length && !leaving && hidden) return null;
   const saving = pending.length ? pending[pending.length - 1] : null;
   const last = counted.length ? counted[counted.length - 1].text : null;
-  const hasDoc = open.some((x) => x.type === "doc");
+  const hasDoc = open.some((x) => x.type !== "bank");   // anything but bank lines → "A few quick questions"
   const onSkip = (key) => setSkipped((s) => [...s.filter((k) => k !== key), key]);
   const top = open[0];
   const behind = Math.min(2, Math.max(0, open.length - 1));
   const card = { background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 16, padding: "18px 20px", boxShadow: "0 8px 24px rgba(0,0,0,0.10)" };
-  const leavingTitle = leaving ? (leaving.it.type === "doc" ? STACK_COPY.docTitle(leaving.it.item.invoice) : bankLineQuestion(leaving.it.g)) : "";
+  const titleOf = (it) => it.type === "doc" ? STACK_COPY.docTitle(it.item.invoice) : it.type === "bank" ? bankLineQuestion(it.g)
+    : it.type === "recurring" ? it.r.vendor : it.type === "receipt" ? `${it.x.vendor} · ${fmtMoney(it.x.amount)}` : PERSONAL_TITLE;
+  const leavingTitle = leaving ? titleOf(leaving.it) : "";
 
   // ── all caught up (only once every save has landed) ──
   if (!top && !leaving && !pending.length) {
@@ -237,6 +262,9 @@ export default function OwnerBankLines() {
             {top.type === "doc"
               ? <>{failed[top.key] && <div data-card-note style={{ fontSize: 12.5, color: "var(--sc-warning)", marginBottom: 8 }}>{failed[top.key]}</div>}
                   <ClarificationCard item={top.item} bare {...docHandlers(top)} onSkip={open.length > 1 ? () => onSkip(top.key) : undefined} /></>
+              : top.type === "recurring" ? <RecurringCard r={top.r} note={failed[top.key] || null} onAnswer={(c) => answerRecurring(top, c)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
+              : top.type === "receipt" ? <ReceiptCard x={top.x} note={failed[top.key] || null} onAnswer={(c, f) => answerReceipt(top, c, f)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
+              : top.type === "personal" ? <PersonalCard items={top.items} note={failed[top.key] || null} onAnswer={(list, ids) => answerPersonal(top, list, ids)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : <GroupChat g={top.g} chart={chart} interpret={interpretBankLineAnswer} initialNote={failed[top.key] || null} autoFocus={typedLast}
                   onAnswer={(result, said, typed) => answerBank(top, result, said, typed)} onSkip={() => onSkip(top.key)} canSkip={open.length > 1} />}
           </div>

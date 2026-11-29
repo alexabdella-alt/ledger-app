@@ -142,7 +142,7 @@ import SettingsView from "./components/views/SettingsView";
 import TeamView from "./components/views/TeamView";
 import BillingView from "./components/views/BillingView";
 import { billingState, isReadOnly, trialReminder, readOnlyCopy, BILLING_OFF_COPY } from "./lib/billing";
-import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, hasLiveBankConnection, feedLineCounts, BANK_FEED_COPY } from "./lib/bankFeed";
+import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, hasLiveBankConnection, feedLineCounts, bankOpeningPlan, BANK_OPENING_COPY, BANK_FEED_COPY } from "./lib/bankFeed";
 import { openPlaidLink } from "./lib/plaidLink";
 import { ownerLinePlan, ownerLineGroups, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
 import { fileKnownMerchants, knownMerchant } from "./lib/merchantDirectory";
@@ -2476,7 +2476,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     });
     if (!res?.ok) {
       showNotification(`We couldn't set up ${s.vendor} as a recurring charge — nothing was created. ${plainWriteError(res?.error, "")}`.trim(), "error");
-      return;
+      return false;   // C796 — the stack brings the card back
     }
     logAudit("recurring_created", `Recurring set up from detected pattern: ${s.vendor} ~$${s.avgAmount}/mo → ${s.gl_name || s.gl_code}`, null, { vendor: s.vendor, amount: s.avgAmount, gl_code: s.gl_code, gl_name: s.gl_name, frequency: "monthly" });
     try {
@@ -2486,6 +2486,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     dismissedRecurringRef.current.add(s.vendorKey);
     setRecurringSuggestions(prev => prev.filter(x => x.vendorKey !== s.vendorKey));
     showNotification(`Recurring set up: ${s.vendor} ~${fmtApprox(s.avgAmount)}/mo ✓`);
+    return true;
   };
   // "No thanks" → never suggest this vendor again. "Remind me later" → just hide for now.
   const dismissRecurringSuggestion = (s, remindLater = false) => {
@@ -7960,7 +7961,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       if (error) return bankConnections;   // table may not exist yet (migration 104) — keep what we have
       setBankConnections(data || []);
       // C784 — what came in, so Settings can say "72 received · 54 waiting for a look"
-      const { data: fl, error: flErr } = await supabase.from("bank_feed_lines").select("connection_id, status, date").eq("company_id", cid).in("status", ["handed", "new"]).limit(10000);
+      const { data: fl, error: flErr } = await supabase.from("bank_feed_lines").select("connection_id, feed_account_id, amount, status, date").eq("company_id", cid).in("status", ["handed", "new"]).limit(10000);
       if (!flErr) setBankFeedLineRows(fl || []);
       return data || [];
     } catch (e) { console.warn("[bank-feed] connections not loaded:", e?.message || e); return bankConnections; }
@@ -8067,6 +8068,31 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     bankAutoSyncedRef.current = currentCompany.id;
     syncBankFeedsRef.current?.({ quiet: true });
   }, [companyDataLoaded, currentCompany?.id, bankConnections]);
+
+  // ★★ C796 — A CONNECTED BANK SETS THE STARTING BALANCES ITSELF. The first sync used to propose the starting
+  // balance in memory only (a reload lost it, and the connection was already marked "given"), and a card's was never
+  // proposed — so a synced company sat on "Confirm your starting balances" with cash below zero. Now, once every line
+  // the bank sent has been taken in and no starting position exists, it is posted from the bank (bankOpeningPlan:
+  // today's balance less what came in since the start) — once per company per visit; audited; redone in Settings.
+  const bankOpeningTriedRef = useRef(null);
+  useEffect(() => {
+    if (!companyDataLoaded || !currentCompany?.id || openingPosted || isViewer || trialLocked) return;
+    if ((openingBalances || []).some((b) => b && b.posted)) return;
+    if (bankOpeningTriedRef.current === currentCompany.id) return;
+    const plan = bankOpeningPlan({ connections: bankConnections, lines: bankFeedLineRows, bankAccounts, cutoffDate, today: todayLocal() });
+    if (!plan) return;
+    bankOpeningTriedRef.current = currentCompany.id;
+    (async () => {
+      // something already booked before the start would double-count — leave it for a person (the checklist stays)
+      if (preCutoffActivity(invoices, plan.asOf).length) return;
+      if (!cutoffDate) { const okc = await saveCutoffDate(plan.asOf); if (!okc) return; }
+      const ok = await postOpeningBalances(plan.balances, { asOf: plan.asOf });
+      if (!ok) return;
+      setPendingOpeningProposal(null);
+      logAudit("opening_balance_from_bank", `Starting balances set from the connected bank as of ${plan.asOf}: ${plan.accounts.map((a) => `${a.name} ${fmtSignedMoney(a.amount)}${a.owed ? " owed" : ""}`).join(", ")}`, null, { asOf: plan.asOf, balances: plan.balances });
+      showNotification(BANK_OPENING_COPY.set(plan.accounts));
+    })();
+  }, [companyDataLoaded, currentCompany?.id, openingPosted, openingBalances, bankConnections, bankFeedLineRows, bankAccounts, cutoffDate]); // eslint-disable-line
 
   const connectBank = async () => {
     if (trialLocked) { showNotification(readOnlyCopy(billingNow, "a new bank can't be connected"), "error"); return; }

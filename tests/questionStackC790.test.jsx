@@ -188,7 +188,7 @@ describe("C790 — the upload follow-up questions ride the same stack", () => {
   });
   it("★ a document question put back after a refused booking is open again, not counted as sorted", () => {
     const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
-    expect(src).toContain('const counted = done.filter((d) => d.key.startsWith("bank:") || !openNow.has(d.key));');
+    expect(src).toContain('const counted = done.filter((d) => !d.key.startsWith("doc:") || !openNow.has(d.key));');
   });
 });
 
@@ -305,5 +305,43 @@ describe("C795 — open or paid is read from the payments", () => {
   it("★ without the ledger (no `settled`), the flag is all there is", () => {
     expect(classifyTxn(bill, { apCode: "2000", arCode: "1100" }).settleAction).toBe(null);
     expect(classifyTxn({ ...bill, payment_status: null }, { apCode: "2000", arCode: "1100" }).settleAction).toBe("pay");
+  });
+});
+
+// ★ C796 — every question on Home in the one stack (operator: "shouldn't we have this in the cards section?
+// Otherwise it's just questions all over the screen. Same with the receipts thing below.")
+import { recurringQuestion, receiptQuestion } from "../src/lib/questionStack.js";
+describe("C796 — one stack for everything Home asks", () => {
+  const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
+  const dash = readFileSync("src/components/views/DashboardView.jsx", "utf8");
+  it("★★★ the order: documents, bank lines, repeating charges, the personal sort, receipts last", () => {
+    const its = homeQuestionItems([{ id: "d1", invoice: { vendor: "Roma", amount: 10 } }], [{ key: "g1", total: -5, count: 1 }], {
+      recurring: [{ vendorKey: "tectra", vendor: "Tectra Inc" }], personal: [{ entryId: "p1", amount: 9 }], receipts: [{ entryId: "r1", vendor: "Kroger", amount: 80 }] });
+    expect(its.map((x) => x.type)).toEqual(["doc", "bank", "recurring", "personal", "receipt"]);
+    expect(its.find((x) => x.type === "receipt").count).toBe(0);   // a receipt doesn't count as a transaction filed
+  });
+  it("★★ the words", () => {
+    expect(recurringQuestion({ vendor: "Tectra Inc", minAmount: 500, maxAmount: 500, avgAmount: 500, count: 3 })).toBe("Tectra Inc has charged you $500.00 every month for the last 3 months. Set it up as a regular charge, so it's always expected?");
+    expect(receiptQuestion({ vendor: "Tectra Inc", amount: 500 })).toBe("Do you have the receipt for Tectra Inc · $500.00?");
+    expect(STACK_COPY.recurringSaving("Tectra Inc")).not.toMatch(/\bset up\b(?! Tectra)/);   // present tense while saving
+  });
+  it("★★★ each card answers through the same instant-but-exact path: on at once, a failed save comes back", () => {
+    const i = src.indexOf("const answer = (it, label, fn, okText, failText) => {");
+    const block = src.slice(i, src.indexOf("};", i) + 2);
+    expect(block).toContain("begin(it, label);");
+    expect(block).toContain("if (ok) finish(it, okText); else fail(it, failText);");
+    expect(src).toContain("() => acceptRecurringSuggestion(it.r)");
+    expect(src).toContain("() => attachReceipt(file, it.x.entry)");
+    expect(src).toContain("() => waiveReceipt(it.x.entry)");
+    expect(src).toContain("() => sortPersonalCharges(list, ids)");
+    // the writers say whether they landed (the recurring one returned nothing before)
+    const app = readFileSync("src/App.jsx", "utf8");
+    const a = app.slice(app.indexOf("const acceptRecurringSuggestionOnce = async (s) => {"), app.indexOf("const dismissRecurringSuggestion"));
+    expect(a).toContain("return false;   // C796");
+    expect(a).toContain("return true;");
+  });
+  it("★★ off the rest of Home: no receipts panel, no personal panel, no regular-charge rows on the waiting list", () => {
+    expect(dash).not.toMatch(/<ReceiptsToAdd|<PersonalSort/);
+    expect(dash).toContain("recurringSuggestions: [],   // C796");
   });
 });

@@ -37,7 +37,7 @@ const ordered = (body, ...marks) => {
 describe("Home's recurring suggestion card persists through the one writer", () => {
   const body = fn("const acceptRecurringSuggestionOnce = async (s) => {", "const dismissRecurringSuggestion");
   it("writes through persistChatRecurring, and the ✓ follows the verdict", () => {
-    ordered(body, "const res = await persistChatRecurring({", "if (!res?.ok) {", "nothing was created", "return;", "showNotification(`Recurring set up:");
+    ordered(body, "const res = await persistChatRecurring({", "if (!res?.ok) {", "nothing was created", "return false;", "showNotification(`Recurring set up:", "return true;");   // C796 — the stack reads the verdict
   });
   it("no in-memory rule is minted any more", () => {
     expect(body).not.toMatch(/setRecurring\(prev => \[newRec/);

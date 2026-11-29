@@ -120,6 +120,44 @@ export function bankSaysLines(connections = [], bankAccounts = []) {
   return out;
 }
 
+// ★★ C796 — THE STARTING BALANCE OF A CONNECTED ACCOUNT, FROM THE BANK (operator: "confirm starting balances is
+// still appearing — should that really be the case when we have the bank synced?"). The bank says what the account
+// holds TODAY and sends every transaction since the start; so the starting balance is today's balance less everything
+// that came in, plus everything that went out (lines are stored money-in positive). For a card the bank's balance is
+// what is OWED, so the sign turns: owed at the start = owed today + money in (payments) - money out (charges).
+// Read from the stored lines (handed or still waiting — booked or not), so it is right whatever is still being
+// answered. Waits while lines are still being taken in, or while a fed account has no balance yet.
+// -> { asOf, balances {gl_code: amount}, accounts:[{ name, amount, owed }] } | null.
+export function bankOpeningPlan({ connections = [], lines = [], bankAccounts = [], cutoffDate = null, today = null } = {}) {
+  const fed = [];
+  for (const c of connections || []) {
+    if (!c || c.status === "disconnected") continue;
+    for (const a of c.accounts || []) if (a && a.kind && a.bank_account_id) fed.push({ c, a });
+  }
+  if (!fed.length || fed.some((x) => x.a.current == null)) return null;
+  if ((lines || []).some((l) => l && l.status === "new")) return null;   // still being taken in
+  const of = (x) => (lines || []).filter((l) => l && l.connection_id === x.c.id && String(l.feed_account_id) === String(x.a.feed_account_id)
+    && (l.status === "handed" || l.status === "new") && (!cutoffDate || String(l.date) >= String(cutoffDate)));
+  const dates = fed.flatMap((x) => of(x).map((l) => String(l.date))).sort();
+  const asOf = cutoffDate || dates[0] || today;
+  if (!asOf) return null;
+  const balances = {}, accounts = [];
+  for (const x of fed) {
+    const ba = (bankAccounts || []).find((b) => String(b.id) === String(x.a.bank_account_id));
+    if (!ba || !ba.gl_code) continue;
+    const moved = of(x).reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    const owed = x.a.kind === "credit_card";
+    const amount = round2(owed ? Number(x.a.current) + moved : Number(x.a.current) - moved);
+    balances[String(ba.gl_code)] = round2((balances[String(ba.gl_code)] || 0) + amount);
+    accounts.push({ name: feedAccountName(x.a, x.c.institution_name), amount, owed });
+  }
+  return accounts.length ? { asOf, balances, accounts } : null;
+}
+const fmtAmt = (n) => `${n < 0 ? "-" : ""}$${Math.abs(Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const BANK_OPENING_COPY = {
+  set: (accounts = []) => `Starting balances set from your bank — ${accounts.map((a) => `${a.name}: ${fmtAmt(a.amount)}${a.owed ? " owed" : ""}`).join(", ")}.`,
+};
+
 // ★ C795 — the balance each company account's bank reported, for accounts a live connection feeds:
 // bank_account_id → { amount, institution, owed }. Settings shows it (read-only) instead of a typed balance.
 export function connectedBalances(connections = []) {

@@ -30,11 +30,27 @@ export function stackOrder(groups = [], { skipped = [], doneKeys = [] } = {}) {
 // holds a booking until it is answered; the dangerous ones first, C264's urgency order), then the bank
 // lines grouped by vendor. A document question is open while it is unresolved — so a booking that is
 // refused and puts its card back (C728) shows again; a bank group is open until the owner answers it.
-export function homeQuestionItems(clarificationQueue = [], bankGroups = []) {
+// ★ C796 (operator: "There are some separate questions here — shouldn't we have this in the cards section? Otherwise
+// it's just questions all over the screen. Same with the receipts thing below.") — and the rest of what Home asks:
+// a charge that repeats every month ("set it up as a regular charge?"), the weekly "were these personal?", and the
+// receipts still to add (last: nothing waits on them). One stack, one meter; the waiting list keeps only alerts.
+export function homeQuestionItems(clarificationQueue = [], bankGroups = [], { recurring = [], personal = [], receipts = [] } = {}) {
   const docs = sortByUrgency((clarificationQueue || []).filter((c) => c && !c.resolved))
     .map((c) => ({ key: `doc:${c.id}`, type: "doc", item: c, total: Math.abs(Number(c.invoice && c.invoice.amount) || 0), count: 1 }));
   const bank = (bankGroups || []).filter(Boolean).map((g) => ({ key: `bank:${g.key}`, type: "bank", g, total: g.total, count: g.count || 1 }));
-  return [...docs, ...bank];
+  const rec = (recurring || []).filter(Boolean).map((r) => ({ key: `recurring:${r.vendorKey || r.id || r.vendor}`, type: "recurring", r, total: 0, count: 0 }));
+  const pers = (personal || []).length ? [{ key: `personal:${personal.map((p) => p.entryId).join(",")}`, type: "personal", items: personal, total: personal.reduce((t, p) => t + Math.abs(Number(p.amount) || 0), 0), count: personal.length }] : [];
+  const rcpt = (receipts || []).filter(Boolean).map((x) => ({ key: `receipt:${x.entryId}`, type: "receipt", x, total: 0, count: 0 }));
+  return [...docs, ...bank, ...rec, ...pers, ...rcpt];
+}
+// The question on a regular-charge card, and on a receipt card.
+export function recurringQuestion(r = {}) {
+  const flat = Math.abs((Number(r.maxAmount) || 0) - (Number(r.minAmount) || 0)) < 0.5;
+  const range = flat ? fmtMoney(r.avgAmount) : `${fmtMoney(r.minAmount)}–${fmtMoney(r.maxAmount)}`;
+  return `${r.vendor} has charged you ${range} every month for the last ${r.count} months. Set it up as a regular charge, so it's always expected?`;
+}
+export function receiptQuestion(x = {}) {
+  return `Do you have the receipt for ${x.vendor} · ${fmtMoney(x.amount)}?`;
 }
 
 // What the meter shows: how many are sorted of all there were this visit, and the dollars filed.
@@ -101,7 +117,15 @@ export function bankOutcomeText(result = {}, count = 1) {
 
 export const STACK_COPY = {
   title: (n) => (n === 1 ? "What was this for?" : "What were these for?"),
-  titleMixed: (n) => (n === 1 ? "One quick question" : "A few quick questions"),   // when a document question is in the stack
+  titleMixed: (n) => (n === 1 ? "One quick question" : "A few quick questions"),   // when anything but bank lines is in the stack
+  recurringYes: "Yes, set it up", recurringNo: "No thanks",
+  recurringSaving: (v) => `Setting up ${v}…`, recurringDone: (v) => `Set up — ${v} is now expected every month.`, recurringDeclined: (v) => `Got it — we won't ask about ${v} again.`,
+  recurringFailed: "That didn't save — nothing was set up. Please try again.",
+  receiptAdd: "Add receipt", receiptNone: "I don't have one",
+  receiptSaving: "Saving the receipt…", receiptDone: (v) => `Receipt saved with ${v}.`, receiptWaived: (v) => `Got it — no receipt for ${v}.`,
+  receiptFailed: "That receipt didn't save — please try again.",
+  personalSaving: "Saving…", personalDone: (n) => (n ? `Sorted — ${n} recorded as personal.` : "Sorted — all kept as business."),
+  personalFailed: "That didn't save — nothing was changed. Please try again.",
   sub: "Just tell us in your own words — a few words is plenty. We'll file it and remember it for next time.",
   meter: ({ answered, total }) => `${answered} of ${total} sorted`,
   filed: ({ dollars, lines }) => (lines ? `${fmtMoney(dollars)} filed · ${lines} transaction${lines === 1 ? "" : "s"}` : ""),
