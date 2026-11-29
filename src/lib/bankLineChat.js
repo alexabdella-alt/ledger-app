@@ -1,0 +1,96 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// ★ C788 — "WHAT WAS THIS FOR?" AS A CONVERSATION (operator, 2026-11-29: "have it ask the user 'what is
+// this for?' and the user can type in what it is … if that's not enough info the chat asks follow up
+// questions … like the CFO is asking them what they spent their money on").
+//
+// Each vendor group on the owner's list is a short conversation: our question, the owner's words, and —
+// only when the words aren't enough — one follow-up at a time. The reading happens in this order:
+//   1. the owner's words, read here (no AI): "personal / for me" → money they took out; a plain
+//      answer the keyword map knows ("utilities", "a client lunch", "software") → that category;
+//   2. otherwise the AI (`converse-bank-line`): an account, "personal", or ONE follow-up question.
+// Pure here: the question, the local reading, the AI's context and the reading of its reply.
+// ═════════════════════════════════════════════════════════════════════════════
+import { fmtMoney } from "./format.js";
+import { answerToAccount } from "./clarify.js";
+import { notExpenseAnswer, notIncomeAnswer } from "./bookingDirection.js";
+import { glIsExpense, glIsRevenue } from "./gl.js";
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const shortDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${MON[Number(m[2]) - 1]} ${Number(m[3])}` : ""; };
+const shortMonth = (d) => { const m = /^(\d{4})-(\d{2})/.exec(String(d || "")); return m ? MON[Number(m[2]) - 1] : ""; };
+
+// The CFO's question for a vendor group.
+export function bankLineQuestion(g = {}) {
+  const who = g.vendor || "someone we couldn't name";
+  if ((g.count || 1) === 1) {
+    const amt = fmtMoney(Math.abs(Number(g.total) || 0));
+    const when = g.first ? ` on ${shortDate(g.first)}` : "";
+    return g.moneyIn ? `What was the ${amt} that came in from ${who}${when}?` : `What was the ${amt} at ${who}${when} for?`;
+  }
+  const span = g.first && g.last && shortMonth(g.first) !== shortMonth(g.last) ? `, ${shortMonth(g.first)} – ${shortMonth(g.last)}` : "";
+  return g.moneyIn
+    ? `What were the ${g.count} payments that came in from ${who} (${fmtMoney(g.total)}${span})?`
+    : `What were the ${g.count} payments to ${who} (${fmtMoney(g.total)}${span}) for?`;
+}
+
+const PERSONAL_WORDS = /\b(personal|for me\b|for myself|my own|myself|household|for (my|the) (family|kids|wife|husband|partner|house|home)|not (for )?(the )?business|wasn'?t (for )?(the )?business|groceries for (home|the house))\b/i;
+
+// The owner's words, read without the AI. → { kind: "personal" } | { kind: "account", code, name } |
+// { kind: "team", why } (a transfer, card payoff or loan — not spending; our team matches those up) | null.
+export function readAnswerLocally(text, g = {}, { getAccountByRole = () => null, rules = [], chart = [] } = {}) {
+  const t = String(text || "").trim();
+  if (!t) return null;
+  const onChart = (code) => (chart || []).find((a) => String(a.code) === String(code)) || null;
+  if (!g.moneyIn) {
+    if (PERSONAL_WORDS.test(t) || notExpenseAnswer(t) === "owner") return { kind: "personal" };
+    const other = notExpenseAnswer(t);
+    if (other) return { kind: "team", why: other };
+    const m = answerToAccount(t, { getAccountByRole, rules, vendor: g.vendor });
+    const a = m && m.gl_code ? onChart(m.gl_code) : null;
+    if (a && glIsExpense(String(a.code))) return { kind: "account", code: String(a.code), name: a.name };
+    return null;
+  }
+  const notIncome = notIncomeAnswer(t);
+  if (notIncome && notIncome !== "refund") return { kind: "team", why: notIncome };
+  return null;   // money in: what kind of income is the AI's to read (with the chart's income accounts)
+}
+
+// What the AI is told: the transaction, then the conversation so far.
+export function converseContext(g = {}, thread = []) {
+  const head = `${g.moneyIn ? "Money that came IN" : "Money that went OUT"} — ${g.vendor || "unknown"}: ${g.count || 1} payment${(g.count || 1) === 1 ? "" : "s"}, ${fmtMoney(g.total)} in all${g.first ? `, ${g.first}${g.last && g.last !== g.first ? ` to ${g.last}` : ""}` : ""}.`;
+  const lines = [`CFO: ${bankLineQuestion(g)}`];
+  for (const x of thread || []) {
+    if (x && x.who === "owner") lines.push(`Owner: ${x.text}`);
+    else if (x && x.who === "cfo") lines.push(`CFO: ${x.text}`);
+  }
+  return `${head}\n${lines.join("\n")}`;
+}
+export function converseChart(chart = [], moneyIn = false) {
+  return (chart || []).filter((a) => a && a.code && (moneyIn ? glIsRevenue : glIsExpense)(String(a.code)) && !/^71[05]0$/.test(String(a.code))).map((a) => `${a.code} - ${a.name}`).join("\n");
+}
+
+// The AI's reply → the same shapes as the local reading, or { kind: "question", text }. An account that
+// isn't on the chart (or of the wrong kind) is not taken — we ask instead of guessing.
+export const FALLBACK_QUESTION = "Could you say a little more — what did it get the business?";
+export function readConverseReply(parsed, g = {}, { chart = [] } = {}) {
+  if (!parsed || typeof parsed !== "object") return { kind: "question", text: FALLBACK_QUESTION };
+  if (parsed.personal === true && !g.moneyIn) return { kind: "personal" };
+  const a = parsed.gl_code != null ? (chart || []).find((c) => String(c.code) === String(parsed.gl_code).trim()) : null;
+  if (a && (g.moneyIn ? glIsRevenue : glIsExpense)(String(a.code)) && !/^71[05]0$/.test(String(a.code))) return { kind: "account", code: String(a.code), name: a.name, why: parsed.reasoning || null };
+  const q = typeof parsed.question === "string" ? parsed.question.trim() : "";
+  return { kind: "question", text: q && q.length < 240 ? q : FALLBACK_QUESTION };
+}
+
+export const BANK_CHAT_COPY = {
+  placeholder: "Tell us in your own words — e.g. “last month's electric bill”",
+  send: "Send",
+  thinking: "Reading that…",
+  guess: (name) => `Yes — ${name}`,
+  personal: "It was personal",
+  askTeam: "Not sure — ask our team",
+  filed: (name, n) => `Got it — filed ${n === 1 ? "it" : `all ${n}`} under ${name}. We'll remember this one.`,
+  filedPersonal: (n) => `Got it — ${n === 1 ? "it's" : `all ${n} are`} recorded as money you took out (not business spending).`,
+  sentTeam: "Sent to our team — we'll sort it out.",
+  teamWhy: { card: "That's paying off a card, not new spending — our team will match it up.", loan: "That's a loan payment — our team will split out any interest.", transfer: "That's money moved between your accounts — our team will match it up.", owner: "That's money you put in or took out — our team will record it.", loan_in: "That's loan money — our team will record it.", refund: "A refund — our team will match it to what it refunds." },
+  couldNot: "Sorry — I couldn't read that just now. Try again in a moment.",
+};

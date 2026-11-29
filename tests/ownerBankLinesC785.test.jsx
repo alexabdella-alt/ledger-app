@@ -4,8 +4,6 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { ownerLineGroups, categoryChoices, ownerLinePlan, PERSONAL_CHOICE, LEAVE_CHOICE, ASK_TEAM_CHOICE, ASKED_TEAM_REASON, OWNER_LINES_COPY } from "../src/lib/bankLineSort.js";
 import { statementExceptionCopy } from "../src/lib/workbench.js";
-import { renderViewHtml } from "./helpers/renderView.jsx";
-import OwnerBankLines from "../src/components/OwnerBankLines.jsx";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const CHART = [
@@ -117,24 +115,4 @@ describe("C785 — wired in", () => {
   });
 });
 
-describe("C785 — the list on Home", () => {
-  const recent = new Date(Date.now() - 3600000).toISOString();
-  const exc = [line("McDonald's", -12, "2026-11-10", { created_at: recent }), line("McDonald's", -12, "2026-10-10", { created_at: recent }), line("Madison Bicycle Shop", -500, "2026-11-19", { ai_gl_code: "7150", created_at: recent })];
-  const ctx = { statementExceptions: exc, CHART_OF_ACCOUNTS: CHART, getAccountByRole: (r) => (r === "owners_draw" ? { code: "3300", name: "Owner's Draw" } : null), answerBankLines: () => {}, isViewer: false, navSeat: { isReviewerSeat: false } };
-  it("★★★ one row per vendor, the guess picked, 'personal' offered, one Save naming what it adds", () => {
-    const h = renderViewHtml(OwnerBankLines, ctx).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
-    expect(h).toContain("What were these for?");
-    expect((h.match(/data-owner-line-group=/g) || []).length).toBe(2);
-    expect(h).toContain("2 times");
-    expect(h).toMatch(/<option value="6400" selected="">Travel &amp; Entertainment<\/option>/);
-    expect(h).toContain("Personal (money I took out)");
-    expect(h).toContain("Save — add 2 to your books");
-    expect(h).toContain("Not sure — ask our team");
-    expect(h).toContain("your answer is what we need");
-  });
-  it("★★ nothing on the accountant's seat, for a view-only teammate, or with nothing to ask", () => {
-    expect(renderViewHtml(OwnerBankLines, { ...ctx, navSeat: { isReviewerSeat: true } })).toBe("");
-    expect(renderViewHtml(OwnerBankLines, { ...ctx, isViewer: true })).toBe("");
-    expect(renderViewHtml(OwnerBankLines, { ...ctx, statementExceptions: [] })).toBe("");
-  });
-});
+// The list on Home became a conversation in C788 — its render tests live in tests/bankLineChatC788.test.jsx.

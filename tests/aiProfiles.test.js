@@ -23,11 +23,11 @@ const ALL_PROFILES = [
   "extract-invoices-batch", "code-invoices-batch", "parse-bank-csv",
   "parse-bank-pdf", "categorize-bank", "extract-contract", "explain-unknown-doc",
   "match-transactions", "screen-ap", "parse-payroll", "parse-qbo",
-  "narrate-ar-aging", "interpret-freetext-gl",
+  "narrate-ar-aging", "interpret-freetext-gl", "converse-bank-line",
 ];
 
 describe("registry — a server profile exists for every migrated call kind", () => {
-  it("has all 20 profiles, each with a server-owned model + max_tokens + string system", () => {
+  it("has all 21 profiles, each with a server-owned model + max_tokens + string system", () => {
     for (const key of ALL_PROFILES) {
       const p = PROFILES[key];
       expect(p, `profile ${key} missing`).toBeTruthy();
@@ -171,6 +171,7 @@ describe("data slots stay inert — injection payloads can't override instructio
       ["categorize-bank", { CHART: "6500 - Tech", TRANSACTIONS: `[{"desc":"${INJECT}"}]` }],
       ["extract-invoices-batch", { BUSINESS_NAME: INJECT, BUSINESS_ALIASES: "" }],
       ["interpret-freetext-gl", { CONTEXT: INJECT, CHART: "6500 - Tech" }],
+      ["converse-bank-line", { CONTEXT: INJECT, CHART: "6500 - Tech" }],   // C788 — the owner's typed words are data
     ];
     for (const [profile, slots] of cases) {
       const { payload } = buildAnthropicPayload(profile, { slots, messages: [] });
