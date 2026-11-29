@@ -125,7 +125,7 @@ export const NAV_SECTION_SETTINGS = { id: "settings", label: "Settings", items: 
 const ROWLESS_LABELS = { "settings-more": "More settings", money: "Money", ask: "Ask", dashboard: "Home", "send-invoice": "Send Invoice", detail: "the transaction", add: "New entry", admin: "Admin", matching: "Matching", contracts: "Contracts", legal: "Legal" };
 export function viewLabel(viewId) {
   const v = String(viewId || "");
-  const rows = [...NAV_SECTIONS, NAV_SECTION_REVIEW, NAV_SECTION_SETTINGS].flatMap((s) => s.items).concat(REVIEW_TOOLS);
+  const rows = [...NAV_SECTIONS, NAV_SECTION_REVIEW, NAV_SECTION_SETTINGS].flatMap((s) => s.items).concat(REVIEW_TOOLS);   // "review" reads "Review" (the screen's own name)
   const hit = rows.find(([id]) => id === v);
   return hit ? hit[1] : (ROWLESS_LABELS[v] || null);
 }
@@ -167,23 +167,17 @@ export const ALL_VIEW_IDS = [
 ];
 
 
-// Is this session sitting in the REVIEWER seat (the cockpit) or the CLIENT seat?
-// - the accountant role → cockpit (C758: NOT `admin`, which is a full-access partner or assistant).
-// - platform admins → cockpit, so Support Mode can still reach every surface
-//   (mirrors the `is_company_member` platform-admin bypass, Option A).
-// - `previewAsOwner` → the client seat REGARDLESS of role: the demo toggle. It
-//   changes only what is rendered, never the role and never write permission.
-// ★ C758 — AN "ADMIN" TEAMMATE IS A PARTNER OR ASSISTANT, NOT OUR REVIEW TEAM. Since C741 the Team
-// screen's "Full access — a partner or assistant who helps run the books" invites with role `admin`,
-// and `admin` sat in the reviewer seat (via canAttestPeriod) — so the owner's business partner
-// landed in the accountant's workbench (account numbers, Review, Bank Import) instead of the owner's
-// app. The cockpit is for the Shadow team (platform admins) and the legacy `accountant` role only.
-// What a role may WRITE is unchanged (the database decides that); this is only which app it sees.
-export const REVIEWER_SEAT_ROLES = ["accountant"];
-export function isReviewerSeat({ role = "owner", isPlatformAdmin = false, previewAsOwner = false } = {}) {
-  if (previewAsOwner) return false;
-  return REVIEWER_SEAT_ROLES.includes(role) || !!isPlatformAdmin;
-}
+// ★★★ C792 — THERE IS NO ACCOUNTANT VIEW ANY MORE (operator, 2026-11-29: "Let's scrap the 'accountant view' for
+// anything. It's too confusing. I (the app admin) should have enough access to see everything and any errors but it
+// doesn't need to be a completely different view"). Everyone — the owner, a partner, the legacy `accountant` role,
+// and the Shadow team — sees the ONE app the owner sees. The platform admin gets two more rows at the foot of the
+// same menu: "Team queue" (the Review screen: what owners sent us, lines that need matching, sign-offs, unusual
+// activity) and "Admin" (every client, errors and alerts) — and may open any screen. What a role may WRITE is
+// unchanged; the database decides that. `isReviewerSeat` stays so its callers keep compiling: it is always false.
+export const REVIEWER_SEAT_ROLES = [];
+export function isReviewerSeat() { return false; }
+// The platform admin's extra rows (C792).
+export const NAV_SECTION_ADMIN = { id: "admin", label: null, items: [["review", "Team queue"], ["admin", "Admin"]] };
 
 // THE nav description for a seat. Pure — the chrome renders straight from it.
 //   seat          "reviewer" | "client"
@@ -194,8 +188,8 @@ export function isReviewerSeat({ role = "owner", isPlatformAdmin = false, previe
 // the chrome from the CURRENT view, so setup rows are present exactly while you are
 // standing in them. Settings itself is NOT part of the seat boundary: a client owns
 // their own company profile, taxes and audit trail, and always has.
-export function visibleNav({ role = "owner", isPlatformAdmin = false, previewAsOwner = false, inSettings = false, currentView = null } = {}) {
-  const reviewer = isReviewerSeat({ role, isPlatformAdmin, previewAsOwner });
+export function visibleNav({ role = "owner", isPlatformAdmin = false, inSettings = false, currentView = null } = {}) {
+  const reviewer = isReviewerSeat();
   // C729 — on the owner's seat Taxes is a main place, so standing on it doesn't open the Settings rows
   if (!reviewer && (currentView === "tax" || currentView === "tax1099")) inSettings = false;
   // C636 — the owner gets the four-place menu; the accountant keeps every row (C312/C320).
@@ -203,7 +197,7 @@ export function visibleNav({ role = "owner", isPlatformAdmin = false, previewAsO
   if (reviewer) sections.push(NAV_SECTION_REVIEW);
   // The Admin panel is its own unlabelled section at the foot — a platform-admin
   // tool, deliberately not filed under any of the bookkeeping headings.
-  if (reviewer && isPlatformAdmin) sections.push({ id: "admin", label: null, items: [["admin", "Admin"]] });
+  if (isPlatformAdmin) sections.push(NAV_SECTION_ADMIN);   // C792 — the same menu, two more rows
   if (inSettings) {
     // C636 — on the owner's seat the single "Settings" row opens up into its pages while you are in them.
     if (!reviewer) sections.splice(sections.findIndex((s) => s.id === "settings-entry"), 1);
@@ -217,7 +211,7 @@ export function visibleNav({ role = "owner", isPlatformAdmin = false, previewAsO
     seat: reviewer ? "reviewer" : "client",
     isReviewerSeat: reviewer,
     sections,
-    viewIds: reviewer ? ALL_VIEW_IDS : CLIENT_VIEW_IDS,
+    viewIds: reviewer || isPlatformAdmin ? ALL_VIEW_IDS : CLIENT_VIEW_IDS,   // C792 — the admin may open any screen
   };
 }
 
@@ -242,7 +236,7 @@ export function activeNavItem(view, { booksFilter = "all", seat = "reviewer" } =
 export function canSeeView(viewId, opts = {}) {
   const v = String(viewId || "");
   if (!v) return false;
-  if (v === "admin") return !!opts.isPlatformAdmin && isReviewerSeat(opts);
+  if (v === "admin") return !!opts.isPlatformAdmin;
   return visibleNav(opts).viewIds.includes(v);
 }
 
@@ -256,9 +250,4 @@ export function navRedirect(viewId, opts = {}) {
 // no jargon, no blame — it says who has it and where you are, and nothing else.
 export const GATED_VIEW_REDIRECT_COPY = "Our team looks after that part — here's your home page.";
 
-// The demo toggle's own labels, so the copy tests can pin them.
-export const PREVIEW_AS_OWNER_ENTER_LABEL = "Preview as owner";
-export const PREVIEW_AS_OWNER_EXIT_LABEL = "Viewing as owner — switch back";
-// C753 — the same toggle on a phone, short enough that the top bar fits the screen.
-export const PREVIEW_AS_OWNER_ENTER_SHORT = "Owner";
-export const PREVIEW_AS_OWNER_EXIT_SHORT = "Owner ✕";   // C756 — shorter still, so the top bar has room
+// C792 — the "Preview as owner" toggle is gone: there is one app.

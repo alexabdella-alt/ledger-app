@@ -21,7 +21,7 @@ describe("★★ the navigate action is seat-gated (structure)", () => {
     expect(gate).toBeGreaterThan(-1);
     expect(first).toBeGreaterThan(gate);
     expect(block.slice(gate, gate + 400)).toMatch(/setView\("home"\)/);
-    expect(block).toMatch(/seatOpts = \{ role: userRole, isPlatformAdmin, previewAsOwner \}/);
+    expect(block).toMatch(/seatOpts = \{ role: userRole, isPlatformAdmin \}/);   // C792 — no preview toggle
   });
   it("the refusal names whose screen it is (existing) or says it could not find it (unknown) — never 'Opened'", () => {
     const refusal = block.slice(block.indexOf("if (!canSeeView(target, seatOpts))"), block.indexOf("} else {"));

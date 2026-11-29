@@ -7,7 +7,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import NavIcon, { NAV_ICON_IDS } from "../src/components/NavIcon.jsx";
 import CompanySwitcher from "../src/components/CompanySwitcher.jsx";
-import { CLIENT_NAV_SECTIONS, PREVIEW_AS_OWNER_ENTER_SHORT, PREVIEW_AS_OWNER_EXIT_SHORT, PREVIEW_AS_OWNER_EXIT_LABEL } from "../src/lib/nav.js";
+import { CLIENT_NAV_SECTIONS } from "../src/lib/nav.js";
 import { renderViewHtml } from "./helpers/renderView.jsx";
 import SettingsView from "../src/components/views/SettingsView.jsx";
 
@@ -34,10 +34,8 @@ describe("C753 — nothing may widen the page on a phone", () => {
     expect(h).toMatch(/Signed in as <b[^>]*>owner@example\.com<\/b>/);
     expect(h).toMatch(/>Sign out<\/button>/);
   });
-  it("★ the preview toggle has a short label on a phone", () => {
-    expect(PREVIEW_AS_OWNER_ENTER_SHORT.length).toBeLessThan(12);
-    expect(PREVIEW_AS_OWNER_EXIT_SHORT.length).toBeLessThan(PREVIEW_AS_OWNER_EXIT_LABEL.length);
-    expect(app).toMatch(/<span className="sc-show-narrow">\{previewAsOwner \? PREVIEW_AS_OWNER_EXIT_SHORT : PREVIEW_AS_OWNER_ENTER_SHORT\}<\/span>/);
+  it("★ C792 — the preview toggle is gone (one app for everyone)", () => {
+    expect(app).not.toMatch(/PREVIEW_AS_OWNER|previewAsOwner/);
   });
 });
 

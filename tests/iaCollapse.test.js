@@ -4,7 +4,7 @@ import {
   visibleNav, isReviewerSeat, canSeeView, navRedirect,
   ALL_VIEW_IDS, CLIENT_VIEW_IDS, BOOKS_GROUP, SETTINGS_VIEW_IDS,
   NAV_SECTIONS, NAV_SECTION_REVIEW, NAV_SECTION_SETTINGS, REVIEW_TOOLS, sectionViewIds, activeNavItem,
-  GATED_VIEW_REDIRECT_COPY, PREVIEW_AS_OWNER_ENTER_LABEL, PREVIEW_AS_OWNER_EXIT_LABEL,
+  GATED_VIEW_REDIRECT_COPY,
   MONEY_GROUP, NAV_ACTIONS,
 } from "../src/lib/nav.js";
 import { heldPayrollCards, matchingCard, PAYROLL_HOLD_PREFIX } from "../src/lib/waitingOnYou.js";
@@ -31,28 +31,22 @@ const navItems = (nav) => nav.sections.flatMap(s => s.items.map(([id]) => id));
 const CLIENT_ROLES = ["owner", "viewer", "member"];      // every non-reviewer role the DB allows (+ the app's dead "member")
 const REVIEWER_ROLES = ["admin", "accountant"];          // exactly is_company_reviewer (migration 051)
 
-describe("(1) the seat IS the attestation boundary — one gate, not two", () => {
-  // ★ C758 — NO LONGER THE SAME GATE, ON PURPOSE. Since C741 "Full access" on the Team screen invites
-  // a partner or assistant with role `admin`; tying the seat to `canAttestPeriod` put them in the
-  // accountant's workbench. The cockpit is the accountant role and the Shadow team (platform admins);
-  // an admin teammate gets the owner's app. Who may SIGN is still canAttestPeriod (the database's call).
-  it("★★ the accountant role sits in the cockpit; an admin (full-access partner) does NOT", () => {
-    expect(isReviewerSeat({ role: "accountant" })).toBe(true);
-    expect(isReviewerSeat({ role: "admin" })).toBe(false);
-    expect(canAttestPeriod("admin")).toBe(true);   // what the role may do is unchanged
-    for (const role of CLIENT_ROLES) expect(isReviewerSeat({ role })).toBe(false);
-  });
-  it("a platform admin keeps the cockpit whatever their company role (Support Mode)", () => {
-    for (const role of CLIENT_ROLES) {
-      expect(isReviewerSeat({ role })).toBe(false);
-      expect(isReviewerSeat({ role, isPlatformAdmin: true })).toBe(true);
+describe("(1) one app for everyone — the seat is not an attestation boundary (C792)", () => {
+  // ★★★ C792 — operator, 2026-11-29: "Let's scrap the 'accountant view' for anything. It's too confusing." No role sits
+  // in a cockpit. Who may SIGN is still canAttestPeriod (the database's call) — that never depended on the menu.
+  it("★★★ no role, and not the Shadow team, sits in a separate view", () => {
+    for (const role of [...CLIENT_ROLES, ...REVIEWER_ROLES]) {
+      expect([role, isReviewerSeat({ role })]).toEqual([role, false]);
+      expect([role, isReviewerSeat({ role, isPlatformAdmin: true })]).toEqual([role, false]);
     }
+    expect(canAttestPeriod("admin")).toBe(true);   // what the role may do is unchanged
+    expect(canAttestPeriod("accountant")).toBe(true);
   });
 });
 
-describe("(2) visibleNav truth table — every view id, both seats", () => {
+describe("(2) visibleNav truth table — every view id: an owner, and the Shadow team (C792)", () => {
   const client = { role: "owner" };
-  const reviewer = { role: "accountant" };
+  const reviewer = { role: "owner", isPlatformAdmin: true };   // C792 — the Shadow team: the owner's app, any screen
 
   it("★ C636 — the owner's menu is four places and Settings (operator, 2026-11-12: brain dead simple)", () => {
     // C313/C314 gave the owner the accountant's eight record rows; C636 folds the lists into ONE
@@ -76,28 +70,17 @@ describe("(2) visibleNav truth table — every view id, both seats", () => {
     }
   });
 
-  it("★★ the accountant keeps every list as a row; the owner reaches the same lists through Money (C320 → C636)", () => {
-    // C320 kept one sidebar for both seats. C636 (operator's call) gives the owner four places;
-    // what must still hold is that the owner can OPEN everything the accountant's rows show,
-    // except the review layer.
-    const cpa = navItems(visibleNav(reviewer));
-    expect(cpa).toEqual(["home", "books", "ap", "ar", "customers", "vendors", "docs", "reports", "ask", "review"]);   // C731 — Ask, as the owner has it
-    for (const v of cpa.filter((x) => x !== "review" && x !== "ask")) expect([v, canSeeView(v, client)]).toEqual([v, true]);
-    expect(navItems(visibleNav({ ...reviewer, isPlatformAdmin: true }))).toEqual([...cpa, "admin"]);
-    expect(visibleNav(reviewer).sections.map(s => s.label)).toEqual([null, null]);
+  it("★★ the Shadow team has the owner's menu plus 'Team queue' and 'Admin' (C792)", () => {
+    expect(navItems(visibleNav(reviewer))).toEqual([...navItems(visibleNav(client)), "review", "admin"]);
+    for (const v of ["books", "ap", "ar", "customers", "vendors", "docs", "reports"]) expect([v, canSeeView(v, client)]).toEqual([v, true]);
   });
 
-  it("★★ the workbench is NOT gone — it moved off the sidebar and behind the review layer", () => {
-    // "We don't need all these tabs" is about TABS. A reviewer can still OPEN every
-    // cockpit screen (the route guard is unchanged)…
+  it("★★ the workbench is NOT gone — the Shadow team opens it from the Team queue, never from a menu row", () => {
     for (const v of ["bank", "recon", "matching", "payroll", "contracts", "send-invoice", "add"])
       expect([v, canSeeView(v, reviewer)]).toEqual([v, true]);
-    // …none of them is a sidebar row for ANY seat…
-    const rows = navItems(visibleNav({ ...reviewer, isPlatformAdmin: true }));
+    const rows = navItems(visibleNav(reviewer));
     for (const v of ["bank", "recon", "matching", "payroll", "contracts", "send-invoice", "add"])
       expect([v, rows.includes(v)]).toEqual([v, false]);
-    // …and the four review TOOLS are one list, read by the Review screen's strip and by
-    // activeNavItem alike, so a CPA on Reconcile sees Review lit rather than nothing.
     expect(REVIEW_TOOLS.map(([id]) => id)).toEqual(["bank", "recon", "matching", "payroll"]);
     for (const [id] of REVIEW_TOOLS) expect([id, activeNavItem(id)]).toEqual([id, "review"]);
   });
@@ -148,15 +131,12 @@ describe("(2) visibleNav truth table — every view id, both seats", () => {
   });
 
   it("★ the Settings rows appear only while you are standing in Settings", () => {
-    expect(navItems(visibleNav(reviewer))).not.toContain("coa");
-    const inSettings = visibleNav({ ...reviewer, inSettings: true });
-    expect(navItems(inSettings)).toContain("coa");
+    expect(navItems(visibleNav(reviewer))).not.toContain("team");
+    const inSettings = visibleNav({ ...client, inSettings: true });
+    expect(navItems(inSettings)).toContain("team");
     expect(inSettings.sections.at(-1).label).toBe("Settings");
-    // A client owns their own setup — Settings was never part of the seat boundary.
-    expect(navItems(visibleNav({ ...client, inSettings: true }))).toContain("tax");
     // Team stays owner-only, exactly as the old sub-nav had it.
-    expect(navItems(visibleNav({ ...client, inSettings: true }))).toContain("team");
-    expect(navItems(visibleNav({ ...reviewer, inSettings: true }))).not.toContain("team");
+    expect(navItems(visibleNav({ role: "admin", inSettings: true }))).not.toContain("team");
   });
 
   it("★★ ONE VOCABULARY — every label, both seats, passes the zero-accounting-knowledge bar", () => {
@@ -168,9 +148,10 @@ describe("(2) visibleNav truth table — every view id, both seats", () => {
     for (const opts of [client, reviewer, { ...reviewer, isPlatformAdmin: true }])
       for (const [, label] of visibleNav(opts).sections.flatMap(s => s.items))
         expect([label, containsOwnerJargon(label)]).toEqual([label, false]);
-    const labels = visibleNav(reviewer).sections.flatMap(s => s.items).map(([, l]) => l);
+    const labels = [...NAV_SECTIONS, ...visibleNav(reviewer).sections].flatMap(s => s.items).map(([, l]) => l);
     expect(labels).toContain("Bills to pay");
     expect(labels).toContain("Money owed to you");
+    expect(labels).toContain("Team queue");
     expect(labels).not.toContain("Payables");
     expect(labels).not.toContain("Receivables");
     // The bar itself still has teeth (the C314 plural fix).
@@ -191,8 +172,8 @@ describe("(2) visibleNav truth table — every view id, both seats", () => {
 
   it("EVERY view id resolves the same way for both seats — the full table", () => {
     const table = ALL_VIEW_IDS.map(v => [v, canSeeView(v, client), canSeeView(v, reviewer)]);
-    // A reviewer can open everything except the platform-admin panel.
-    for (const [v, , rev] of table) expect([v, rev]).toEqual([v, v !== "admin"]);
+    // C792 — the Shadow team can open everything, the Admin panel included.
+    for (const [v, , rev] of table) expect([v, rev]).toEqual([v, true]);
     // A client can open exactly the declared client set — no more, no less.
     const clientOk = table.filter(([, cli]) => cli).map(([v]) => v).sort();
     expect(clientOk).toEqual([...new Set(CLIENT_VIEW_IDS)].sort());
@@ -212,7 +193,7 @@ describe("(2) visibleNav truth table — every view id, both seats", () => {
     // it from the review layer, a client cannot reach it at all.
     const clientRows = navItems(visibleNav(client));
     for (const v of workbench) expect([v, clientRows.includes(v)]).toEqual([v, false]);
-    const reviewerRows = navItems(visibleNav(reviewer));
+    const reviewerRows = navItems(visibleNav(reviewer));   // C792 — the Shadow team's Team queue row
     for (const v of workbench) expect([v, reviewerRows.includes(v)]).toEqual([v, false]);
     expect(reviewerRows).toContain("review");
     expect(clientRows).not.toContain("review");
@@ -232,10 +213,11 @@ describe("(2) visibleNav truth table — every view id, both seats", () => {
     for (const v of ["", null, undefined, "some-future-tab"]) expect(canSeeView(v, client)).toBe(false);
   });
 
-  it("the admin panel needs BOTH a platform admin and a cockpit seat", () => {
+  it("the admin panel needs a platform admin — any company role (C792: no cockpit seat any more)", () => {
     expect(canSeeView("admin", { role: "accountant" })).toBe(false);
+    expect(canSeeView("admin", { role: "owner" })).toBe(false);
     expect(canSeeView("admin", { role: "accountant", isPlatformAdmin: true })).toBe(true);
-    expect(canSeeView("admin", { role: "accountant", isPlatformAdmin: true, previewAsOwner: true })).toBe(false);
+    expect(canSeeView("admin", { role: "owner", isPlatformAdmin: true })).toBe(true);
   });
 });
 
@@ -250,8 +232,8 @@ describe("(3) route guard — a stale link goes Home, never to an error", () => 
     for (const v of CLIENT_VIEW_IDS) expect([v, navRedirect(v, client)]).toEqual([v, null]);
     expect(navRedirect("home", client)).toBeNull();       // and Home can never redirect to itself
   });
-  it("a reviewer is never redirected off a workbench surface", () => {
-    for (const v of BOOKS_GROUP) expect([v, navRedirect(v, { role: "accountant" })]).toEqual([v, null]);   // C758 — an accountant (admin is a partner now)
+  it("the Shadow team is never redirected off a workbench surface", () => {
+    for (const v of BOOKS_GROUP) expect([v, navRedirect(v, { role: "owner", isPlatformAdmin: true })]).toEqual([v, null]);   // C792
   });
   it("the bounce copy assumes zero accounting knowledge", () => {
     expect(containsOwnerJargon(GATED_VIEW_REDIRECT_COPY)).toBe(false);
@@ -260,33 +242,12 @@ describe("(3) route guard — a stale link goes Home, never to an error", () => 
   });
 });
 
-describe("(4) 'Preview as owner' renders the client seat without changing the role", () => {
-  const reviewer = { role: "accountant" };
-  it("a reviewer previewing gets the EXACT client nav", () => {
-    const previewing = visibleNav({ ...reviewer, previewAsOwner: true });
-    expect(previewing.seat).toBe("client");
-    expect(previewing.sections).toEqual(visibleNav({ role: "owner" }).sections);
-    expect(previewing.viewIds).toEqual(visibleNav({ role: "owner" }).viewIds);
-  });
-  it("a platform admin previewing loses the Admin tab too (it's a preview, not a costume)", () => {
-    const previewing = visibleNav({ role: "accountant", isPlatformAdmin: true, previewAsOwner: true });
-    expect(navItems(previewing)).toEqual(navItems(visibleNav({ role: "owner" })));
-    expect(navItems(previewing)).not.toContain("admin");
-  });
-  it("switching back restores the cockpit — the role never moved", () => {
-    expect(visibleNav({ ...reviewer, previewAsOwner: true }).seat).toBe("client");
-    expect(visibleNav({ ...reviewer, previewAsOwner: false }).seat).toBe("reviewer");
-    // The attestation predicate is untouched by the toggle — preview is a lens, not a demotion.
-    expect(canAttestPeriod(reviewer.role)).toBe(true);
-  });
-  it("preview does NOT let a client seat see more (it can only ever subtract)", () => {
-    expect(navItems(visibleNav({ role: "owner", previewAsOwner: true })))
-      .toEqual(navItems(visibleNav({ role: "owner" })));
-  });
-  it("both toggle labels are plain language and say plainly that it's a preview", () => {
-    expect(containsOwnerJargon(PREVIEW_AS_OWNER_ENTER_LABEL)).toBe(false);
-    expect(containsOwnerJargon(PREVIEW_AS_OWNER_EXIT_LABEL)).toBe(false);
-    expect(PREVIEW_AS_OWNER_EXIT_LABEL).toMatch(/switch back/i);
+describe("(4) C792 — no 'Preview as owner': there is one app", () => {
+  it("a role sees the same app as the owner (only the Shadow team adds two rows)", () => {
+    for (const role of ["accountant", "admin", "viewer"]) {
+      expect(visibleNav({ role }).sections.find((x) => x.id === "main")).toEqual(visibleNav({ role: "owner" }).sections.find((x) => x.id === "main"));
+      expect(visibleNav({ role }).seat).toBe("client");
+    }
   });
 });
 

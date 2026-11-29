@@ -11,10 +11,10 @@ import { containsOwnerJargon } from "../src/lib/clarify.js";
 // looks after that part" — by the alert that had just told them to do it.
 // ═════════════════════════════════════════════════════════════════════════════
 const owner = { role: "owner" };
-const cpa = { role: "accountant" };
+const cpa = { role: "owner", isPlatformAdmin: true };   // C792 — no accountant view: the Shadow team (platform admin) opens any screen
 
 describe("★★ notificationTarget resolves the door for the seat", () => {
-  it("a reviewer-only link lands the owner on Home, and the accountant on the screen", () => {
+  it("a team-only link lands the owner on Home, and the platform admin on the screen", () => {
     for (const view of ["recon", "bank", "review", "matching"]) {
       expect(notificationTarget({ link_view: view }, owner)).toEqual({ kind: "view", view: "home" });
       expect(notificationTarget({ link_view: view }, cpa)).toEqual({ kind: "view", view });
@@ -55,7 +55,7 @@ describe("★ every generated notification is safe for whoever opens the bell", 
   });
   it("the click handler consults the seat (no bare setView(n.link_view))", () => {
     expect(app).not.toMatch(/setView\(n\.link_view\)/);
-    expect(app).toMatch(/const target = notificationTarget\(n, \{ role: userRole, isPlatformAdmin, previewAsOwner \}\)/);
+    expect(app).toMatch(/const target = notificationTarget\(n, \{ role: userRole, isPlatformAdmin \}\)/);
   });
   it("the bell's empty state uses the owner's words", () => {
     expect(app).not.toContain("taxes, anomalies, and reviews");

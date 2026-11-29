@@ -22,9 +22,8 @@ describe("the owner's menu", () => {
       expect([v, activeNavItem(v, { seat: "client" })]).toEqual([v, "money"]);
     }
   });
-  it("the accountant's menu keeps every list, plus Ask (C731), and their lists highlight themselves", () => {
-    expect(rows(visibleNav({ role: "accountant" }))).toEqual(["home", "books", "ap", "ar", "customers", "vendors", "docs", "reports", "ask", "review"]);
-    expect(activeNavItem("ap", { seat: "reviewer" })).toBe("ap");
+  it("★ C792 — the accountant role gets the owner's menu (there is no accountant view)", () => {
+    expect(rows(visibleNav({ role: "accountant" }))).toEqual(["home", "money", "tax", "reports", "ask", "settings"]);
   });
   it("★ in Settings, the owner sees four rows (C638; C729 — Taxes moved to the main menu; C771 — Plan & billing) — and every setup page is still openable", () => {
     const r = rows(visibleNav({ ...owner, inSettings: true }));
@@ -35,10 +34,10 @@ describe("the owner's menu", () => {
       expect([v, activeNavItem(v, { seat: "client" })]).toEqual([v, v === "tax1099" ? "tax" : "settings-more"]);
     }
   });
-  it("the accountant's Settings keeps every row", () => {
-    const r = rows(visibleNav({ role: "accountant", inSettings: true }));
-    for (const v of ["coa", "opening-balances", "rules", "recurring", "tax1099", "audit", "onboard"]) expect(r).toContain(v);
-    expect(r).not.toContain("settings-more");
+  it("★ C792 — the Shadow team's Settings is the owner's four rows too (every page still opens from More settings)", () => {
+    const r = rows(visibleNav({ role: "owner", isPlatformAdmin: true, inSettings: true }));
+    expect(r).toContain("settings-more");
+    expect(r).not.toContain("coa");
   });
   it("★ Ask is an action that opens the assistant, not a page", () => {
     expect(NAV_ACTIONS).toEqual(["ask"]);

@@ -88,10 +88,10 @@ describe("(1) no client-visible screen offers a control the client cannot follow
     const src = read("DetailView");
     expect(src).toMatch(/setVendorFilter\(selectedInvoice\.vendor\);[\s\S]{0,80}setView\("books"\)/);
     expect(src).not.toMatch(/setView\("invoices"\)/);
-    // …and "books" is genuinely reachable: a row on the accountant's sidebar, and on the owner's
-    // seat one of the lists the Money row opens and highlights (C636).
+    // …and "books" is genuinely reachable: one of the lists the Money row opens and highlights (C636).
+    // C792 — there is no accountant sidebar any more; everyone has the owner's menu.
     const rows = (nav) => nav.sections.flatMap((s) => s.items.map(([id]) => id));
-    expect(rows(visibleNav({ role: "accountant" }))).toContain("books");
+    expect(visibleNav({ role: "owner" }).viewIds).toContain("books");
     expect(rows(visibleNav({ role: "owner" }))).toContain("money");
     expect(activeNavItem("books", { seat: "client" })).toBe("money");
   });

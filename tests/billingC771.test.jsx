@@ -47,7 +47,7 @@ describe("C771 — what a subscription means", () => {
 });
 
 describe("C771 — the page", () => {
-  const ctx = (extra) => ({ subscription: { status: "trialing", trial_ends_at: days(9) }, startCheckout: () => {}, openBillingPortal: () => {}, isOwner: true, ...extra });
+  const ctx = (extra) => ({ subscription: { status: "trialing", trial_ends_at: new Date(Date.now() + 9 * 86400000).toISOString() /* the real clock: the page reads it */ }, startCheckout: () => {}, openBillingPortal: () => {}, isOwner: true, ...extra });
   it("★★ on a trial: the status and a 'Choose' button per plan; no Manage billing yet", () => {
     const h = renderViewHtml(BillingView, ctx()).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
     expect(h).toContain('data-billing-status="trial"');

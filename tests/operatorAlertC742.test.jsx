@@ -56,7 +56,7 @@ describe("the operator's top-bar badge", () => {
     expect(operatorBadgeState({ failed: ["uploads (boom)"] })).toEqual({ tone: "unknown", text: "Couldn't check clients", short: "Couldn't check" });
     expect(operatorBadgeState({ loading: true })).toBe(null);
   });
-  it("only the platform admin sees it, and not while previewing as the owner", () => {
-    expect(readFileSync("src/App.jsx", "utf8")).toMatch(/\{isPlatformAdmin && !previewAsOwner && <OperatorAlertBadge supabase=\{supabase\} onOpen=\{\(\) => setView\("admin"\)\} \/>\}/);   // C746 — no longer wrapped in sc-hide-narrow
+  it("only the platform admin sees it (C792 — no owner preview any more)", () => {
+    expect(readFileSync("src/App.jsx", "utf8")).toMatch(/\{isPlatformAdmin && <OperatorAlertBadge supabase=\{supabase\} onOpen=\{\(\) => setView\("admin"\)\} \/>\}/);   // C746 — no longer wrapped in sc-hide-narrow
   });
 });

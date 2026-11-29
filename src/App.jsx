@@ -76,7 +76,7 @@ import { onboardingSteps } from "./lib/onboarding";
 import { notificationTarget } from "./lib/notificationDoor";
 import { makeKeyedInFlight } from "./lib/oneInFlight";
 import { readDeclinedRecurring, writeDeclinedRecurring } from "./lib/declinedRecurring";
-import { visibleNav, isReviewerSeat, navRedirect, canSeeView, viewLabel, activeNavItem, MONEY_GROUP, ALL_VIEW_IDS, BOOKS_GROUP, SETTINGS_VIEW_IDS, GATED_VIEW_REDIRECT_COPY, PREVIEW_AS_OWNER_ENTER_LABEL, PREVIEW_AS_OWNER_EXIT_LABEL, PREVIEW_AS_OWNER_ENTER_SHORT, PREVIEW_AS_OWNER_EXIT_SHORT } from "./lib/nav";
+import { visibleNav, navRedirect, canSeeView, viewLabel, activeNavItem, MONEY_GROUP, ALL_VIEW_IDS, BOOKS_GROUP, SETTINGS_VIEW_IDS, GATED_VIEW_REDIRECT_COPY } from "./lib/nav";
 import { deriveStatementOpening, shouldProposeOpening, openingDiscrepancy, markAlreadyBooked, openingProposalCopy, periodMonthLabel, resolveAdoptedBalance, normalizeBankParse, bankTxnKey, bookedLineDirection } from "./lib/openingBalanceProposal";
 import { ruleForVendor } from "./lib/vendorRules";   // C563 — one rule matcher
 import { splitCsvForParse, mergeParsedPieces, readInHalves } from "./lib/statementChunks";   // C562
@@ -469,18 +469,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // ATTESTER: admin or accountant (reviewer roles) — NOT the plain client-owner. The write
   // path AND the CPA UI share this so the button, the write, and the DB policy can't disagree.
   const isReviewer = canAttestPeriod(userRole);
-  // ── C197 IA COLLAPSE (★ NORTH STAR Phase 2) ────────────────────────────────
-  // The SEAT decides which walls exist. Reviewer seat = the CPA cockpit (every
-  // workbench surface); client seat = Home + Reports. Platform admins keep the
-  // cockpit so Support Mode still reaches everything (same bypass shape as
-  // `is_company_member`). `previewAsOwner` is the demo toggle: pure state, never
-  // persisted, changes ONLY what renders — never the role, never write access.
+  // ── C197 IA COLLAPSE → ★ C792: ONE APP FOR EVERYONE. The owner's app is the app; the platform admin sees the
+  // same app plus "Team queue" and "Admin" (lib/nav.js), and may open any screen. Write access is the database's.
   const isPlatformAdmin = PLATFORM_ADMIN_EMAILS.includes(session?.user?.email);
-  // ★ C758 — the owner preview is REMEMBERED on this device: it reset to the operator's view on every
-  // reload, so checking the app "as a client" meant switching back each time. Per-viewer convenience
-  // only (browser storage, guarded); it changes what is shown, never a role or a permission.
-  const [previewAsOwner, setPreviewAsOwner] = useState(() => { try { return window.localStorage.getItem("sc_previewAsOwner") === "1"; } catch { return false; } });
-  useEffect(() => { try { window.localStorage.setItem("sc_previewAsOwner", previewAsOwner ? "1" : "0"); } catch { /* storage blocked */ } }, [previewAsOwner]);
+  // ★ C792 — no "Preview as owner": there is one app, and the admin already sees what the owner sees.
   // ★ C742 — an upload that didn't make it alerts the operator through Sentry (their alert rule emails
   // them). One issue per company and kind (the fingerprint), so a new client's problem is a new email.
   // Only ids travel — no filename, no contents.
@@ -490,7 +482,6 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     });
     return () => setIntakeAlertHandler(null);
   }, []);
-  const canPreviewAsOwner = isReviewerSeat({ role: userRole, isPlatformAdmin });
 
   const [invoices, setInvoices] = useState([]);
   // C413 — THE COMPANY THE SCREEN IS ON, READABLE FROM INSIDE AN OLD CLOSURE. `loadAllData`
@@ -529,8 +520,8 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // the setup rows are present exactly while you are standing in them (you arrive via
   // the header gear, not the sidebar) and never sit over the nav the rest of the time.
   const navSeat = useMemo(
-    () => visibleNav({ role: userRole, isPlatformAdmin, previewAsOwner, inSettings: SETTINGS_VIEW_IDS.includes(view), currentView: view }),
-    [userRole, isPlatformAdmin, previewAsOwner, view]
+    () => visibleNav({ role: userRole, isPlatformAdmin, inSettings: SETTINGS_VIEW_IDS.includes(view), currentView: view }),
+    [userRole, isPlatformAdmin, view]
   );
 
   // Sync if persistedView changes (e.g. company switch)
@@ -1087,7 +1078,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // ★ C781 — the trial (or plan) has ended and billing is on: read-only. Checked at every door that
   // adds to the books — the upload, a statement, the two booking funnels, the assistant.
   const billingNow = billingState(subscription);
-  const trialLocked = isReadOnly(billingNow, { reviewer: !!navSeat?.isReviewerSeat });
+  const trialLocked = isReadOnly(billingNow, { reviewer: !!isPlatformAdmin });   // C792 — the Shadow team can still fix a locked company's books
   const loadSubscription = React.useCallback(async (cid) => {
     if (!cid) { setSubscription(null); return; }
     try {
@@ -2946,7 +2937,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     // duplicate-payment alert) instead of a bare view string.
     // C381 — the row is shared by every seat on the company; the door is resolved for the
     // seat that clicked (a gated view lands Home, never a bounce). See notificationDoor.js.
-    const target = notificationTarget(n, { role: userRole, isPlatformAdmin, previewAsOwner });
+    const target = notificationTarget(n, { role: userRole, isPlatformAdmin });
     const txnLink = target.kind === "txn" ? target.id : null;
     if (txnLink) {
       const inv = (invoices || []).find(i => String(i.id) === String(txnLink) || String(i.db_entry_id) === String(txnLink));
@@ -5027,13 +5018,13 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // answer is the same — go Home, in plain language. Never an error screen, and
   // never a blank one. (Placed after `showNotification` so the toast is defined.)
   useEffect(() => {
-    const to = navRedirect(view, { role: userRole, isPlatformAdmin, previewAsOwner });
+    const to = navRedirect(view, { role: userRole, isPlatformAdmin });
     if (!to || to === view) return;
     try { window.history.replaceState({ scView: to }, ""); } catch { /* no history API */ }   // C756 — back never returns to a page this seat can't see
     setViewRaw(to);
     onViewChange?.(to);
     showNotification(GATED_VIEW_REDIRECT_COPY);
-  }, [view, userRole, isPlatformAdmin, previewAsOwner]); // eslint-disable-line
+  }, [view, userRole, isPlatformAdmin]); // eslint-disable-line
 
   const fileToBase64 = (file) => new Promise((res, rej) => {
     const r = new FileReader();
@@ -9925,7 +9916,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
           // an owner Home — the chat claiming a door it had just been refused (C381's bell,
           // one surface over). A screen this seat may not open lands Home and the reply says
           // whose it is; a screen that does not exist says so rather than "opened".
-          const seatOpts = { role: userRole, isPlatformAdmin, previewAsOwner };
+          const seatOpts = { role: userRole, isPlatformAdmin };
           if (!canSeeView(target, seatOpts)) {
             setView("home");
             actionSummary.push(ALL_VIEW_IDS.includes(target) ? GATED_VIEW_REDIRECT_COPY : "I couldn't find a screen by that name — here's your home page.");
@@ -10150,7 +10141,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
 
   // C784 — per connection: received from the bank, and how many still wait for a look (Settings)
   const bankFeedCounts = useMemo(() => feedLineCounts(bankFeedLineRows, statementExceptions, bankConnections), [bankFeedLineRows, statementExceptions, bankConnections]);
-  const erpCtx = { sortPersonalCharges, answerBankLines, interpretBankLineAnswer, settleBankLineGroup, bankFeedCounts, bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear, setEstPaidThisYear, estPaidPrevYear, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, previewAsOwner, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
+  const erpCtx = { sortPersonalCharges, answerBankLines, interpretBankLineAnswer, settleBankLineGroup, bankFeedCounts, bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear, setEstPaidThisYear, estPaidPrevYear, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
 
   const SETTINGS_VIEWS = ["settings","team","coa","opening-balances","onboard","rules","recurring","tax1099","tax","audit"];
   // (`isPlatformAdmin` is derived once at the top of ERP, alongside the seat — C197.)
@@ -10376,18 +10367,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
                   Only a reviewer seat can see it, and while it's on the label says
                   plainly that this is a preview so nobody mistakes it for a lockout. */}
               {/* ★ C742 — the operator's alert: a client with something missing, without going to look */}
-              {isPlatformAdmin && !previewAsOwner && <OperatorAlertBadge supabase={supabase} onOpen={() => setView("admin")} />}   {/* C746 — shown on a phone too (short form) */}
-              {canPreviewAsOwner && (
-                <button className="sc-preview-toggle" onClick={()=>setPreviewAsOwner(v=>!v)}
-                  title={previewAsOwner ? "Return to your full view" : "See exactly what the business owner sees"}
-                  style={{ display:"flex", alignItems:"center", gap:7, padding:"7px 12px", borderRadius:9,
-                    background: previewAsOwner ? "var(--sc-warning-soft)" : "transparent",
-                    border:`1px solid ${previewAsOwner ? "var(--sc-warning)" : "var(--sc-border)"}`,
-                    color: previewAsOwner ? "var(--sc-warning)" : "var(--sc-text-mut)", cursor:"pointer", fontSize:13, fontWeight:500, whiteSpace:"nowrap", transition:"all .15s" }}>
-                  <span className="sc-hide-narrow">{previewAsOwner ? PREVIEW_AS_OWNER_EXIT_LABEL : PREVIEW_AS_OWNER_ENTER_LABEL}</span>
-                  <span className="sc-show-narrow">{previewAsOwner ? PREVIEW_AS_OWNER_EXIT_SHORT : PREVIEW_AS_OWNER_ENTER_SHORT}</span>
-                </button>
-              )}
+              {isPlatformAdmin && <OperatorAlertBadge supabase={supabase} onOpen={() => setView("admin")} />}   {/* C746 — shown on a phone too (short form) */}
               {/* Notifications — moved into the header with the sidebar (C312); it lived
                   in the tab row, which no longer exists. */}
               <button className="sc-iconbtn" onClick={()=>setNotifOpen(o=>!o)} title="Notifications" aria-label="Notifications"
