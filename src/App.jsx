@@ -145,7 +145,8 @@ import BillingView from "./components/views/BillingView";
 import { billingState, isReadOnly, trialReminder, readOnlyCopy, BILLING_OFF_COPY } from "./lib/billing";
 import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, hasLiveBankConnection, feedLineCounts, BANK_FEED_COPY } from "./lib/bankFeed";
 import { openPlaidLink } from "./lib/plaidLink";
-import { ownerLinePlan, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
+import { ownerLinePlan, ownerLineGroups, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
+import { fileKnownMerchants, knownMerchant } from "./lib/merchantDirectory";
 import CoaView from "./components/views/CoaView";
 import OpeningBalancesView from "./components/views/OpeningBalancesView";
 import SendInvoiceView from "./components/views/SendInvoiceView";
@@ -7775,6 +7776,8 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         if (rule) return { ...t, gl_code: rule.gl_code, gl_name: rule.gl_name, confidence: 99, needs_review: false, rule_applied: true };
         return t;
       }), { account });   // C653 — on a card's own statement, its payment arrives as money in
+      // ★ C787 — a well-known merchant (McDonald's, Uber, Adobe…) is filed, not asked about; whether it was personal is asked after (C779)
+      const withKnown = fileKnownMerchants(withRules, { resolve: (role) => { const a = getAccountByRole?.(role); return a ? { code: a.code, name: a.name } : null; }, bookFloor: AI_CONFIDENCE_AUTO_BOOK });
 
       // Stable, AI-round-trip-safe line ids. A 13-digit numeric id (Date.now()+i) comes
       // back from the matching LLM as a string (or reformatted), so the strict-=== bank_txn
@@ -7785,7 +7788,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // O83 idempotent re-upload: mark lines already booked to THIS account (content dedup)
       // so re-uploading a statement never double-books; already-booked lines default UNCHECKED.
       const dedupOffset = (account && account.gl_code) || rc("cash");
-      const deduped = markAlreadyBooked(withRules, invoicesRef.current, { offsetCode: dedupOffset });
+      const deduped = markAlreadyBooked(withKnown, invoicesRef.current, { offsetCode: dedupOffset });
       // C606 — each line remembers the account it was read FOR (`_accountId`), because the lines
       // outlive the screen and the screen's account picker does not.
       const withIds = deduped.map((t,i) => ({ ...t, id: `bank_${idStamp}_${i}`, checked: !t.needs_review && !t.already_booked, _accountId: account?.id ?? null }));
@@ -7917,9 +7920,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         // C198·3b — count what actually happened: a re-upload whose every line was
         // already booked imported nothing, and must not claim otherwise.
         showNotification(bankImportToastCopy({
-          total: withRules.length,
-          alreadyBooked: withRules.filter(t => t.already_booked).length,
-          needReview: withRules.filter(t => t.needs_review && !t.already_booked).length,
+          total: withKnown.length,
+          alreadyBooked: withKnown.filter(t => t.already_booked).length,
+          needReview: withKnown.filter(t => t.needs_review && !t.already_booked).length,
         }));
       }
       // The review screen derives each line's booking fate SYNCHRONOUSLY (BankView's deterministic
@@ -8029,6 +8032,31 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     return { handed };
   };
 
+  // ★ C787 — lines already waiting for an answer whose merchant is well known (McDonald's, Uber…) are
+  // filed now, through the owner's own save path (booked, linked, a rule for the vendor). Read fresh from
+  // the database so it never acts on a stale list.
+  const fileKnownHeldLines = async () => {
+    if (!currentCompany?.id || isViewer || trialLocked) return 0;
+    const { data: rows, error } = await supabase.from("bank_statement_lines").select("id, statement_id, line_date, description, vendor, amount, exception_reason, ai_gl_code, created_at")
+      .eq("company_id", currentCompany.id).eq("status", "excepted").eq("exception_reason", "low_confidence").limit(2000);
+    if (error || !(rows || []).length) return 0;
+    const { data: st } = await supabase.from("bank_statements").select("id, bank_account_id").eq("company_id", currentCompany.id).in("id", [...new Set(rows.map((r) => String(r.statement_id)))]);
+    const acctOf = new Map((st || []).map((x) => [String(x.id), x.bank_account_id]));
+    const exc = rows.map((r) => ({ kind: "line", id: `sxl_${r.id}`, statement_id: r.statement_id, bank_account_id: acctOf.get(String(r.statement_id)) ?? null, date: r.line_date, amount: r.amount, vendor: r.vendor, description: r.description, reason: r.exception_reason, ai_gl_code: r.ai_gl_code, created_at: r.created_at }));
+    const answers = {}, known = [];
+    for (const g of ownerLineGroups(exc, { chart: CHART_OF_ACCOUNTS })) {
+      if (g.moneyIn) continue;
+      const m = knownMerchant(`${g.vendor} ${g.lines[0]?.description || ""}`);
+      const acct = m ? getAccountByRole?.(m.role) : null;
+      if (!acct) continue;
+      answers[g.key] = String(acct.code);
+      known.push({ ...g, why: `A well-known merchant — filed as ${m.label}.` });
+    }
+    if (!known.length) return 0;
+    const r = await answerBankLines(known, answers, { quiet: true });
+    return (r && r.booked) || 0;
+  };
+
   const syncBankFeeds = async ({ quiet = false, extraAccounts = [] } = {}) => {
     if (bankFeedSyncingRef.current || !currentCompany?.id || isViewer || trialLocked) return;
     bankFeedSyncingRef.current = true; setBankFeedBusy("sync");
@@ -8039,9 +8067,11 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       if (removedAfter) { showNotification(BANK_FEED_COPY.removedAfter(removedAfter), "error"); logAudit("bank_feed_removed_after_booked", `The bank withdrew ${removedAfter} transaction(s) already in the books`, null, { count: removedAfter }); }
       const conns = await loadBankConnections(currentCompany.id);
       const { handed } = await handBankFeedLines(conns, extraAccounts);
+      const filedKnown = await fileKnownHeldLines();   // C787
       const added = (r.results || []).reduce((n, x) => n + (Number(x.added) || 0), 0);
       logAudit("bank_feed_synced", `Synced ${conns.length} bank connection(s): ${added} new from the bank, ${handed} taken into the books`, null, { added, handed });
-      if (!quiet && !handed) showNotification("Your banks are up to date — nothing new since the last sync.");
+      if (filedKnown) showNotification(`Filed ${filedKnown} more from well-known merchants (meals, travel, software…) — no need to ask you.`);
+      else if (!quiet && !handed) showNotification("Your banks are up to date — nothing new since the last sync.");
     } finally { bankFeedSyncingRef.current = false; setBankFeedBusy(false); }
   };
   const syncBankFeedsRef = useRef(null); syncBankFeedsRef.current = syncBankFeeds;
@@ -8147,7 +8177,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // line is booked under the chosen category against the account it came from (the same invoice shape
   // C641's question card books), its statement line is linked, and each vendor gets a rule so the next
   // one books itself. Lines left unanswered stay for our team.
-  const answerBankLines = async (groups, answers) => {
+  const answerBankLines = async (groups, answers, { quiet = false, why = "You told us what this was for." } = {}) => {
     if (!currentCompany?.id || isViewer) return null;
     const draw = getAccountByRole?.("owners_draw") || null;
     const plan = ownerLinePlan(groups, answers, { chart: CHART_OF_ACCOUNTS, drawAccount: draw ? { code: draw.code, name: draw.name } : null });
@@ -8162,7 +8192,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         id: `sxq_${lineId}`, vendor: b.group.vendor, description: b.line.description || "", amount: Math.abs(Number(b.line.amount) || 0), date: b.line.date,
         type: moneyIn ? "revenue" : "expense", money_in: moneyIn, gl_code: b.gl_code, gl_name: b.gl_name,
         secondary_gl_code: offset, secondary_gl_name: offName, debit_credit: moneyIn ? "credit" : "debit",
-        confidence: 100, status: "booked", source: "bank_statement", payment_status: "paid", reasoning: "You told us what this was for.", booked_at: new Date().toISOString(),
+        confidence: 100, status: "booked", source: "bank_statement", payment_status: "paid", reasoning: (b.group.why || why), booked_at: new Date().toISOString(),
       };
       setInvoices((prev) => [inv, ...prev]);
       const jeId = await bookToDb(inv);   // a refusal rolls the row back and says why
@@ -8180,7 +8210,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     await loadStatementExceptions(currentCompany.id);
     const still = plan.left + (plan.booked - booked) + (plan.askTeam.length - asked);
     logAudit("bank_lines_answered", `Owner answered ${plan.rules.length} vendor(s): ${booked} bank line(s) booked, ${asked} sent to our team, ${still} still waiting`, null, { booked, asked, still, vendors: plan.rules.map((r) => `${r.vendor} → ${r.gl_name}`) });
-    showNotification(OWNER_LINES_COPY.done(booked, asked, still));
+    if (!quiet) showNotification(OWNER_LINES_COPY.done(booked, asked, still));
     return { booked, asked, still };
   };
   const linkStatementLinesAfterBooking = async (stmtId, account) => {
