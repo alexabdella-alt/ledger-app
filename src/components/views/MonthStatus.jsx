@@ -15,16 +15,18 @@ import { ownerBooksStatus, REPORTS_TRUST_COPY } from "../../lib/completeness";
 // not the owner's business.
 const ymNow = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
-export function MonthStatusView({ state, now = new Date(), onSeeHome = null }) {
+// ★ C800 — a connected bank (every account the books use, synced in the last few days — `bankMatch.live`, the same
+// verdict Home reads) keeps the books up with the bank: no "aren't matched to your bank yet" over a live feed.
+export function MonthStatusView({ state, now = new Date(), onSeeHome = null, live = false }) {
   if (!state || state.loading || state.failed) return null;
   const r = (state.report || [])[0];
   if (!r || r.status === "empty") return null;
   const st = ownerBooksStatus(r.months || [], { current: ymNow(now) });
-  const ok = !!st.matchedThrough;
+  const ok = !!st.matchedThrough || !!live;
   return (
     <div data-month-status="ready" data-matched-through={st.matchedThrough || ""} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: "var(--sc-text-2)", marginBottom: 14 }}>
       <span style={{ color: ok ? "var(--sc-success)" : "var(--sc-text-2)", fontWeight: 700 }}>{ok ? "✓" : "•"}</span>
-      <span style={{ color: "var(--sc-text)" }}>{ok ? REPORTS_TRUST_COPY.through(st.matchedThrough) : REPORTS_TRUST_COPY.none}</span>
+      <span style={{ color: "var(--sc-text)" }}>{st.matchedThrough ? REPORTS_TRUST_COPY.through(st.matchedThrough) : live ? REPORTS_TRUST_COPY.live : REPORTS_TRUST_COPY.none}</span>
       {st.need.length > 0 && <span>{REPORTS_TRUST_COPY.needs}</span>}
       {st.need.length > 0 && onSeeHome && <button data-books-see-home onClick={onSeeHome} style={{ background: "none", border: "none", padding: 0, color: "var(--sc-gold)", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>{REPORTS_TRUST_COPY.seeHome}</button>}
     </div>
@@ -55,7 +57,7 @@ export function statementNeedsFrom(state, now = new Date()) {
 }
 
 export default function MonthStatus() {
-  const { setView } = useERP();
+  const { setView, bankMatch } = useERP();
   const state = useCompletenessState(true);
-  return <MonthStatusView state={state} onSeeHome={setView ? () => setView("home") : null} />;
+  return <MonthStatusView state={state} onSeeHome={setView ? () => setView("home") : null} live={!!(bankMatch && bankMatch.live)} />;
 }

@@ -21,13 +21,13 @@ describe("plainPeriodSummary", () => {
     expect(r.expenses).toBe(computeExpenses(range));
     expect(r.owed).toBe(glAccountBalance("1100", led));
     expect(r.owe).toBe(glAccountBalance("2000", led));
-    expect(r.text).toMatch(/^In this month you brought in \$[\d,.]+ and spent \$[\d,.]+ — (a profit of|you spent \$[\d,.]+ more than you brought in|you broke even)/);
+    expect(r.text).toMatch(/^This month you brought in \$[\d,.]+ and spent \$[\d,.]+ — (a profit of|you spent \$[\d,.]+ more than you brought in|you broke even)/);
     expect(r.text).toMatch(/(Customers owe you|No customer owes you)/);
     expect([r.text, containsOwnerJargon(r.text)]).toEqual([r.text, false]);
   });
   it("an empty period says so, and a balance we were not handed is omitted (C309)", () => {
     const r = plainPeriodSummary({ rangeInvoices: [], allInvoices: led, rangeLabel: "Last Month" });
-    expect(r.text).toBe("In last month, nothing has been recorded yet.");
+    expect(r.text).toBe("Last month, nothing has been recorded yet.");
     expect(r.owed).toBeNull(); expect(r.owe).toBeNull();
   });
   it("Reports renders it under the title, before the tables", () => {

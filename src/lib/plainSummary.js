@@ -18,7 +18,9 @@ export function plainPeriodSummary({ rangeInvoices = [], allInvoices = [], range
   const owed = arCode ? glAccountBalance(arCode, allInvoices) : null;
   const owe = apCode ? glAccountBalance(apCode, allInvoices) : null;
   const inWords = /^(this|last|all)/i.test(rangeLabel) || /^Q\d/.test(rangeLabel) || /^Year/.test(rangeLabel) ? rangeLabel.toLowerCase() : rangeLabel;
-  const period = inWords === "all time" ? "Since the start" : inWords === "year to date" ? "So far this year" : `In ${inWords.replace(/^this /, "this ").replace(/^last /, "last ")}`;
+  const period = inWords === "all time" ? "Since the start" : inWords === "year to date" ? "So far this year"
+    : /^(this|last) /.test(inWords) ? inWords.charAt(0).toUpperCase() + inWords.slice(1)   // C800 — "Last month you brought in", not "In last month"
+    : `In ${inWords}`;
   const parts = [];
   if (!rangeInvoices.length) {
     parts.push(`${period}, nothing has been recorded yet.`);

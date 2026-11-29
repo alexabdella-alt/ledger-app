@@ -145,7 +145,9 @@ describe("(2) client-visible copy assumes zero accounting knowledge", () => {
     // A balance sheet is CALLED a balance sheet. Renaming a financial statement to avoid
     // the word would leave a client unable to ask their accountant for it by name — the
     // Cardinal Principle is about not assuming CONCEPTS, not about refusing proper nouns.
-    "Balance Sheet": "the statement's actual name",
+    // C800 — "Balance sheet" is no longer jargon at all (the operator chose the standard report names). The one
+    // accounting name left on Reports is the Shadow team's admin-only check, which is only ever shown to them.
+    "Trial balance": "the platform admin's report (More reports, admin only), by its accounting name",
     // "Accrual basis" was here; C576 says "Counted when billed" instead, so the licence is gone.
     // (TIER 1 #7a's four — "Trial Balance", the two TOTAL OUTSTANDING headings and
     // "AI Confidence" — were paid off in C327. An exemption whose string is gone is a

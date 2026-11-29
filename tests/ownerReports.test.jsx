@@ -8,7 +8,9 @@ import ReportsView from "../src/components/views/ReportsView.jsx";
 // C640 — the owner's Reports: four in an owner's words; the rest behind "More reports".
 describe("the owner's report tabs", () => {
   it("★ four everyday reports, named plainly", () => {
-    expect(ownerReportTabs().map(([, l]) => l)).toEqual(["Profit & loss", "Where the money goes", "Who you pay", "Cash in and out"]);
+    // C800 — "simple and clear": the standard names, with vendor/customer in plain words
+    expect(ownerReportTabs().map(([, l]) => l)).toEqual(["Profit & loss", "Spending by category", "Spending by vendor", "Cash flow"]);
+    expect(ownerReportTabs({ showMore: true }).slice(4).map(([, l]) => l)).toEqual(["Balance sheet", "Key numbers", "Unpaid invoices", "Unpaid bills", "Profit by project", "Monthly summary"]);
   });
   it("★ 'More reports' opens the rest; none of the owner's old reports is lost", () => {
     // C794 — reportTabsFor is gone; every report an owner can open is the four plus "More reports"
@@ -25,7 +27,7 @@ describe("the owner's report tabs", () => {
   });
   // C794 — "the accountant keeps every tab, with the accounting names" went with the accountant view.
   it("the platform admin also gets the trial balance in More reports, named plainly", () => {
-    expect(ADMIN_MORE_REPORT_TABS).toEqual([["trial", "All account balances"]]);
+    expect(ADMIN_MORE_REPORT_TABS).toEqual([["trial", "Trial balance"]]);
     expect(ownerReportTabs({ showMore: true, admin: true }).map(([id]) => id)).toContain("trial");
     expect(ownerReportTabs({ showMore: false, admin: true })).toHaveLength(4);
     expect(!!REPORT_GUIDE.trial).toBe(true);
@@ -59,9 +61,30 @@ describe("the page", () => {
   it("the platform admin's page shows the trial balance tab when it is open; an owner's never does", () => {
     // C794 — replaces "the accountant's page is unchanged": no Balance Sheet name, date boxes only for Custom
     const admin = renderViewHtml(ReportsView, ctx({ isPlatformAdmin: true, reportType: "trial" }));
-    expect(admin).toContain(">All account balances<");
+    expect(admin).toContain(">Trial balance<");
     expect(admin).not.toContain(">Balance Sheet<");
     expect(admin).not.toContain('type="date"');
-    expect(renderViewHtml(ReportsView, ctx({ reportType: "pl" }))).not.toContain(">All account balances<");
+    expect(renderViewHtml(ReportsView, ctx({ reportType: "pl" }))).not.toContain(">Trial balance<");
+  });
+});
+
+// ★ C800 — a connected bank on Reports: no "aren't matched to your bank yet" over a live feed
+import { MonthStatusView } from "../src/components/views/MonthStatus.jsx";
+import { REPORTS_TRUST_COPY } from "../src/lib/completeness.js";
+import { renderToString } from "react-dom/server";
+describe("C800 — Reports' bank line with a connected bank", () => {
+  const state = { loading: false, report: [{ status: "ok", months: [{ period: "2026-10", status: "unchecked", items: [] }] }] };
+  it("★★ says the bank is connected and keeps the books up, instead of 'not matched yet'", () => {
+    const off = renderToString(<MonthStatusView state={state} now={new Date("2026-11-29T12:00:00")} />);
+    expect(off).toContain(REPORTS_TRUST_COPY.none.replace(/'/g, "&#x27;"));
+    const on = renderToString(<MonthStatusView state={state} now={new Date("2026-11-29T12:00:00")} live />);
+    expect(on).toContain("Your bank is connected, so your books keep up with it automatically.");
+    expect(on).not.toContain("matched to your bank yet");
+    expect(on).toMatch(/var\(--sc-success\)[^>]*>✓</);   // the green check, as for a matched month
+    expect(off).not.toMatch(/>✓</);
+  });
+  it("★ wired to the same verdict as Home (bankMatch.live)", () => {
+    const src = readFileSync("src/components/views/MonthStatus.jsx", "utf8");
+    expect(src).toContain("live={!!(bankMatch && bankMatch.live)}");
   });
 });

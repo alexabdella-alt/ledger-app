@@ -16,7 +16,8 @@ describe("C576 — Reports say what each one is for, in an owner's words", () =>
   });
   it("tab names and every guide line are free of accounting jargon", () => {
     const tabs = ownerReportTabs({ showMore: true, admin: true });
-    for (const [, label] of tabs) expect(label).not.toMatch(JARGON);
+    // C800 — every OWNER tab is plain; the admin's "Trial balance" keeps its accounting name (only the Shadow team sees it)
+    for (const [id, label] of tabs) if (id !== "trial") expect(label).not.toMatch(JARGON);
     for (const id of tabs.map(([i]) => i)) {
       expect(REPORT_GUIDE[id], id).toBeTruthy();
       expect(REPORT_GUIDE[id], id).not.toMatch(JARGON);
@@ -29,12 +30,12 @@ describe("C576 — Reports say what each one is for, in an owner's words", () =>
     expect(t).toContain(REPORTS_PURPOSE);
     expect(t).toMatch(/Go to Home to upload →/);
     expect(t).toContain(REPORT_GUIDE.pl);
-    expect(t).not.toMatch(/All account balances/);
+    expect(t).not.toMatch(/Trial balance/);
   });
   it("the platform admin still reaches the trial balance tab", () => {
     // C794 — was "the accountant still sees the trial balance tab"; it is the admin's, in More reports
     const t = text(renderViewHtml(ReportsView, { isPlatformAdmin: true, invoices: [], reportType: "trial", companyDataLoaded: true }));
-    expect(t).toMatch(/All account balances/);
+    expect(t).toMatch(/Trial balance/);
   });
   it("the unpaid-bills report no longer records a payment without asking", () => {
     const src = readFileSync("src/components/views/ReportsView.jsx", "utf8");

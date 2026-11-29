@@ -254,6 +254,7 @@ export function matchedThrough(months = [], { current = "" } = {}) {
 export const REPORTS_TRUST_COPY = {
   through: (p) => `Your books match your bank through ${monthName(p)}.`,
   none: "Your books aren't matched to your bank yet.",
+  live: "Your bank is connected, so your books keep up with it automatically.",   // C800
   needs: "We need a few things from you to finish this.",
   seeHome: "See Home →",
 };

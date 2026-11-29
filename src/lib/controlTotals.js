@@ -274,7 +274,9 @@ export function bankMatchStatus({ reconciliations = [], invoices = [], now = new
   const hasBooks = (invoices || []).some((i) => i && i.status !== "voided");
   const everReconciled = completed.length > 0;
   const overdue = hasBooks && (days === null || days > staleDays);   // == the dashboard reminder's condition
-  if (overdue && liveAccountIds && liveAccountIds.size) {
+  // C800 — `live` whenever every account the books use is fed by a fresh connection (Reports says so too), not only
+  // when a reminder would otherwise have fired
+  if (liveAccountIds && liveAccountIds.size) {
     const used = new Set();
     for (const i of invoices || []) { if (!i || i.status === "voided" || i.deleted_at) continue; used.add(String(i.gl_code)); used.add(String(i.secondary_gl_code)); }
     const inUse = (bankAccounts || []).filter((b) => b && b.gl_code && used.has(String(b.gl_code)));

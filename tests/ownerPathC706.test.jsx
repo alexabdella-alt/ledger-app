@@ -92,7 +92,7 @@ describe("C706 — plain words on the owner's reports", () => {
     // C794 — owner words for everyone (no ownerSeat branch)
     expect(r).toContain('{"COST OF WHAT YOU SELL"}');
     expect(r).toContain('{"RUNNING COSTS"}');
-    expect(r).toContain('{"Cash in and out"}');
+    expect(r).toContain('{"Cash flow"}');
     expect(r).toContain("{ownerAccountName(row.name)}");
     for (const gone of ["COST OF REVENUE", "OPERATING EXPENSES", "Cash Flow Statement", "ownerSeat"]) expect(r, gone).not.toContain(gone);
     expect(ownerAccountName("Payroll Tax Expense")).toBe("Payroll taxes");

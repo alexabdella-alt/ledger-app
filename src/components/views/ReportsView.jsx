@@ -155,7 +155,7 @@ export default function ReportsView() {
             const fmt = fmtSignedMoney;   // C494 — the totals on this screen are leg-signed (C489–C491); a net credit must show its sign
             const rangeLabels = { all:"All Time", thismonth:"This Month", lastmonth:"Last Month", q1:"Q1", q2:"Q2", q3:"Q3", q4:"Q4", ytd: fyEnd === "12-31" ? "Year to Date" : "Fiscal year to date", custom: reportDateFrom && reportDateTo ? `${fmtDate(reportDateFrom)} → ${fmtDate(reportDateTo)}` : "Custom Range" };   // C707 — dates as dates
             // Friendly report name for the transaction detail back button.
-            const reportName = { pl:"Income Statement", balance:"Balance Sheet", trial:"All account balances", araging:"Money owed to you", apaging:"Bills to pay", kpis:"KPIs", vendor:"By Vendor", gl:"By Category", cashflow:"Cash Flow", project:"By Project" }[reportType] || "Reports";
+            const reportName = { pl:"Profit & loss", balance:"Balance sheet", trial:"Trial balance", araging:"Unpaid invoices", apaging:"Unpaid bills", kpis:"Key numbers", vendor:"Spending by vendor", gl:"Spending by category", cashflow:"Cash flow", project:"Profit by project", monthly:"Monthly summary" }[reportType] || "Reports";   // C800 — the tabs' own names
             // Back from a drilled transaction returns to the line-item LIST it came from (the
             // drill state is preserved in ERP), so label the Back with that list, not the report.
             const reportReturn = { view:"reports", label:(plDrill?.vendor || plDrill?.name || drill?.label || reportName), reportType };
@@ -586,7 +586,7 @@ export default function ReportsView() {
                         <div style={{background:"var(--sc-surface)",border:"1px solid var(--sc-border)",borderRadius:14,overflow:"hidden"}}>
                           <div style={{padding:"18px 24px",borderBottom:"1px solid var(--sc-border)",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                             <div>
-                              <div style={{fontSize:14,fontWeight:600}}>{"What you own and owe"}</div>
+                              <div style={{fontSize:14,fontWeight:600}}>{"Balance sheet"}</div>
                               <div style={{fontSize:11,color:"var(--sc-text-2)",marginTop:3}}>As of {new Date(asOf+"T12:00:00").toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})}</div>
                             </div>
                             <div style={{display:"flex",alignItems:"center",gap:10}}>
@@ -758,7 +758,7 @@ export default function ReportsView() {
                       <div style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:14, overflow:"clip" }}>
                         <div style={{ padding:"18px 24px", borderBottom:"1px solid var(--sc-border)", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
                           <div>
-                            <div style={{ fontSize:14, fontWeight:600 }}>{"Cash in and out"}</div>
+                            <div style={{ fontSize:14, fontWeight:600 }}>{"Cash flow"}</div>
                             <div style={{ fontSize:11, color:"var(--sc-text-2)", marginTop:3 }}>{"Only money that actually came in or went out"}</div>
                           </div>
                           <div style={{ fontSize:12, color:"var(--sc-text-2)" }}>{rangeLabels[reportRange]}</div>

@@ -64,7 +64,7 @@ describe("no accounting words on an owner's pages", () => {
   }
   it("★ the owner's balance sheet: plain title, a real date, and a footnote that names the page by its name", () => {
     const text = textOf(render(ReportsView, "ReportsView", owner, { reportType: "balance", reportDateTo: "2026-06-30", openingBalances: [] }));
-    expect(text).toMatch(/What you own and owe As of June 30, 2026/);
+    expect(text).toMatch(/Balance sheet As of June 30, 2026/);   // C800 — the standard name
     expect(text).toMatch(/Settings → More settings → Starting balances/);
     expect(text).toMatch(/WHAT YOU OWN .*Money owed to you \$1,299\.00/);
     expect(text).toMatch(/WHAT YOU OWE .*Bills you owe \$1,432\.30/);
@@ -77,7 +77,7 @@ describe("no accounting words on an owner's pages", () => {
   // C794 — the accountant's balance sheet and Categories page went with the accountant view.
   it("the sweep can find something: the built-in accounting names are caught", () => {
     expect(jargonIn(textOf("<div>Accounts Payable</div><span>$1,432.30</span>"))).not.toEqual([]);
-    expect(jargonIn("Balance Sheet")).not.toEqual([]);
+    expect(jargonIn("Trial balance")).not.toEqual([]);   // C800 — "Balance sheet" is an ordinary report name now
   });
 });
 
