@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { fmtSignedMoney, ymdLocal } from "./format";
+import { looksLikeMoneyMove } from "./bankNotPL.js";
 import { isCancelledOrCancelling } from "./gl";
 import { classifyCadence, typicalIntervalDays, isOffRhythm, offRhythmCopy, countMismatchCopy, periodOf, FLAT_SD_RATIO } from "./recurringVendor.js";
 import { couldBeCapital } from "./clarify";
@@ -94,6 +95,7 @@ export function detectRecurringPatterns(invoices, recurring, now = new Date()) {
   // same-day charges at half of it (which the cadence test then rejected, silently).
   for (const i of perEntry((invoices || []).filter(isLive))) {
     if (!isLive(i) || !i.vendor || !i.date || !isExpenseCode(i.gl_code)) continue;
+    if (looksLikeMoneyMove(`${i.vendor} ${i.description || ""}`)) continue;   // C797 — paying a card off is not a "regular charge"
     const d = new Date(i.date);
     if (isNaN(d) || d < cutoff || d > now) continue;
     const key = normVendor(i.vendor);

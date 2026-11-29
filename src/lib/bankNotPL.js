@@ -48,9 +48,13 @@ export function isCardAccount(account) {
   return account.type === "credit_card" || /^2\d{3}$/.test(String(account.gl_code || ""));
 }
 
+// ★ C797 — the bank's own label for a card payoff (Plaid `personal_finance_category`, C789). Honoured only in the
+// direction a payoff can go: money OUT of a bank account, or money IN on the card.
+export const CARD_PAYMENT_CATEGORY = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 export function notProfitAndLossKind(line = {}, { cardAccount = false } = {}) {
   const text = `${line.description || ""} ${line.vendor || ""}`;
   if (cardAccount && line.money_in === true && CARD_PAYMENT_IN.test(text)) return "card";
+  if (String(line.bank_category || "").toUpperCase() === CARD_PAYMENT_CATEGORY && (cardAccount ? line.money_in === true : line.money_in === false)) return "card";
   for (const [kind, re] of KINDS) {
     if (!re.test(text)) continue;
     if (kind === "transfer" && (PAYMENT_APPS.test(text) || FEE.test(text))) return null;
@@ -60,6 +64,14 @@ export function notProfitAndLossKind(line = {}, { cardAccount = false } = {}) {
     return kind;
   }
   return null;
+}
+
+// ★ C797 — words that say a line moves money rather than buys something (a card payoff, a transfer, a loan or owner
+// payment): never a receipt to chase, never a "regular charge" to set up.
+export function looksLikeMoneyMove(text = "") {
+  const t = String(text || "");
+  if (/\b(automatic payment|auto ?pay(ment)?|payment[\s-]*thank you|credit card (pmt|pymt|payment|bill))\b/i.test(t)) return true;
+  return !!notProfitAndLossKind({ description: t, money_in: false });
 }
 
 // The reviewer's (and the owner's) one-line reason, in plain words.

@@ -3,7 +3,7 @@ import { useERP } from "./ERPContext";
 import { ownerLineGroups } from "../lib/bankLineSort";
 import { bankLineQuestion, BANK_CHAT_COPY } from "../lib/bankLineChat";
 import { bankCategoryLabel } from "../lib/bankCategories";
-import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY } from "../lib/questionStack";
+import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY, answerRecord, addToAnswerLog, freshAnswerLog, changePrompt, ANSWER_LOG_COPY } from "../lib/questionStack";
 import { ClarificationCard } from "./ClarificationFlow";
 import { RecurringCard, ReceiptCard, PersonalCard } from "./StackCards";
 import { personalCandidates, personalSortDue, PERSONAL_SHOW } from "../lib/personalSort";
@@ -100,11 +100,48 @@ const STACK_CSS = `
 }`;
 
 const OUT_MS = 260;
+
+// ★ C797 — "What we just did": each answer, where it went, and "Change" (opens the assistant on it).
+function AnswerLog({ log = [], onChange, onClear }) {
+  const [all, setAll] = React.useState(false);
+  if (!log.length) return null;
+  const shown = all ? log : log.slice(0, 4);
+  return (
+    <div data-answer-log style={{ marginTop: 14, background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 14, padding: "12px 16px" }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--sc-text)" }}>{ANSWER_LOG_COPY.title}</div>
+        {onClear && <button data-answer-log-clear onClick={onClear} style={{ background: "none", border: "none", padding: 0, fontSize: 12, color: "var(--sc-text-mut)", cursor: "pointer" }}>{ANSWER_LOG_COPY.clear}</button>}
+      </div>
+      <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 2 }}>{ANSWER_LOG_COPY.sub}</div>
+      {shown.map((r) => (
+        <div key={r.key} data-answer-log-row={r.type} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 0", borderTop: "1px solid var(--sc-surface-2)", marginTop: 6 }}>
+          <span style={{ width: 18, height: 18, borderRadius: "50%", background: "var(--sc-success-soft)", color: "var(--sc-success)", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}><Icon name="check" size={12} strokeWidth={2.6} /></span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--sc-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.title}</div>
+            <div style={{ fontSize: 12.5, color: "var(--sc-text-2)", lineHeight: 1.45, marginTop: 1 }}>{r.text}</div>
+          </div>
+          {r.changeable && onChange && <button data-answer-change onClick={() => onChange(r)} style={{ flexShrink: 0, padding: "5px 11px", borderRadius: 8, fontSize: 12, fontWeight: 600, background: "transparent", border: "1px solid var(--sc-border-2)", color: "var(--sc-text)", cursor: "pointer" }}>{ANSWER_LOG_COPY.change}</button>}
+        </div>
+      ))}
+      {log.length > 4 && <button onClick={() => setAll((a) => !a)} style={{ marginTop: 4, background: "none", border: "none", padding: 0, fontSize: 12.5, fontWeight: 600, color: "var(--sc-gold)", cursor: "pointer" }}>{all ? ANSWER_LOG_COPY.less : ANSWER_LOG_COPY.more(log.length - 4)}</button>}
+    </div>
+  );
+}
+const logKey = (cid) => (cid ? `sc.answerLog.${cid}` : null);
+const readLog = (cid) => { try { const k = logKey(cid); return k ? freshAnswerLog(JSON.parse(window.localStorage.getItem(k) || "[]")) : []; } catch { return []; } };
+const writeLog = (cid, log) => { try { const k = logKey(cid); if (k) window.localStorage.setItem(k, JSON.stringify(log)); } catch { /* storage blocked: the log lasts the visit */ } };
 const PERSONAL_TITLE = "Were these personal?";   // the slide-away; the next card is already in place underneath
 
 export default function OwnerBankLines() {
   const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, clarificationQueue, setClarificationQueue, uploadQueue,
-    recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, invoices, docLibrary, attachReceipt, waiveReceipt, rules, sortPersonalCharges } = useERP();
+    recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, invoices, docLibrary, attachReceipt, waiveReceipt, rules, sortPersonalCharges,
+    currentCompany, setChatPrefill, setChatOpen } = useERP();
+  const cid = currentCompany?.id || null;
+  const [answerLog, setAnswerLog] = React.useState(() => readLog(cid));
+  React.useEffect(() => { setAnswerLog(readLog(cid)); }, [cid]);
+  const logAnswer = (it, text) => setAnswerLog((prev) => { const next = addToAnswerLog(prev, answerRecord(it, text)); writeLog(cid, next); return next; });
+  const clearLog = () => { setAnswerLog([]); writeLog(cid, []); };
+  const askToChange = (rec) => { if (setChatPrefill) setChatPrefill({ at: Date.now(), text: changePrompt(rec) }); if (setChatOpen) setChatOpen(true); };
   const chart = CHART_OF_ACCOUNTS || [];
   const groups = React.useMemo(() => ownerLineGroups(statementExceptions || [], { chart }), [statementExceptions, chart]);
   // C796 — the rest of what Home asks: repeating charges, the weekly personal sort, receipts still to add
@@ -161,6 +198,7 @@ export default function OwnerBankLines() {
   const finish = (it, text) => {
     setPending((p) => p.filter((x) => x.key !== it.key));
     setDone((d) => [...d.filter((x) => x.key !== it.key), { key: it.key, text, total: it.total, count: it.count }]);
+    logAnswer(it, text);   // C797 — kept in sight, with "Change"
     // the card's own clean-up timer went with it when it left the stack: drop the answered question here
     if (it.type === "doc" && setClarificationQueue) setClarificationQueue((prev) => (prev || []).filter((c) => !(String(c.id) === String(it.item.id) && c.resolved)));
   };
@@ -200,7 +238,10 @@ export default function OwnerBankLines() {
   const ordered = stackOrder(items, { skipped, doneKeys: [...bankDone, ...pendingKeys] });
   const open = [...ordered.filter((x) => failedFirst.includes(x.key)), ...ordered.filter((x) => !failedFirst.includes(x.key))];
   const meter = stackMeter([...counted, ...pending.filter((x) => !counted.some((d) => d.key === x.key))], open);
-  if (!open.length && !counted.length && !pending.length && !leaving) return null;
+  if (!open.length && !counted.length && !pending.length && !leaving) {
+    // nothing to ask: the recent answers stay in sight (and can be changed) until cleared or a week old
+    return answerLog.length ? <section data-owner-bank-lines data-answers-only style={{ marginBottom: 20 }}><AnswerLog log={answerLog} onChange={askToChange} onClear={clearLog} /></section> : null;
+  }
   if (!open.length && !pending.length && !leaving && hidden) return null;
   const saving = pending.length ? pending[pending.length - 1] : null;
   const last = counted.length ? counted[counted.length - 1].text : null;
@@ -222,6 +263,7 @@ export default function OwnerBankLines() {
         <div style={{ fontSize: 18, fontWeight: 700, color: "var(--sc-text)", letterSpacing: -0.3 }}>{STACK_COPY.doneTitle}</div>
         <div style={{ fontSize: 13, color: "var(--sc-text-2)", marginTop: 6, lineHeight: 1.5 }}>{STACK_COPY.doneSub(meter)}</div>
         <button data-stack-dismiss onClick={() => setHidden(true)} style={{ marginTop: 14, padding: "8px 18px", borderRadius: 10, fontSize: 13, fontWeight: 600, border: "1px solid var(--sc-border-2)", background: "transparent", color: "var(--sc-text)", cursor: "pointer" }}>{STACK_COPY.doneDismiss}</button>
+        <div style={{ textAlign: "left" }}><AnswerLog log={answerLog} onChange={askToChange} onClear={clearLog} /></div>
       </section>
     );
   }
@@ -278,6 +320,8 @@ export default function OwnerBankLines() {
           </div>
         )}
       </div>
+      {/* ★ C797 — what each answer did, with "Change" */}
+      <AnswerLog log={answerLog} onChange={askToChange} onClear={clearLog} />
     </section>
   );
 }

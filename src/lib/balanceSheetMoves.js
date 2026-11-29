@@ -210,6 +210,44 @@ export function findExistingLoanPayments(invoices = [], entry, { days = 5 } = {}
 export function findExistingMove(invoices = [], entry, opts = {}) {
   return findExistingMoves(invoices, entry, opts)[0] || null;
 }
+// ★★ C797 — WHICH WAITING BANK LINES ARE MONEY MOVING BETWEEN THE OWNER'S OWN ACCOUNTS, AND TO WHERE (operator:
+// "recognize card payments automatically — as much should be automated as possible"). Each line's own words and the
+// bank's label (`kindOf`, = notProfitAndLossKind) say card payoff / transfer / owner; and when BOTH sides are
+// connected, the pair says it outright: money out of a bank account and money in on a card (or another account) for
+// the same amount within a few days. A paired line carries the other account, so the entry needs no question.
+//   lines: [{ lineId, accountId, isCard, moneyIn, amount (positive), date, kind }]
+//   -> [{ lineId, kind, otherAccountId }] — only lines that are moves; the rest are left to be asked.
+export function planMoneyMoves(lines = [], { days = 5 } = {}) {
+  const ls = (lines || []).filter((l) => l && l.lineId != null && Number(l.amount) > 0);
+  const t = (d) => Date.parse(`${d}T12:00:00`);
+  const out = new Map();
+  const taken = new Set();
+  const near = (a, b) => Number.isFinite(t(a.date)) && Number.isFinite(t(b.date)) && Math.abs(t(a.date) - t(b.date)) <= days * 86400000;
+  const same = (a, b) => Math.abs(Number(a.amount) - Number(b.amount)) <= 0.005;
+  // 1) pairs: the "in" side first (a card's "payment, thank you", or money arriving in another account)
+  const ins = ls.filter((l) => l.moneyIn).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  for (const i of ins) {
+    const want = i.isCard ? "card" : i.kind === "transfer" ? "transfer" : null;
+    if (!want || (i.isCard && i.kind !== "card")) continue;
+    const o = ls.filter((x) => !x.moneyIn && !x.isCard && !taken.has(x.lineId) && String(x.accountId) !== String(i.accountId) && same(x, i) && near(x, i))
+      .sort((a, b) => Math.abs(t(a.date) - t(i.date)) - Math.abs(t(b.date) - t(i.date)))[0];
+    if (!o) continue;
+    taken.add(o.lineId); taken.add(i.lineId);
+    out.set(String(i.lineId), { lineId: i.lineId, kind: want, otherAccountId: o.accountId });
+    out.set(String(o.lineId), { lineId: o.lineId, kind: want, otherAccountId: i.accountId });
+  }
+  // 2) one side only: its own words (or the bank's label) — the account on the other side is worked out later
+  for (const l of ls) {
+    if (out.has(String(l.lineId))) continue;
+    if (l.kind === "card" || l.kind === "transfer" || l.kind === "owner") out.set(String(l.lineId), { lineId: l.lineId, kind: l.kind, otherAccountId: null });
+  }
+  return [...out.values()];
+}
+
+export const MONEY_MOVES_COPY = {
+  settled: (n) => `Recorded ${n} card payment${n === 1 ? "" : "s"} and transfer${n === 1 ? "" : "s"} between your accounts — no need to ask you.`,
+};
+
 // `claims` = [{ jeId, accountId }] — the statement lines already linked to each candidate, with the
 // bank account each line's statement belongs to. A move between two accounts is linked once from
 // EACH account's statement; anything else is linked once at all.

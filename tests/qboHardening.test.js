@@ -178,6 +178,8 @@ describe("★★ an automatic poster never asks a question nobody is there to an
     // closed month instead of offering the choice: the opposite bug, and a quieter one.
     const calls = [...app.matchAll(/persistMultiLineEntry\((?!\s*entry)[^;]*?\)/g)].map((m) => m[0]);
     const backgrounded = calls.filter((c) => c.includes("background: true"));
-    expect(backgrounded).toHaveLength(1);
+    // the two automatic posters: depreciation, and C797's money moves between the owner's own accounts
+    expect(backgrounded).toHaveLength(2);
+    expect(backgrounded).toContain("persistMultiLineEntry(plan.entry, { background: true })");
   });
 });

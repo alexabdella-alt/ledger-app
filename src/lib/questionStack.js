@@ -141,6 +141,47 @@ export const STACK_COPY = {
   didNotBook: "That didn't go through — nothing was booked. Please try again.",
 };
 
+// ★★ C797 — WHAT EACH ANSWER DID, KEPT IN SIGHT (operator: "when the user answers questions have it summarize the
+// changes it made for the user to see … sometimes it's hard to see where the expense actually went … it flashes up for
+// a sec but it probably should summarize to make sure the user knows where it's going and can tell the bot to change
+// it"). Every answer lands in a short log on Home — what it was, and where it went (the sentence is the SAVED outcome,
+// §9) — with "Change" opening the assistant on it. Kept on this device for a week (a convenience; the audit trail is the
+// record), newest first.
+export const ANSWER_LOG_DAYS = 7;
+export const ANSWER_LOG_MAX = 40;
+export function summaryTitle(it = {}) {
+  if (it.type === "bank" && it.g) return `${it.g.vendor || "A bank line"} · ${(it.g.count || 1) > 1 ? `${it.g.count} payments · ` : ""}${fmtMoney(Math.abs(Number(it.g.total) || 0))}`;
+  if (it.type === "doc" && it.item) { const inv = it.item.invoice || {}; return `${inv.vendor || "A document"}${Number(inv.amount) ? ` · ${fmtMoney(Math.abs(Number(inv.amount)))}` : ""}`; }
+  if (it.type === "recurring" && it.r) return `${it.r.vendor} · every month`;
+  if (it.type === "receipt" && it.x) return `${it.x.vendor} · ${fmtMoney(it.x.amount)}`;
+  if (it.type === "personal") return `${(it.items || []).length} charge${(it.items || []).length === 1 ? "" : "s"} you sorted`;
+  return "An answer";
+}
+// Which answers can be changed by asking the assistant (where something was filed).
+export const CHANGEABLE = new Set(["bank", "doc", "personal"]);
+export function answerRecord(it = {}, text = "", now = Date.now()) {
+  return { key: String(it.key || ""), type: it.type || null, title: summaryTitle(it), text: String(text || ""), at: now, changeable: CHANGEABLE.has(it.type) };
+}
+// What the assistant is handed when the owner taps "Change": what it was and where it went, then their words.
+export function changePrompt(rec = {}) {
+  return `Please change this: ${rec.title} — ${String(rec.text || "").replace(/\s+/g, " ").trim()} It should go to: `;
+}
+export function addToAnswerLog(log = [], rec, { max = ANSWER_LOG_MAX } = {}) {
+  if (!rec || !rec.key) return log || [];
+  return [rec, ...(log || []).filter((x) => x && x.key !== rec.key)].slice(0, max);
+}
+export function freshAnswerLog(log = [], now = Date.now(), days = ANSWER_LOG_DAYS) {
+  return (Array.isArray(log) ? log : []).filter((x) => x && x.key && Number.isFinite(Number(x.at)) && now - Number(x.at) <= days * 86400000);
+}
+export const ANSWER_LOG_COPY = {
+  title: "What we just did",
+  sub: "Where each answer went. Not right? Tap Change and tell the assistant.",
+  change: "Change",
+  clear: "Clear",
+  more: (n) => `Show ${n} more`,
+  less: "Show fewer",
+};
+
 export const HOME_SYNC_COPY = {
   title: "Your banks and cards",
   live: "Live",

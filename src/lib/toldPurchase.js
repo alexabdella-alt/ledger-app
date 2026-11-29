@@ -20,6 +20,7 @@
 // Pure — the screen, the confirm card and the executor all read these.
 // ═════════════════════════════════════════════════════════════════════════════
 import { glIsExpense, entryBaseOf, isReversalEntry } from "./gl.js";
+import { looksLikeMoneyMove } from "./bankNotPL.js";
 import { settlementKind, perEntry } from "./txnPresent.js";
 import { linkedDocIds, hasSourceDoc } from "./sourceDoc.js";
 import { fmtMoney, fmtDate } from "./format.js";
@@ -138,6 +139,7 @@ export function receiptsToAdd({ invoices = [], docs = [], today = "", threshold 
     if (systemKind(e) || settlementKind(e) || e.source === "opening_balance" || e.source === "payroll") continue;
     if (receiptWaived(e)) continue;
     if (!glIsExpense(String(e.gl_code || ""))) continue;
+    if (looksLikeMoneyMove(`${e.vendor || ""} ${e.description || ""}`)) continue;   // C797 — a card payment or transfer has no receipt
     if (hasSourceDoc(e, linked)) continue;
     const told = isToldPurchase(e) || receiptPromised(e);
     if (!told) {

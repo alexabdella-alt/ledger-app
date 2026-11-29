@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback, useLayoutEffect } from "react";
-import { holdNotProfitAndLoss, isCardAccount } from "./lib/bankNotPL";
+import { holdNotProfitAndLoss, isCardAccount, notProfitAndLossKind } from "./lib/bankNotPL";
+import { planHeldLine, findExistingMoves, pickUnclaimed, heldLineOutcome, planMoneyMoves, MONEY_MOVES_COPY } from "./lib/balanceSheetMoves";   // C797
 import { paidFromCopy, payFromOptions, receivedIntoOptions, receivedIntoCopy } from "./lib/payFrom";
 import { ownerAccountName } from "./lib/categoryLabel";   // C710
 import { OWNER_ANSWERABLE_REASONS } from "./lib/statementQuestions";   // C713
@@ -8017,6 +8018,85 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     return { handed };
   };
 
+  // ★★ C797 — MONEY MOVING BETWEEN THE OWNER'S OWN ACCOUNTS IS RECORDED, NOT ASKED ABOUT (operator: "recognize card
+  // payments automatically — as much should be automated as possible"). The waiting bank lines that are a card payoff,
+  // a transfer between two accounts, or an owner draw/contribution (their words, the bank's label, or — both accounts
+  // connected — the matching line on the other side) are recorded through the same builders and the same link-don't-
+  // double rule the team's answer uses (HeldLinePanel, C655/C659): a move that shows on both statements is ONE entry,
+  // linked from each. A line whose other account can't be told (two cards, no card set up) or a loan payment (the
+  // interest needs a person) stays a question. Read fresh from the database; audited; nothing silent.
+  const settlingMovesRef = useRef(false);
+  const settleMoneyMoves = async () => {
+    if (settlingMovesRef.current || !currentCompany?.id || isViewer || trialLocked) return 0;
+    settlingMovesRef.current = true;
+    try {
+      const { data: rows, error } = await supabase.from("bank_statement_lines").select("id, statement_id, line_date, description, vendor, amount, bank_category")
+        .eq("company_id", currentCompany.id).eq("status", "excepted").limit(2000);
+      if (error || !(rows || []).length) return 0;
+      const { data: st } = await supabase.from("bank_statements").select("id, bank_account_id").eq("company_id", currentCompany.id).in("id", [...new Set(rows.map((r) => String(r.statement_id)))]);
+      const acctOf = new Map((st || []).map((x) => [String(x.id), x.bank_account_id]));
+      const accounts = bankAccountsRef.current || bankAccounts || [];
+      const byId = new Map(accounts.map((b) => [String(b.id), b]));
+      const lines = rows.map((r) => {
+        const account = byId.get(String(acctOf.get(String(r.statement_id)) ?? "")) || null;
+        const moneyIn = Number(r.amount) > 0, isCard = isCardAccount(account);
+        return { row: r, account, lineId: r.id, accountId: account ? account.id : null, isCard, moneyIn, amount: Math.abs(Number(r.amount) || 0), date: r.line_date,
+          kind: account ? notProfitAndLossKind({ description: r.description, vendor: r.vendor, money_in: moneyIn, bank_category: r.bank_category }, { cardAccount: isCard }) : null };
+      }).filter((l) => l.account);
+      const moves = planMoneyMoves(lines);
+      if (!moves.length) return 0;
+      const made = [];      // entries recorded in THIS run — the other side of a move links to them, never books again
+      const claimed = [];   // { jeId, accountId } linked in this run
+      let recorded = 0, matched = 0;
+      for (const m of moves) {
+        const l = lines.find((x) => String(x.lineId) === String(m.lineId));
+        if (!l) continue;
+        const plan = planHeldLine({ kind: m.kind, moneyIn: l.moneyIn, amount: l.amount, date: l.date, description: l.row.description || l.row.vendor, lineAccount: l.account,
+          bankAccounts: accounts, chart: CHART_OF_ACCOUNTS, getAccountByRole, legalForm: companySettings?.legalForm || "", otherAccountId: m.otherAccountId });
+        const sl = { statementId: l.row.statement_id, lineId: l.row.id, accountId: l.account.id, accountCode: l.account.gl_code, reload: false };
+        if (plan.noEntry) { await settleStatementLine({ ...sl, noEntry: true }); matched += 1; continue; }
+        if (!plan.entry) continue;   // the other account can't be told, or a loan's interest is needed: a question it stays
+        if (plan.account?.create && (await addCustomAccount({ code: plan.account.code, name: plan.account.name, category: /^3/.test(plan.account.code) ? "Equity" : "Liabilities" })) === false) continue;
+        const kindOf = plan.entry.meta.kind, twoSided = kindOf === "transfer" || kindOf === "card_payment";
+        const madeRows = made.map((x) => ({ id: x.jeId, db_entry_id: x.jeId, gl_code: x.dr, secondary_gl_code: x.cr, debit_credit: "debit", amount: x.amount, date: x.date }));
+        const candidates = findExistingMoves([...madeRows, ...(invoicesRef.current || invoices || [])], plan.entry);
+        let existing = null;
+        if (candidates.length) {
+          try {
+            const { data: linked, error: le } = await supabase.from("bank_statement_lines").select("statement_id, journal_entry_id").eq("company_id", currentCompany.id).in("journal_entry_id", candidates);
+            if (le) throw le;
+            const sIds = [...new Set((linked || []).map((x) => String(x.statement_id)))];
+            const { data: s2 } = sIds.length ? await supabase.from("bank_statements").select("id, bank_account_id").eq("company_id", currentCompany.id).in("id", sIds) : { data: [] };
+            const a2 = new Map((s2 || []).map((x) => [String(x.id), x.bank_account_id]));
+            const claims = [...(linked || []).map((x) => ({ jeId: String(x.journal_entry_id), accountId: a2.get(String(x.statement_id)) ?? null })), ...claimed];
+            existing = pickUnclaimed(candidates, claims, { lineAccountId: l.account.id, twoSided });
+          } catch (e) { console.warn("[money moves] couldn't read which entries are linked — leaving the line for a person:", e?.message || e); continue; }
+        }
+        const jeId = existing || await persistMultiLineEntry(plan.entry, { background: true });
+        if (!jeId) continue;
+        const dr = plan.entry.lines.find((x) => x.debit > 0), cr = plan.entry.lines.find((x) => x.credit > 0);
+        if (!existing) { made.push({ jeId: String(jeId), dr: String(dr.code), cr: String(cr.code), amount: plan.entry.totalDebit, date: plan.entry.date }); recorded += 1; } else matched += 1;
+        claimed.push({ jeId: String(jeId), accountId: l.account.id });
+        await settleStatementLine({ ...sl, jeId });
+        logAudit(existing ? "money_move_matched" : "money_move_recorded",
+          existing ? `Matched a bank line (${l.row.description || l.row.vendor} ${fmtMoney(l.amount)}) to the same move already recorded from the other account` : `${heldLineOutcome(plan.entry, kindOf, fmtMoney, plan)} (recognized automatically from the bank line "${l.row.description || l.row.vendor}")`,
+          null, { kind: kindOf, entry_id: String(jeId), line_id: String(l.row.id), paired: !!m.otherAccountId });
+      }
+      if (recorded || matched) {
+        if (recorded) await loadAllData();
+        await loadStatementExceptions(currentCompany.id);
+      }
+      return recorded + matched;
+    } finally { settlingMovesRef.current = false; }
+  };
+  // once per company per visit: lines already waiting (from before this was automatic) are settled too
+  const movesSettledRef = useRef(null);
+  useEffect(() => {
+    if (!companyDataLoaded || !currentCompany?.id || isViewer || trialLocked || movesSettledRef.current === currentCompany.id) return;
+    movesSettledRef.current = currentCompany.id;
+    settleMoneyMoves().then((n) => { if (n) showNotification(MONEY_MOVES_COPY.settled(n)); }).catch(() => {});
+  }, [companyDataLoaded, currentCompany?.id]); // eslint-disable-line
+
   // ★ C787 — lines already waiting for an answer whose merchant is well known (McDonald's, Uber…) are
   // filed now, through the owner's own save path (booked, linked, a rule for the vendor). Read fresh from
   // the database so it never acts on a stale list.
@@ -8053,8 +8133,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const conns = await loadBankConnections(currentCompany.id);
       const { handed } = await handBankFeedLines(conns, extraAccounts);
       const filedKnown = await fileKnownHeldLines();   // C787
+      const moved = await settleMoneyMoves();           // C797
       const added = (r.results || []).reduce((n, x) => n + (Number(x.added) || 0), 0);
       logAudit("bank_feed_synced", `Synced ${conns.length} bank connection(s): ${added} new from the bank, ${handed} taken into the books`, null, { added, handed });
+      if (moved) showNotification(MONEY_MOVES_COPY.settled(moved));
       if (filedKnown) showNotification(`Filed ${filedKnown} more from well-known merchants (meals, travel, software…) — no need to ask you.`);
       else if (!quiet && !handed) showNotification("Your banks are up to date — nothing new since the last sync.");
     } finally { bankFeedSyncingRef.current = false; setBankFeedBusy(false); }
