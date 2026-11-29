@@ -68,7 +68,7 @@ describe("C789 — carried from the bank to the question", () => {
   });
   it("★★ wired: the label is read from the feed and from statement lines; filing runs after the merchant list", () => {
     const app = readFileSync("src/App.jsx", "utf8");
-    expect(app).toContain("status, category_detailed, category_confidence\")");
+    expect(app).toContain('const FEED_COLS = "id, connection_id, feed_account_id, feed_txn_id, date, description, merchant, amount, status, category_detailed, category_confidence";');   // C798 — plus hints when 106 is applied
     expect(app).toContain("exception_reason, ai_gl_code, created_at, bank_category\")");
     expect(app.indexOf("const withKnown = fileKnownMerchants(")).toBeLessThan(app.indexOf("const withBank = fileByBankCategory(withKnown,"));
     const fn = readFileSync("supabase/functions/bank-feed/index.ts", "utf8");

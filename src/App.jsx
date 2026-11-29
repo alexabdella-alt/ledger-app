@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import { holdNotProfitAndLoss, isCardAccount, notProfitAndLossKind } from "./lib/bankNotPL";
 import { planHeldLine, findExistingMoves, pickUnclaimed, heldLineOutcome, planMoneyMoves, MONEY_MOVES_COPY } from "./lib/balanceSheetMoves";   // C797
+import { categorizerBusinessContext } from "./lib/categorizerContext";   // C798
 import { paidFromCopy, payFromOptions, receivedIntoOptions, receivedIntoCopy } from "./lib/payFrom";
 import { ownerAccountName } from "./lib/categoryLabel";   // C710
 import { OWNER_ANSWERABLE_REASONS } from "./lib/statementQuestions";   // C713
@@ -143,7 +144,7 @@ import SettingsView from "./components/views/SettingsView";
 import TeamView from "./components/views/TeamView";
 import BillingView from "./components/views/BillingView";
 import { billingState, isReadOnly, trialReminder, readOnlyCopy, BILLING_OFF_COPY } from "./lib/billing";
-import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, hasLiveBankConnection, feedLineCounts, bankOpeningPlan, BANK_OPENING_COPY, BANK_FEED_COPY } from "./lib/bankFeed";
+import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, hasLiveBankConnection, feedLineCounts, bankOpeningPlan, BANK_OPENING_COPY, freshlySyncedAccountIds, BANK_FEED_COPY } from "./lib/bankFeed";
 import { openPlaidLink } from "./lib/plaidLink";
 import { ownerLinePlan, ownerLineGroups, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
 import { fileKnownMerchants, knownMerchant } from "./lib/merchantDirectory";
@@ -1073,6 +1074,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   const [subscription, setSubscription] = useState(null);
   // C782 — bank connections (declared here, early, because the setup checklist and the books' coverage read them)
   const [bankConnections, setBankConnections] = useState([]);
+  const bankConnectionsRef = useRef([]); bankConnectionsRef.current = bankConnections;   // C798 — read by the bank-match reminder
   const [bankFeedConfigured, setBankFeedConfigured] = useState(null);   // null = not asked yet
   const [bankFeedLineRows, setBankFeedLineRows] = useState([]);   // C784 — what came in (connection, status, date), for the counts in Settings
   // ★ C781 — the trial (or plan) has ended and billing is on: read-only. Checked at every door that
@@ -2968,7 +2970,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // (an abandoned session counted as a match) and nagged a company with no books at all,
       // while Home counted verified completions and stayed silent without books. Two readings
       // of one fact, on two surfaces a person sees in the same minute.
-      const bm = bankMatchStatus({ reconciliations: reconciliationsRef.current || [], invoices: invoicesRef.current || [], checked: !loadFailuresRef.current.reconciliations });   // C455
+      const bm = bankMatchStatus({ reconciliations: reconciliationsRef.current || [], invoices: invoicesRef.current || [], checked: !loadFailuresRef.current.reconciliations, bankAccounts: bankAccountsRef.current || [], liveAccountIds: freshlySyncedAccountIds(bankConnectionsRef.current || []) });   // C455; C798
       if (bm.overdue) {
         // C725 — its own type: "reconciliation" is also the opening-balance mismatch alert, which this overwrote
         createNotification({ type: "bank_match_overdue", title: bm.days == null ? "Your books haven't been matched to your bank yet" : `Books not matched to your bank in ${bm.days} days`, description: "Drop your latest bank statement and we'll match it to your books.", link_view: "recon" });
@@ -5582,7 +5584,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // ── Bank-match freshness (O90 fourth signal) — ONE source shared by the owner panel AND the
   // dashboard bank-match reminder, so the two surfaces can never contradict ("books matched to
   // the bank?"). Absent/stale reconciliation counts as NOT matched (the false-green fix).
-  const bankMatch = useMemo(() => bankMatchStatus({ reconciliations, invoices, checked: !loadFailures.reconciliations }), [reconciliations, invoices, loadFailures.reconciliations]);   // C455 — a failed read is not "never matched"
+  const bankMatch = useMemo(() => bankMatchStatus({ reconciliations, invoices, checked: !loadFailures.reconciliations, bankAccounts, liveAccountIds: freshlySyncedAccountIds(bankConnections) }), [reconciliations, invoices, loadFailures.reconciliations, bankAccounts, bankConnections]);   // C798 — a connected bank is matched by its sync   // C455 — a failed read is not "never matched"
 
   // ── O90 OWNER TRUST PROJECTION (CR-27) — the owner-facing view of the SAME trust data ──
   // A plain-language projection of completeness (O60) + confidence (O49) + accuracy (O59)
@@ -7685,7 +7687,8 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         method:"POST", headers:getAuthHeaders(),
         body: JSON.stringify({
           profile: "categorize-bank",   // model/max_tokens/system server-owned; chart + transactions via untrusted slots
-          slots: { CHART: BOOKABLE_ACCOUNTS.map(a=>`${a.code} - ${a.name} (${a.category})`).join("\n"), TRANSACTIONS: JSON.stringify(batch) },
+          slots: { CHART: BOOKABLE_ACCOUNTS.map(a=>`${a.code} - ${a.name} (${a.category})`).join("\n"), TRANSACTIONS: JSON.stringify(batch),
+            BUSINESS: categorizerBusinessContext({ businessType: companySettings?.businessType, legalForm: companySettings?.legalForm, rules: rules || [], profile: clientProfileRef.current }) },   // C798
           messages:[{role:"user",content:`Categorize the ${batch.length} bank transactions provided in the instructions.`}]
         })
       });
@@ -7741,7 +7744,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const { rawTxns, statedOpening, statedPeriodStart, statedPeriodEnd, categorized } = feed
         ? { rawTxns: feed.rawTxns || [], statedOpening: feed.statedOpening ?? null, statedPeriodStart: feed.periodStart || null, statedPeriodEnd: feed.periodEnd || null,
             // C789 — the bank's own label rides on each line (the categoriser's merge keeps only the statement's facts, so it is re-attached by position)
-            categorized: (await categorizeBankLines(feed.rawTxns || [], onStage)).map((c, i) => ({ ...c, bank_category: feed.rawTxns[i]?.bank_category ?? null, bank_category_confidence: feed.rawTxns[i]?.bank_category_confidence ?? null })) }
+            // C798 — and everything else the bank said; its cleaned merchant name is the vendor when it has one
+            categorized: (await categorizeBankLines(feed.rawTxns || [], onStage)).map((c, i) => { const r = feed.rawTxns[i] || {}; const { merchant, counterparty, counterparty_type, website, channel, original_description, check_number, bank_hints } = r;
+              return { ...c, ...(merchant ? { vendor: merchant } : {}), merchant: merchant || null, counterparty: counterparty || null, counterparty_type: counterparty_type || null, website: website || null, channel: channel || null, original_description: original_description || null, check_number: check_number || null, bank_hints: bank_hints || null,
+                bank_category: r.bank_category ?? null, bank_category_confidence: r.bank_category_confidence ?? null }; }) }
         : await readBankStatement(file, { onStage });
 
       // Now batch-categorize all transactions with GL coding + vendor extraction
@@ -7989,7 +7995,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
 
   // Hand the waiting lines over: one batch per company account, through the statement path.
   const handBankFeedLines = async (conns, extraAccounts = []) => {
-    const { data: lines, error } = await supabase.from("bank_feed_lines").select("id, connection_id, feed_account_id, feed_txn_id, date, description, merchant, amount, status, category_detailed, category_confidence").eq("company_id", currentCompany.id).eq("status", "new").order("date").limit(2000);
+    const FEED_COLS = "id, connection_id, feed_account_id, feed_txn_id, date, description, merchant, amount, status, category_detailed, category_confidence";
+    let { data: lines, error } = await supabase.from("bank_feed_lines").select(`${FEED_COLS}, hints`).eq("company_id", currentCompany.id).eq("status", "new").order("date").limit(2000);   // C798 — what else the bank said
+    if (error) ({ data: lines, error } = await supabase.from("bank_feed_lines").select(FEED_COLS).eq("company_id", currentCompany.id).eq("status", "new").order("date").limit(2000));   // before migration 106
     if (error) { console.warn("[bank-feed] lines not read:", error.message); return { handed: 0, failed: true }; }
     if (!(lines || []).length) return { handed: 0 };
     const { groups, skipIds } = feedGroups({ lines, connections: conns, cutoffDate });
@@ -8030,8 +8038,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     if (settlingMovesRef.current || !currentCompany?.id || isViewer || trialLocked) return 0;
     settlingMovesRef.current = true;
     try {
-      const { data: rows, error } = await supabase.from("bank_statement_lines").select("id, statement_id, line_date, description, vendor, amount, bank_category")
-        .eq("company_id", currentCompany.id).eq("status", "excepted").limit(2000);
+      // C798 — and the lines already BOOKED as spending or income that were really one of these (fixed in place below)
+      const LINE_COLS = "id, statement_id, line_date, description, vendor, amount, bank_category, status, journal_entry_id";
+      let { data: rows, error } = await supabase.from("bank_statement_lines").select(`${LINE_COLS}, bank_hints`).eq("company_id", currentCompany.id).in("status", ["excepted", "booked"]).limit(4000);   // C798
+      if (error) ({ data: rows, error } = await supabase.from("bank_statement_lines").select(LINE_COLS).eq("company_id", currentCompany.id).in("status", ["excepted", "booked"]).limit(4000));   // before migration 106
       if (error || !(rows || []).length) return 0;
       const { data: st } = await supabase.from("bank_statements").select("id, bank_account_id").eq("company_id", currentCompany.id).in("id", [...new Set(rows.map((r) => String(r.statement_id)))]);
       const acctOf = new Map((st || []).map((x) => [String(x.id), x.bank_account_id]));
@@ -8040,20 +8050,54 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const lines = rows.map((r) => {
         const account = byId.get(String(acctOf.get(String(r.statement_id)) ?? "")) || null;
         const moneyIn = Number(r.amount) > 0, isCard = isCardAccount(account);
-        return { row: r, account, lineId: r.id, accountId: account ? account.id : null, isCard, moneyIn, amount: Math.abs(Number(r.amount) || 0), date: r.line_date,
-          kind: account ? notProfitAndLossKind({ description: r.description, vendor: r.vendor, money_in: moneyIn, bank_category: r.bank_category }, { cardAccount: isCard }) : null };
-      }).filter((l) => l.account);
+        // a booked line counts only when its entry is a plain two-line spending/income entry (what a bank line books as)
+        const entryRow = r.status === "booked" && r.journal_entry_id ? (invoicesRef.current || []).find((i) => i && String(i.db_entry_id) === String(r.journal_entry_id) && !String(i.id).includes("_")) : null;
+        const fixable = !!entryRow && (glIsExpense(String(entryRow.gl_code)) || glIsRevenue(String(entryRow.gl_code))) && !isSettlementEntry(entryRow) && !isCancelledOrCancelling(entryRow)
+          && entryRow.status !== "voided" && !entryRow.deleted_at && !signedPeriodForDate(entryRow.date, signoffs, { source: entryRow.source });
+        if (r.status === "booked" && !fixable) return null;
+        return { row: r, account, entryRow, booked: r.status === "booked", lineId: r.id, accountId: account ? account.id : null, isCard, moneyIn, amount: Math.abs(Number(r.amount) || 0), date: r.line_date,
+          kind: account ? notProfitAndLossKind({ description: r.description, vendor: r.vendor, money_in: moneyIn, bank_category: r.bank_category, counterparty_type: r.bank_hints && r.bank_hints.counterparty_type }, { cardAccount: isCard }) : null };
+      }).filter((l) => l && l.account);
       const moves = planMoneyMoves(lines);
       if (!moves.length) return 0;
       const made = [];      // entries recorded in THIS run — the other side of a move links to them, never books again
       const claimed = [];   // { jeId, accountId } linked in this run
       let recorded = 0, matched = 0;
+      const fixedJe = new Map();   // C798 — booked line id → the entry it was fixed into
       for (const m of moves) {
         const l = lines.find((x) => String(x.lineId) === String(m.lineId));
         if (!l) continue;
         const plan = planHeldLine({ kind: m.kind, moneyIn: l.moneyIn, amount: l.amount, date: l.date, description: l.row.description || l.row.vendor, lineAccount: l.account,
           bankAccounts: accounts, chart: CHART_OF_ACCOUNTS, getAccountByRole, legalForm: companySettings?.legalForm || "", otherAccountId: m.otherAccountId });
         const sl = { statementId: l.row.statement_id, lineId: l.row.id, accountId: l.account.id, accountCode: l.account.gl_code, reload: false };
+        // ★★ C798 — ALREADY BOOKED AS SPENDING OR INCOME (operator: "yes have it fix those automatically too"). The
+        // entry keeps its bank side; its spending/income line moves to where the money really went (the card, the other
+        // account, Owner's Draw). If BOTH sides of one move were booked, the second is removed and its line linked to the
+        // first — one move, one entry. A signed month, a correction or a split entry is left alone (filtered above).
+        if (l.booked) {
+          const partnerJe = m.pairWith != null ? fixedJe.get(String(m.pairWith)) : null;
+          if (partnerJe) {
+            const r = await removeEntry(l.entryRow, true);
+            if (!r || !r.ok) continue;
+            await settleStatementLine({ ...sl, jeId: partnerJe });
+            logAudit("money_move_duplicate_removed", `Removed ${l.entryRow.vendor || "an entry"} ${fmtMoney(l.amount)} — it was the other side of a move between your accounts, already recorded`, null, { entry_id: String(l.row.journal_entry_id), kept: String(partnerJe) });
+            matched += 1;
+            continue;
+          }
+          const target = plan.account && plan.account.code ? { code: String(plan.account.code), name: plan.account.name } : plan.other ? { code: String(plan.other.gl_code), name: plan.other.name } : null;
+          if (!target || plan.noEntry) continue;
+          if (plan.account?.create && (await addCustomAccount({ code: plan.account.code, name: plan.account.name, category: /^3/.test(plan.account.code) ? "Equity" : "Liabilities" })) === false) continue;
+          const okRecode = await persistRecode([l.entryRow], target.code, target.name);
+          if (!okRecode) continue;
+          const jeFixed = String(l.row.journal_entry_id);
+          fixedJe.set(String(l.lineId), jeFixed);
+          const dr = plan.entry ? plan.entry.lines.find((x) => x.debit > 0) : null, cr = plan.entry ? plan.entry.lines.find((x) => x.credit > 0) : null;
+          if (dr && cr) made.push({ jeId: jeFixed, dr: String(dr.code), cr: String(cr.code), amount: plan.entry.totalDebit, date: plan.entry.date });
+          claimed.push({ jeId: jeFixed, accountId: l.account.id });
+          logAudit("money_move_reclassified", `${l.entryRow.vendor || "An entry"} ${fmtMoney(l.amount)} was booked as ${l.entryRow.gl_name || "spending"} — it's ${m.kind === "card" ? "a credit card payment" : m.kind === "owner" ? "money paid to or from the owner" : "money moved between your accounts"}, now recorded against ${target.name}`, null, { entry_id: jeFixed, from: String(l.entryRow.gl_code), to: target.code, kind: m.kind });
+          recorded += 1;
+          continue;
+        }
         if (plan.noEntry) { await settleStatementLine({ ...sl, noEntry: true }); matched += 1; continue; }
         if (!plan.entry) continue;   // the other account can't be told, or a loan's interest is needed: a question it stays
         if (plan.account?.create && (await addCustomAccount({ code: plan.account.code, name: plan.account.name, category: /^3/.test(plan.account.code) ? "Equity" : "Liabilities" })) === false) continue;
@@ -8529,7 +8573,8 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     // ★ C713 — and the DIRECTION the money moved (C630): rebuilt without it, a refund filed under an
     // expense booked as money OUT (cash −$84 instead of +$84, profit off by twice it), and the
     // re-upload check, comparing "in" with the booked "out", booked it again
-    const parsedTxns = plan.toBook.map((l) => ({ id: lineDbId(l), date: l.date || l.line_date, description: l.description, vendor: l.vendor, amount: l.amount, ...(typeof l.money_in === "boolean" ? { money_in: l.money_in } : l.direction === "in" || l.direction === "out" ? { money_in: l.direction === "in" } : {}), type: l.type || (l.direction === "in" ? "revenue" : "expense"), gl_code: l.gl_code || l.ai_gl_code, gl_name: l.gl_name || getAccountByCode(l.gl_code || l.ai_gl_code)?.name, confidence: l.confidence != null ? l.confidence : l.ai_confidence, reasoning: l.reasoning, rule_applied: l.rule_applied }));
+    const toTxn = (l) => ({ id: lineDbId(l), date: l.date || l.line_date, description: l.description, vendor: l.vendor, amount: l.amount, ...(typeof l.money_in === "boolean" ? { money_in: l.money_in } : l.direction === "in" || l.direction === "out" ? { money_in: l.direction === "in" } : {}), type: l.type || (l.direction === "in" ? "revenue" : "expense"), gl_code: l.gl_code || l.ai_gl_code, gl_name: l.gl_name || getAccountByCode(l.gl_code || l.ai_gl_code)?.name, confidence: l.confidence != null ? l.confidence : l.ai_confidence, reasoning: l.reasoning, rule_applied: l.rule_applied });
+    const parsedTxns = plan.toBook.map(toTxn);
     let bookedCount = 0;
 
     const directBook = async (line, txn) => {
@@ -8570,6 +8615,26 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         const bid = m.bank_txn?.id ?? m.bank_txn_id;
         const line = byLineId.get(String(bid));
         if (line) { exceptions.push(excOf(line, "unmatched")); await setLine(lineDbId(line), { status: "excepted", exception_reason: "unmatched" }); }
+      }
+      // ★★ C798 — A LINE WE WEREN'T SURE OF MAY BE PAYING AN OPEN BILL (or a customer paying an invoice). Those lines were
+      // made questions BEFORE matching ever saw them, so a bill payment the categoriser couldn't place became "what was
+      // this for?" and the bill stayed open. They are offered to the same matcher now (the bills just cleared above are
+      // left out); only a confident match clears — anything weaker stays the owner's question, as before.
+      const unsure = plan.exceptions.filter((e) => e.reason === "low_confidence").map((e) => lineByAnyId.get(String(e.lineId))).filter(Boolean);
+      if (unsure.length) {
+        const clearedIds = new Set(plan2.clears.map((c) => String(c.invoiceId)));
+        const open2 = matchableOpenItems(invoicesRef.current || invoices, { arCode: rc("accounts_receivable"), apCode: rc("accounts_payable"), accruedCode: rc("accrued_liabilities") }).filter((o) => !clearedIds.has(String(o.id)));
+        if (open2.length) {
+          const unsureTxns = unsure.map(toTxn);
+          const m2 = await runMatchingEngine(unsureTxns, open2);
+          const plan3 = planBankImport({ parsedTxns: unsureTxns, autoCleared: m2.autoCleared, queue: [], openItems: open2, codes: { apCode: rc("accounts_payable"), accruedCode: rc("accrued_liabilities"), arCode: rc("accounts_receivable"), cashCode: offsetCode, cashName: offsetName } });
+          for (const c of plan3.clears) {
+            const ok = await markBillPaid(c.invoiceId, { side: c.side, method: "bank_transfer", paidDate: c.date || null, amount: c.entry?.amount ?? null, cashCode: offsetCode, cashName: offsetName });
+            if (!ok || c.bankId == null) continue;
+            const w = await setLine(c.bankId, { status: "matched", exception_reason: null }, "pipeline:unsure-line-matched");
+            if (w && w.ok !== false) { const at = exceptions.findIndex((x) => String(x.lineId) === String(c.bankId)); if (at >= 0) exceptions.splice(at, 1); }
+          }
+        }
       }
       const pr = planPayrollBankLines(plan2.standalone, invoicesRef.current || invoices);
       for (const txn of pr.rest) { const line = byLineId.get(String(txn.id)); if (line) await directBook(line, txn); }

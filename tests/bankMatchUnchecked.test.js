@@ -18,7 +18,7 @@ describe("C455", () => {
   });
   it("Home's memo and the bell pass the verdict", () => {
     const app = fs.readFileSync("src/App.jsx", "utf8");
-    expect(app).toMatch(/bankMatchStatus\(\{ reconciliations, invoices, checked: !loadFailures\.reconciliations \}\)/);
-    expect(app).toMatch(/checked: !loadFailuresRef\.current\.reconciliations \}\);/);
+    expect(app).toMatch(/bankMatchStatus\(\{ reconciliations, invoices, checked: !loadFailures\.reconciliations, bankAccounts, liveAccountIds: freshlySyncedAccountIds\(bankConnections\) \}\)/);   // C798
+    expect(app).toMatch(/checked: !loadFailuresRef\.current\.reconciliations, bankAccounts: bankAccountsRef\.current \|\| \[\], liveAccountIds: freshlySyncedAccountIds\(bankConnectionsRef\.current \|\| \[\]\) \}\);/);
   });
 });

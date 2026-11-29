@@ -254,7 +254,12 @@ export function isVerifiedReconciliation(rec) {
   return Math.abs(Number(rec.statement_balance) || 0) > 0 || rec.statement_balance_verified === true;
 }
 
-export function bankMatchStatus({ reconciliations = [], invoices = [], now = new Date(), staleDays = 35, checked = true } = {}) {
+// ★ C798 — A CONNECTED BANK IS MATCHED BY ITS SYNC (operator: "it is still showing that it isn't matched to the bank …
+// wouldn't the sync have access to all of the historical statements so this shouldn't really ever pop up if they have
+// sync on?"). When every bank account the books actually use is fed by a connection that synced in the last few days
+// (`liveAccountIds`), there is no statement to drop: the bank sends every line and its balance, and anything not yet in
+// the books is a question on Home. An account the books use that ISN'T connected still asks for its statement.
+export function bankMatchStatus({ reconciliations = [], invoices = [], now = new Date(), staleDays = 35, checked = true, bankAccounts = [], liveAccountIds = null } = {}) {
   // C455 — O98 on the bank-match reminder: a FAILED reconciliations read is `[]`, the same
   // value as a company never matched, and the reminder would say "haven't been matched to
   // your bank" over a query that never ran. `checked: false` returns not-overdue and says so.
@@ -269,6 +274,12 @@ export function bankMatchStatus({ reconciliations = [], invoices = [], now = new
   const hasBooks = (invoices || []).some((i) => i && i.status !== "voided");
   const everReconciled = completed.length > 0;
   const overdue = hasBooks && (days === null || days > staleDays);   // == the dashboard reminder's condition
+  if (overdue && liveAccountIds && liveAccountIds.size) {
+    const used = new Set();
+    for (const i of invoices || []) { if (!i || i.status === "voided" || i.deleted_at) continue; used.add(String(i.gl_code)); used.add(String(i.secondary_gl_code)); }
+    const inUse = (bankAccounts || []).filter((b) => b && b.gl_code && used.has(String(b.gl_code)));
+    if (inUse.length && inUse.every((b) => liveAccountIds.has(String(b.id)))) return { overdue: false, days, hasBooks, everReconciled, lastCompletedAt, live: true };
+  }
   return { overdue, days, hasBooks, everReconciled, lastCompletedAt };
 }
 

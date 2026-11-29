@@ -13,6 +13,7 @@
 import { isBeforeCutoff } from "./openingBalances.js";
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+import { bankCategoryLabel } from "./bankCategories.js";
 const digits = (s) => String(s || "").replace(/\D/g, "");
 
 // The company account a bank account should feed: one already set up with the same last four digits
@@ -60,8 +61,29 @@ export function feedRawTxns(lines = []) {
   return (lines || []).map((l) => {
     const amount = round2(l.amount);
     return { date: String(l.date), description: l.description || l.merchant || "Bank transaction", amount, type: amount < 0 ? "debit" : "credit", balance: null, feed_txn_id: l.feed_txn_id,
-      bank_category: l.category_detailed || null, bank_category_confidence: l.category_confidence || null };   // C789
+      bank_category: l.category_detailed || null, bank_category_confidence: l.category_confidence || null,   // C789
+      ...bankHintFields(l) };   // C798
   });
+}
+// ★ C798 — what the bank knows beyond the name, as plain fields the categoriser reads (TRANSACTIONS JSON) and the
+// app's own checks use: the bank's cleaned merchant name, its category in words with how sure it is, who was paid
+// and what kind of party that is, their website, online vs in store, and the bank's original wording.
+export function bankHintFields(l = {}) {
+  const h = (l && l.hints) || {};
+  const label = bankCategoryLabel(l.category_detailed);
+  const out = {
+    merchant: l.merchant || null,
+    bank_says: label ? `${label}${l.category_confidence ? ` (${String(l.category_confidence).toLowerCase().replace(/_/g, " ")} confidence)` : ""}` : null,
+    counterparty: h.counterparty || null,
+    counterparty_type: h.counterparty_type || null,
+    website: h.website || null,
+    channel: h.channel || null,
+    original_description: h.original || null,
+    check_number: h.check || null,
+  };
+  for (const k of Object.keys(out)) if (out[k] == null) delete out[k];
+  if (l.hints) out.bank_hints = l.hints;
+  return out;
 }
 
 // The starting balance the FIRST batch from a bank account implies: today's balance less everything in
@@ -102,6 +124,17 @@ export function hasLiveBankConnection(connections = []) {
 export function connectedAccountIds(connections = []) {
   const out = new Set();
   for (const c of connections || []) if (c && c.status !== "disconnected") for (const a of c.accounts || []) if (a && a.kind && a.bank_account_id) out.add(String(a.bank_account_id));
+  return out;
+}
+
+// ★ C798 — the company accounts fed by a connection that is working and synced in the last few days: the sync is
+// their bank match (no statement to ask for).
+export function freshlySyncedAccountIds(connections = [], now = Date.now(), days = 3) {
+  const out = new Set();
+  for (const c of connections || []) {
+    if (!c || c.status !== "active" || !c.last_synced_at || now - Date.parse(c.last_synced_at) > days * 86400000) continue;
+    for (const a of c.accounts || []) if (a && a.kind && a.bank_account_id) out.add(String(a.bank_account_id));
+  }
   return out;
 }
 

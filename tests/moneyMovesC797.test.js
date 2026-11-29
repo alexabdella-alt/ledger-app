@@ -12,7 +12,7 @@ const line = (lineId, accountId, isCard, moneyIn, amount, date, kind = null) => 
 describe("C797 — which waiting lines are money moving between your own accounts", () => {
   it("★★★ both sides connected: money out of checking + 'payment, thank you' on the card, same amount, days apart → one card payment", () => {
     const m = planMoneyMoves([line("c1", "chk", false, false, 2078.5, "2026-11-19"), line("k1", "card", true, true, 2078.5, "2026-11-21", "card"), line("x", "chk", false, false, 40, "2026-11-20")]);
-    expect(m).toEqual(expect.arrayContaining([{ lineId: "k1", kind: "card", otherAccountId: "chk" }, { lineId: "c1", kind: "card", otherAccountId: "card" }]));
+    expect(m).toEqual(expect.arrayContaining([{ lineId: "k1", kind: "card", otherAccountId: "chk", pairWith: "c1" }, { lineId: "c1", kind: "card", otherAccountId: "card", pairWith: "k1" }]));
     expect(m.find((x) => x.lineId === "x")).toBeUndefined();   // an ordinary purchase is left alone
   });
   it("★★ never pairs across the wrong direction, a different amount, too many days, or the same account", () => {

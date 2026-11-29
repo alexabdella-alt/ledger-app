@@ -569,7 +569,18 @@ CRITICAL RULES:
 - The "reasoning" must explain WHY this GL account — never write 'imported from bank statement'
 - Keep the same array order and index as input
 
+USE EVERYTHING THE BANK SAYS (C798). A transaction may carry, besides its description:
+- "merchant": the bank's cleaned merchant name — prefer it for "vendor"
+- "bank_says": the bank's own category in words, with how sure the bank is — strong evidence for WHAT was bought; it does not decide whether it was for the business
+- "counterparty" / "counterparty_type": who was paid and what kind of party (merchant, financial_institution, payment_app, marketplace, payment_terminal, income_source). A financial_institution on the other side is usually a card payoff, a transfer, or a loan — not spending
+- "website": the merchant's site — identifies the merchant when the description is cryptic
+- "channel": online / in store; "original_description": the bank's raw wording; "check_number"
+Weigh these with the business context below: the same merchant can be a business cost for one business and personal for another. When the owner has already filed a vendor (listed below), file the same or a near-identical name the same way, with high confidence.
+
 ${DATA_DIRECTIVE}
+About this business:
+{{BUSINESS}}
+
 Chart of Accounts:
 {{CHART}}
 

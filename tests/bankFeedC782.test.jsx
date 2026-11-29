@@ -143,7 +143,8 @@ describe("C782 — wired in", () => {
   it("★★★ the SAME path as a statement: handleBankFile takes the bank's lines, skips only the reading", () => {
     expect(app).toContain("const handleBankFile = async (file, account = null, { intakeId: callerIntakeId = null, accountConfirmed = false, feed = null } = {}) => {");
     expect(app).toContain('if (!feed && !(await guardImport(file, "bank_statement"))) return;');
-    expect(app).toContain("categorized: (await categorizeBankLines(feed.rawTxns || [], onStage)).map((c, i) => ({ ...c, bank_category: feed.rawTxns[i]?.bank_category ?? null,");   // C789 — the bank's label re-attached
+    expect(app).toContain("categorized: (await categorizeBankLines(feed.rawTxns || [], onStage)).map((c, i) => { const r = feed.rawTxns[i] || {};");   // C789 — the bank's label re-attached; C798 — and everything else it said
+    expect(app).toContain("bank_category: r.bank_category ?? null, bank_category_confidence: r.bank_category_confidence ?? null }; }) }");
     expect(app).toContain("return { ...parsed, rawTxns, categorized: await categorizeBankLines(rawTxns, onStage) };");
   });
   it("★★★ lines are marked handed ONLY after the statement path took them in — otherwise they wait for next time", () => {

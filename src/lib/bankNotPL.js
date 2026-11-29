@@ -55,6 +55,8 @@ export function notProfitAndLossKind(line = {}, { cardAccount = false } = {}) {
   const text = `${line.description || ""} ${line.vendor || ""}`;
   if (cardAccount && line.money_in === true && CARD_PAYMENT_IN.test(text)) return "card";
   if (String(line.bank_category || "").toUpperCase() === CARD_PAYMENT_CATEGORY && (cardAccount ? line.money_in === true : line.money_in === false)) return "card";
+  // ★ C798 — the bank names who was paid: another bank, and it calls the line an account transfer → money between accounts
+  if (line.counterparty_type === "financial_institution" && /^TRANSFER_(IN|OUT)_ACCOUNT_TRANSFER$/.test(String(line.bank_category || "").toUpperCase())) return "transfer";
   for (const [kind, re] of KINDS) {
     if (!re.test(text)) continue;
     if (kind === "transfer" && (PAYMENT_APPS.test(text) || FEE.test(text))) return null;

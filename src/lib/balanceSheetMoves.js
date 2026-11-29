@@ -233,15 +233,17 @@ export function planMoneyMoves(lines = [], { days = 5 } = {}) {
       .sort((a, b) => Math.abs(t(a.date) - t(i.date)) - Math.abs(t(b.date) - t(i.date)))[0];
     if (!o) continue;
     taken.add(o.lineId); taken.add(i.lineId);
-    out.set(String(i.lineId), { lineId: i.lineId, kind: want, otherAccountId: o.accountId });
-    out.set(String(o.lineId), { lineId: o.lineId, kind: want, otherAccountId: i.accountId });
+    out.set(String(i.lineId), { lineId: i.lineId, kind: want, otherAccountId: o.accountId, pairWith: o.lineId });
+    out.set(String(o.lineId), { lineId: o.lineId, kind: want, otherAccountId: i.accountId, pairWith: i.lineId });
   }
   // 2) one side only: its own words (or the bank's label) — the account on the other side is worked out later
   for (const l of ls) {
     if (out.has(String(l.lineId))) continue;
-    if (l.kind === "card" || l.kind === "transfer" || l.kind === "owner") out.set(String(l.lineId), { lineId: l.lineId, kind: l.kind, otherAccountId: null });
+    if (l.kind === "card" || l.kind === "transfer" || l.kind === "owner") out.set(String(l.lineId), { lineId: l.lineId, kind: l.kind, otherAccountId: null, pairWith: null });
   }
-  return [...out.values()];
+  // lines already booked go first (C798): a booked side is FIXED in place, and the waiting side then links to it
+  const booked = new Set(ls.filter((l) => l.booked).map((l) => String(l.lineId)));
+  return [...out.values()].sort((a, b) => (booked.has(String(b.lineId)) ? 1 : 0) - (booked.has(String(a.lineId)) ? 1 : 0));
 }
 
 export const MONEY_MOVES_COPY = {

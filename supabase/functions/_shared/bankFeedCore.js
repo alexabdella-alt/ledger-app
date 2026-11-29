@@ -88,7 +88,30 @@ export function feedRowFromPlaid(t = {}, { companyId, connectionId } = {}) {
     category_primary: (t.personal_finance_category && t.personal_finance_category.primary) || null,
     category_detailed: (t.personal_finance_category && t.personal_finance_category.detailed) || null,
     category_confidence: (t.personal_finance_category && t.personal_finance_category.confidence_level) || null,
+    // C798 — everything else the bank says (migration 106): who was paid, their website and logo, how, the bank's own words
+    hints: hintsFromPlaid(t),
   };
+}
+// ★ C798 — the rest of what Plaid knows about a transaction, compact. Null when there is nothing to keep.
+export function hintsFromPlaid(t = {}) {
+  const cps = Array.isArray(t.counterparties) ? t.counterparties : [];
+  const cp = cps.find((c) => c && c.type === "merchant") || cps[0] || null;
+  const clip = (v, n) => (v == null || v === "" ? null : String(v).slice(0, n));
+  const h = {
+    website: clip(t.website || (cp && cp.website), 120),
+    logo: clip(t.logo_url || (cp && cp.logo_url), 300),
+    channel: clip(t.payment_channel, 20),                       // online | in store | other
+    counterparty: cp ? clip(cp.name, 120) : null,
+    counterparty_type: cp ? clip(cp.type, 40) : null,           // merchant | financial_institution | payment_app | marketplace | payment_terminal | income_source
+    counterparty_confidence: cp ? clip(cp.confidence_level, 20) : null,
+    merchant_id: clip(t.merchant_entity_id, 80),
+    original: clip(t.original_description, 300),                // the bank's own wording
+    check: clip(t.check_number, 30),
+    payee: clip(t.payment_meta && t.payment_meta.payee, 120),
+    payer: clip(t.payment_meta && t.payment_meta.payer, 120),
+  };
+  for (const k of Object.keys(h)) if (h[k] == null) delete h[k];
+  return Object.keys(h).length ? h : null;
 }
 
 // The pages of one /transactions/sync run → what to write. A transaction added and then modified in

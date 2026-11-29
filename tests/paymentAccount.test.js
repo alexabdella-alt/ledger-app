@@ -22,7 +22,7 @@ describe("a payment moves the account it actually went through", () => {
   });
 
   it("★ every statement caller passes the statement's account", () => {
-    expect(app.match(/markBillPaid\(c\.invoiceId, \{ side: c\.side, method: "bank_transfer", paidDate: c\.date \|\| null, amount: c\.entry\?\.amount \?\? null, cashCode: offsetCode, cashName: offsetName \}\)/g)).toHaveLength(2);   // C718 — the amount the clearing was built for
+    expect(app.match(/markBillPaid\(c\.invoiceId, \{ side: c\.side, method: "bank_transfer", paidDate: c\.date \|\| null, amount: c\.entry\?\.amount \?\? null, cashCode: offsetCode, cashName: offsetName \}\)/g)).toHaveLength(3);   // C718 — the amount the clearing was built for; C798 — the unsure lines matched too
     expect(app).toMatch(/paidDate: bank_txn\?\.date \|\| null, cashCode: matchRecord\.importOffsetCode \|\| null, cashName: matchRecord\.importOffsetName \|\| null,\s*\.\.\.\(partialPay \? \{ amount: amountProblem\.bank \} : \{\}\) \}\)/);
   });
 

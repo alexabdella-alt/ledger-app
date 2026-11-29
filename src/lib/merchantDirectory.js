@@ -57,7 +57,7 @@ export function fileKnownMerchants(lines = [], { resolve = () => null, bookFloor
     if (!out) return t;
     const sure = Number(t.confidence) >= bookFloor && t.gl_code && !UNSURE.test(String(t.gl_code)) && !t.needs_review;
     if (sure) return t;
-    const m = knownMerchant(`${t.vendor || ""} ${t.description || ""}`);
+    const m = knownMerchant(`${t.vendor || ""} ${t.description || ""} ${t.merchant || ""} ${t.counterparty || ""} ${t.website || ""}`);   // C798 — the bank's merchant, counterparty and website too
     const acct = m ? resolve(m.role) : null;
     if (!acct || !acct.code) return t;
     return { ...t, gl_code: String(acct.code), gl_name: acct.name, confidence: Math.max(Number(t.confidence) || 0, confidence), needs_review: false, known_merchant: m.label,

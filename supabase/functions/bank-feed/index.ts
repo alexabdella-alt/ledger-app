@@ -138,7 +138,7 @@ serve(async (req) => {
             pages = []; cursor = s.cursor || undefined;
             try {
               for (let i = 0; i < 50; i++) {
-                const r = await plaid("/transactions/sync", { access_token: s.access_token, cursor, count: 500 });
+                const r = await plaid("/transactions/sync", { access_token: s.access_token, cursor, count: 500, options: { include_original_description: true, include_personal_finance_category: true } });   // C798 — the bank's own words too
                 pages.push(r); cursor = r.next_cursor;
                 if (Array.isArray(r.accounts) && r.accounts.length) accounts = r.accounts;
                 if (!r.has_more) break;
@@ -155,7 +155,7 @@ serve(async (req) => {
             if (error) throw new Error(error.message);
           }
           for (const r of plan.update) {
-            await admin.from("bank_feed_lines").update({ date: r.date, description: r.description, merchant: r.merchant, amount: r.amount, feed_account_id: r.feed_account_id, category_primary: r.category_primary, category_detailed: r.category_detailed, category_confidence: r.category_confidence })
+            await admin.from("bank_feed_lines").update({ date: r.date, description: r.description, merchant: r.merchant, amount: r.amount, feed_account_id: r.feed_account_id, category_primary: r.category_primary, category_detailed: r.category_detailed, category_confidence: r.category_confidence, hints: r.hints })
               .eq("connection_id", c.id).eq("feed_txn_id", r.feed_txn_id).eq("status", "new");
           }
           let removedAfterHanded = 0;
