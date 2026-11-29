@@ -32,9 +32,11 @@ export default function HomeBankSync() {
   React.useEffect(() => { if (!isViewer) checkBankFeed?.(); }, []); // eslint-disable-line
   const [, tick] = React.useState(0);
   React.useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(t); }, []);   // "27 minutes ago" keeps moving
-  if (bankFeedConfigured !== true || !connectBank) return null;
-  const canManage = !!(isOwner || isAdmin) && !isViewer && !trialLocked;
   const conns = (bankConnections || []).filter((c) => c && c.status !== "disconnected");
+  // C802 — a company WITH a connection shows it at once (the service-status check only decides whether to offer
+  // "Connect"); waiting on it made the card pop in a second after the rest of Home.
+  if (!connectBank || bankFeedConfigured === false || (bankFeedConfigured !== true && !conns.length)) return null;
+  const canManage = !!(isOwner || isAdmin) && !isViewer && !trialLocked;
   const box = { background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 16, marginBottom: 18, overflow: "hidden" };
   const busy = !!bankFeedBusy;
   const primary = { padding: "9px 16px", borderRadius: 10, fontSize: 13.5, fontWeight: 600, border: "none", background: busy ? "var(--sc-border)" : "var(--sc-gold)", color: busy ? "var(--sc-text-mut)" : "var(--sc-on-accent)", cursor: busy ? "default" : "pointer", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 7 };

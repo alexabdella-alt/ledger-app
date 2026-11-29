@@ -79,7 +79,10 @@ export default function DashboardView() {
   const [bizFye, setBizFye] = React.useState("12-31");
   const [bizForm, setBizForm] = React.useState(null);
   const [teachOpen, setTeachOpen] = React.useState(false);   // C563 — vendor teach-in from the setup checklist
-  const { isViewer, isOwner, hasAttester, taxAssets, cashGlCodes } = useERP();
+  const { isViewer, isOwner, hasAttester, taxAssets, cashGlCodes, bankConnectionsLoaded } = useERP();
+  // ★ C802 — nothing that depends on the books or the bank is drawn until both have loaded: before, a refresh
+  // flashed the not-connected Home (connect card, big drop box, "drop your latest statement") for a second.
+  const homeReady = homeIsReady({ companyDataLoaded, bankConnectionsLoaded });
   const hasAccountant = hasAttester !== false;   // C574 — unknown counts as "has one", so we never claim they have none on a failed read   // C563 — a viewer cannot write rules, so is not offered teach-in · C564 — only the owner can invite   // C559 — null = untouched, "" = "I'm not sure"
 
   // Navigate to a Settings view, then scroll to a specific section once it renders.
@@ -552,10 +555,12 @@ export default function DashboardView() {
                   along with these cards … this should really simplify the landing page"): the bank sync, the questions
                   as a stack of cards, the list of what's waiting, the three numbers — then the drop box (smaller once a
                   bank is connected: the bank brings the transactions; the box is for receipts). */}
+              {homeReady ? (<>
               <HomeBankSync />
               <OwnerBankLines />
               <HomeWaitingList navTo={navTo} />
               {numbersBlock}
+              </>) : <HomeLoading />}
               {/* ── UNIVERSAL UPLOAD ZONE ── */}
               <style>{`
                 .sc-dropzone{ transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
@@ -568,7 +573,7 @@ export default function DashboardView() {
                 @media (pointer: coarse){ .sc-phone-only{ display:flex !important; } .sc-desk-only{ display:none !important; } .sc-dropzone{ padding:28px 18px !important; } .sc-dropzone.sc-dropzone-compact{ padding:16px 16px !important; } }
               `}</style>
               {/* C681 — a view-only teammate sees why there's no drop box, not one that fails */}
-              {isViewer ? (
+              {!homeReady ? null : isViewer ? (
                 <div data-view-only-upload style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:16, padding:"20px 24px", marginBottom:24, fontSize:13, color:"var(--sc-text-2)" }}>{VIEW_ONLY_UPLOAD_COPY}</div>
               ) : (
               <div
@@ -784,6 +789,22 @@ export default function DashboardView() {
 // nothing that was on Home is gone — it is in one place, in one order, in one style.
 // Actions are dispatched here; the literals below are the doors the C312 guard counts.
 // ─────────────────────────────────────────────────────────────────────────────
+// ★ C802 — Home is ready once the books AND the bank connections have loaded (each one alone isn't enough: the
+// books arrive first, and the not-connected layout would show until the connection did).
+// (Both start false in the app; a caller that doesn't track one — a test, a preview — isn't held on it.)
+export const homeIsReady = ({ companyDataLoaded, bankConnectionsLoaded }) => companyDataLoaded !== false && bankConnectionsLoaded !== false;
+// A quiet placeholder in the shape of the bank card and a question card — never an old layout.
+export function HomeLoading() {
+  const bar = (w, h = 12, mt = 0) => <div style={{ width: w, height: h, borderRadius: 6, marginTop: mt, background: "var(--sc-surface-2)" }} />;
+  const card = { background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 16, padding: "18px 20px", marginBottom: 18 };
+  return (
+    <div data-home-loading aria-busy="true" aria-label="Opening your books">
+      <div style={card}>{bar("38%", 14)}{bar("62%", 12, 14)}{bar("54%", 12, 10)}</div>
+      <div style={card}>{bar("46%", 14)}{bar("80%", 40, 14)}</div>
+    </div>
+  );
+}
+
 export function HomeWaitingList({ navTo }) {
   const { clarificationQueue, heldQuestions, heldUnreadable, heldPartial, heldInbound, releaseHeldInbound, ignoreHeldInbound,
     isAdmin, isOwner, bankMatch, invoices, contacts, CHART_OF_ACCOUNTS, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion,

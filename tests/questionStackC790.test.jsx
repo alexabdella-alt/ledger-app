@@ -130,7 +130,10 @@ describe("C790 — the bank sync, first on Home", () => {
     const v = renderViewHtml(HomeBankSync, { ...base, isViewer: true, isOwner: false });
     expect(v).toContain("$1,234.50");
     expect(v).not.toMatch(/data-home-sync-now|data-home-bank-add/);
-    expect(renderViewHtml(HomeBankSync, { ...base, bankFeedConfigured: null })).toBe("");
+    // C802 — a company WITH a connection shows it at once, before the service-status check answers;
+    // with nothing connected, "Connect" waits for it; a feed that's switched off shows nothing
+    expect(renderViewHtml(HomeBankSync, { ...base, bankFeedConfigured: null })).toContain("$1,234.50");
+    expect(renderViewHtml(HomeBankSync, { ...base, bankConnections: [], bankFeedConfigured: null })).toBe("");
     expect(renderViewHtml(HomeBankSync, { ...base, bankFeedConfigured: false })).toBe("");
   });
   it("★★ on the owner's Home the balances live in the sync card, not twice in the numbers; the drop box shrinks once connected", () => {
