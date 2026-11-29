@@ -178,9 +178,10 @@ function deriveSession(item) {
   return { kind: "gl", questions };
 }
 
-// C790 — `onSettled(text, tone)` / `onSkip()` / `bare`: the owner's Home shows this card inside its stack of
+// C793 — `onPending(true)` when a booking starts (the stack moves on at once), `onPending(false)` if it ended
+// without landing (the stack brings the card back, saying so). C790 — `onSettled(text, tone)` / `onSkip()` / `bare`: the owner's Home shows this card inside its stack of
 // questions; the stack slides it away with the receipt, owns "Skip for now", and draws the card's frame.
-export function ClarificationCard({ item, onSettled, onSkip, bare = false }) {
+export function ClarificationCard({ item, onSettled, onSkip, onPending, bare = false }) {
   const {
     setClarificationQueue, setInvoices, bookToDb, createOrUpdateContact,
     logAudit, showNotification, applyGaapAnswer, settleClarification, settleStatementLine,
@@ -306,7 +307,9 @@ export function ClarificationCard({ item, onSettled, onSkip, bare = false }) {
   const withOneBooking = (fn) => gate.current.run(async () => {
     const key = String(item.id);
     if (QUESTIONS_BOOKED.has(key)) return false;   // C728 — already answered on another card
-    const r = await QUESTION_BOOKINGS.run(key, fn);
+    onPending?.(true);   // C793
+    let r = false;
+    try { r = await QUESTION_BOOKINGS.run(key, fn); } finally { if (r !== true) onPending?.(false); }
     if (r === true) QUESTIONS_BOOKED.add(key);
     return r;
   });

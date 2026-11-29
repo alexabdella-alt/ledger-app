@@ -80,11 +80,11 @@ describe("C790 — the stack on Home", () => {
   });
   it("★★ the motion is gentle and respects reduced motion", () => {
     const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
-    expect(src).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[\s\S]*\.sc-qcard-in,\.sc-qcheck\{animation:none\}/);
+    expect(src).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[\s\S]*\.sc-qcard-in,\.sc-qcheck,\.sc-qline\{animation:none\}/);
     expect(src).not.toMatch(/confetti/i);
-    // a settled card waits for its slide-away before it is counted as done — and the timer is cleared on unmount
-    expect(src).toMatch(/timer\.current = setTimeout\(\(\) => \{\s*setDone\(\(d\) => \[\.\.\.d\.filter\(\(x\) => x\.key !== it\.key\), \{ key: it\.key, text, total: it\.total, count: it\.count \}\]\);\s*setLeaving\(null\);/);
-    expect(src).toContain("React.useEffect(() => () => clearTimeout(timer.current), []);");
+    // C793 — the slide-away is visual only and short; its timer is cleared on unmount
+    expect(src).toContain("const OUT_MS = 260;");
+    expect(src).toContain("React.useEffect(() => () => clearTimeout(outTimer.current), []);");
   });
   it("★ still nothing on the accountant's seat, for a view-only teammate, or with nothing to ask", () => {
     expect(renderViewHtml(OwnerBankLines, { ...base, navSeat: { isReviewerSeat: true } })).toBe("");
@@ -168,7 +168,7 @@ describe("C790 — the upload follow-up questions ride the same stack", () => {
   });
   it("★★ the card the stack uses is the same card everywhere — it reports its outcome and hands Skip to the stack", () => {
     const cf = readFileSync("src/components/ClarificationFlow.jsx", "utf8");
-    expect(cf).toContain("export function ClarificationCard({ item, onSettled, onSkip, bare = false }) {");
+    expect(cf).toContain("export function ClarificationCard({ item, onSettled, onSkip, onPending, bare = false }) {");
     expect(cf).toMatch(/setClarificationQueue\(prev => prev\.map\(c => c\.id === item\.id \? \{ \.\.\.c, resolved: true \} : c\)\);\s*onSettled\?\.\(text, tone\);/);
     expect((cf.match(/onClick=\{\(\) => \(onSkip \? onSkip\(\) : setSkipped\(true\)\)\}/g) || []).length).toBe(2);
     expect(cf).toMatch(/applyGaapAnswer\(item, \{ \.\.\.sel, \.\.\.\(answers\.date \? \{ date: answers\.date \} : \{\}\) \}\);   \/\/ C728\s*\}\s*onSettled\?\.\(/);
@@ -185,5 +185,53 @@ describe("C790 — the upload follow-up questions ride the same stack", () => {
   it("★ a document question put back after a refused booking is open again, not counted as sorted", () => {
     const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
     expect(src).toContain('const counted = done.filter((d) => d.key.startsWith("bank:") || !openNow.has(d.key));');
+  });
+});
+
+// ★★ C793 — operator: "it needs to be more instant and fluid … easy and friendly for the user, but not sacrificing
+// accuracy for transactions". The card leaves the moment the owner answers; the save runs behind it; nothing claims
+// success before the books say so; a save that fails brings the card back.
+import { savingText, bankOutcomeText } from "../src/lib/questionStack.js";
+import { BANK_CHAT_COPY } from "../src/lib/bankLineChat.js";
+describe("C793 — instant, and still exact", () => {
+  const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
+  const cf = readFileSync("src/components/ClarificationFlow.jsx", "utf8");
+  it("★★★ while saving, the words are present tense; once saved, past tense from the answer that was saved", () => {
+    expect(savingText({ kind: "account", name: "Utilities" })).toBe("Filing it under Utilities…");
+    expect(savingText({ kind: "personal" })).toBe("Recording it as money you took out…");
+    expect(savingText({ kind: "team" })).toBe("Sending it to our team…");
+    for (const r of [{ kind: "account", name: "Utilities" }, { kind: "personal" }, { kind: "team" }]) expect(savingText(r)).not.toMatch(/\b(filed|recorded|sent)\b/i);
+    expect(bankOutcomeText({ kind: "account", name: "Utilities" }, 6)).toBe("Got it — filed all 6 under Utilities. We'll remember this one.");
+    expect(bankOutcomeText({ kind: "team", why: "card" }, 1)).toBe(BANK_CHAT_COPY.teamWhy.card);
+    expect(bankOutcomeText({ kind: "personal" }, 1)).toBe(BANK_CHAT_COPY.filedPersonal(1));   // the same words the card used before
+  });
+  it("★★★ a bank answer: the card moves on first, the save runs after — in order — and only a landed save is 'done'", () => {
+    const i = src.indexOf("const answerBank = (it, result, said, typed) => {");
+    const block = src.slice(i, src.indexOf("};", src.indexOf("});", i)) + 2);
+    expect(block.indexOf("begin(it, savingText(result), typed);")).toBeLessThan(block.indexOf("await settleBankLineGroup"));
+    expect(block).toContain("chain.current = chain.current.then(async () => {");
+    expect(block).toContain("if (r) finish(it, bankOutcomeText(result, it.g.count)); else fail(it, STACK_COPY.didNotSave);");
+    expect(block).toMatch(/try \{ r = await settleBankLineGroup\(it\.g, result, said\); \} catch \{ r = null; \}/);
+  });
+  it("★★★ a save that fails brings its card back to the FRONT, with the reason on it", () => {
+    expect(src).toContain("const open = [...ordered.filter((x) => failedFirst.includes(x.key)), ...ordered.filter((x) => !failedFirst.includes(x.key))];");
+    expect(src).toContain("initialNote={failed[top.key] || null}");
+    expect(src).toContain("{failed[top.key] && <div data-card-note");
+    expect(STACK_COPY.didNotSave).toMatch(/didn't save — nothing was filed/);
+  });
+  it("★★ a document booking: the stack moves on when it starts, and gets the card back if it doesn't land", () => {
+    expect(cf).toMatch(/onPending\?\.\(true\);   \/\/ C793\s*let r = false;\s*try \{ r = await QUESTION_BOOKINGS\.run\(key, fn\); \} finally \{ if \(r !== true\) onPending\?\.\(false\); \}/);
+    expect(src).toContain("onPending: (started) => { if (started) begin(it, STACK_COPY.saving); else fail(it, STACK_COPY.didNotBook); },");
+  });
+  it("★★ 'all caught up' waits for every save to land; the line under the meter says what is saving", () => {
+    expect(src).toContain("if (!top && !leaving && !pending.length) {");
+    expect(src).toContain("{saving ? saving.label : last ? `✓ ${last}` : STACK_COPY.sub}");
+  });
+  it("★ fluid: no waiting on taps, a typing indicator while reading words, and the next box focused for a typist", () => {
+    expect(src).toContain("const tap = (result, said) => onAnswer(result, said, false);");
+    expect(src).not.toMatch(/await settle\(g/);                  // the card never waits on the save
+    expect(src).toContain("data-chat-typing");
+    expect(src).toContain("autoFocus={typedLast}");
+    expect(src).toContain("input.current.focus({ preventScroll: true })");
   });
 });

@@ -12,6 +12,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { fmtMoney } from "./format.js";
 import { sortByUrgency } from "./cardUrgency.js";
+import { BANK_CHAT_COPY } from "./bankLineChat.js";
 
 // Open groups in the order they are shown: as they came, except skipped ones go to the back (in the
 // order they were skipped). Groups already answered (`doneKeys`) are not shown.
@@ -70,6 +71,19 @@ export function lastSyncedAt(connections = []) {
   return best;
 }
 
+// ★ C793 — what the line under the meter says WHILE an answer saves (never past tense before the books say so),
+// and what it says once the save has landed (read from the answer that was saved).
+export function savingText(result = {}) {
+  if (result.kind === "account") return `Filing it under ${result.name || "that category"}…`;
+  if (result.kind === "personal") return "Recording it as money you took out…";
+  return "Sending it to our team…";
+}
+export function bankOutcomeText(result = {}, count = 1) {
+  if (result.kind === "account") return BANK_CHAT_COPY.filed(result.name, count);
+  if (result.kind === "personal") return BANK_CHAT_COPY.filedPersonal(count);
+  return (result.why && BANK_CHAT_COPY.teamWhy[result.why]) || BANK_CHAT_COPY.sentTeam;
+}
+
 export const STACK_COPY = {
   title: (n) => (n === 1 ? "What was this for?" : "What were these for?"),
   titleMixed: (n) => (n === 1 ? "One quick question" : "A few quick questions"),   // when a document question is in the stack
@@ -82,6 +96,10 @@ export const STACK_COPY = {
   doneSub: ({ answered, dollars }) => `${answered === 1 ? "That one's" : `All ${answered} are`} answered — ${fmtMoney(dollars)} sorted just now. Your numbers below are up to date.`,
   docTitle: (inv = {}) => `${inv.vendor || "A document"}${Number(inv.amount) ? ` · ${fmtMoney(Math.abs(Number(inv.amount)))}` : ""}`,
   doneDismiss: "Done",
+  saving: "Saving your answer…",
+  finishing: "Saving your answers…",
+  didNotSave: "That answer didn't save — nothing was filed. Please answer it again.",
+  didNotBook: "That didn't go through — nothing was booked. Please try again.",
 };
 
 export const HOME_SYNC_COPY = {

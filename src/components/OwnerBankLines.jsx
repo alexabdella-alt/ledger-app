@@ -3,7 +3,7 @@ import { useERP } from "./ERPContext";
 import { ownerLineGroups } from "../lib/bankLineSort";
 import { bankLineQuestion, BANK_CHAT_COPY } from "../lib/bankLineChat";
 import { bankCategoryLabel } from "../lib/bankCategories";
-import { stackOrder, stackMeter, homeQuestionItems, STACK_COPY } from "../lib/questionStack";
+import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY } from "../lib/questionStack";
 import { ClarificationCard } from "./ClarificationFlow";
 import Icon from "./Icon";
 
@@ -19,84 +19,101 @@ import Icon from "./Icon";
 // ★ C790 — the questions about UPLOADED documents ride the same stack (first, since each holds a booking):
 // the same card that asks them anywhere else (`ClarificationCard`), framed by the stack. They replace the
 // pop-up on the owner's Home — when new ones arrive (or "Answer these" is tapped) the stack scrolls into view.
+// ★★ C793 — INSTANT, AND STILL EXACT (operator: "it needs to be more instant and fluid … easy and friendly for the
+// user, but not sacrificing accuracy for transactions"). The card leaves the moment the owner answers and the next
+// one is already there; the save runs behind it (bank answers one at a time, in order). Nothing claims success
+// before the books say so: the line under the meter reads "Filing it under Utilities…" until the write lands, then
+// "✓ Got it — filed…". A save that fails brings its card BACK to the front, saying so — never a silent drop.
 // ═════════════════════════════════════════════════════════════════════════════
-function GroupChat({ g, chart, interpret, settle, onDone, onSkip, canSkip }) {
+function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote, autoFocus }) {
   const [thread, setThread] = React.useState([]);   // { who: "owner"|"cfo", text }
   const [text, setText] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-  const [note, setNote] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);     // only while reading typed words — an answer itself never waits
+  const [note, setNote] = React.useState(initialNote || null);
+  const input = React.useRef(null);
+  React.useEffect(() => { if (autoFocus && input.current) try { input.current.focus({ preventScroll: true }); } catch { /* old browsers */ } }, []); // eslint-disable-line
   const guessName = g.guess ? (chart.find((a) => String(a.code) === String(g.guess))?.name || null) : null;
 
-  const finish = async (result, said) => {
-    const r = await settle(g, result, said);
-    if (!r) { setNote(BANK_CHAT_COPY.couldNot); return; }
-    onDone(g, result.kind === "account" ? BANK_CHAT_COPY.filed(result.name, g.count) : result.kind === "personal" ? BANK_CHAT_COPY.filedPersonal(g.count) : (result.why && BANK_CHAT_COPY.teamWhy[result.why]) || BANK_CHAT_COPY.sentTeam);
-  };
   const send = async (said) => {
     const words = String(said || "").trim();
     if (!words || busy) return;
     const next = [...thread, { who: "owner", text: words }];
     setThread(next); setText(""); setNote(null); setBusy(true);
-    try {
-      const result = await interpret(g, next);
-      if (result.kind === "question") setThread([...next, { who: "cfo", text: result.text }]);
-      else if (result.kind === "error") setNote(BANK_CHAT_COPY.couldNot);
-      else await finish(result, words);
-    } finally { setBusy(false); }
+    let result = null;
+    try { result = await interpret(g, next); } catch { result = { kind: "error" }; }
+    setBusy(false);
+    if (!result || result.kind === "error") { setNote(BANK_CHAT_COPY.couldNot); return; }
+    if (result.kind === "question") { setThread([...next, { who: "cfo", text: result.text }]); return; }
+    onAnswer(result, words, true);
   };
-  const tap = async (result, said) => { if (busy) return; setBusy(true); try { await finish(result, said); } finally { setBusy(false); } };
-  const chip = { padding: "7px 12px", borderRadius: 999, fontSize: 13, border: "1px solid var(--sc-border-2)", background: "transparent", color: "var(--sc-text)", cursor: busy ? "default" : "pointer" };
+  const tap = (result, said) => onAnswer(result, said, false);
+  const chip = { padding: "7px 12px", borderRadius: 999, fontSize: 13, border: "1px solid var(--sc-border-2)", background: "transparent", color: "var(--sc-text)", cursor: "pointer" };
 
   return (
     <div data-owner-line-group={g.key}>
+      {note && <div data-card-note style={{ fontSize: 12.5, color: "var(--sc-warning)", marginBottom: 8 }}>{note}</div>}
       <div data-cfo-question style={{ fontSize: 16, fontWeight: 600, color: "var(--sc-text)", lineHeight: 1.4, letterSpacing: -0.2 }}>{bankLineQuestion(g)}</div>
       {bankCategoryLabel(g.bankCategory) && <div data-bank-calls style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 3 }}>{BANK_CHAT_COPY.bankCalls(bankCategoryLabel(g.bankCategory))}</div>}
       {thread.map((x, i) => (
-        <div key={i} data-chat-line={x.who} style={{ fontSize: 13.5, marginTop: 8, lineHeight: 1.45, color: x.who === "owner" ? "var(--sc-text-2)" : "var(--sc-text)", paddingLeft: x.who === "owner" ? 12 : 0, borderLeft: x.who === "owner" ? "2px solid var(--sc-border-2)" : "none" }}>{x.text}</div>
+        <div key={i} data-chat-line={x.who} className="sc-qline" style={{ fontSize: 13.5, marginTop: 8, lineHeight: 1.45, color: x.who === "owner" ? "var(--sc-text-2)" : "var(--sc-text)", paddingLeft: x.who === "owner" ? 12 : 0, borderLeft: x.who === "owner" ? "2px solid var(--sc-border-2)" : "none" }}>{x.text}</div>
       ))}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
-        {guessName && !thread.length && <button data-chat-guess disabled={busy} onClick={() => tap({ kind: "account", code: String(g.guess), name: guessName }, guessName)} style={{ ...chip, borderColor: "var(--sc-gold)" }}>{BANK_CHAT_COPY.guess(guessName)}</button>}
-        {!g.moneyIn && <button data-chat-personal disabled={busy} onClick={() => tap({ kind: "personal" }, "personal")} style={chip}>{BANK_CHAT_COPY.personal}</button>}
-        <button data-chat-team disabled={busy} onClick={() => tap({ kind: "team" }, "")} style={{ ...chip, color: "var(--sc-text-mut)" }}>{BANK_CHAT_COPY.askTeam}</button>
-      </div>
+      {busy && <div data-chat-typing aria-label={BANK_CHAT_COPY.thinking} className="sc-qline" style={{ marginTop: 8, display: "flex", gap: 4 }}>{[0, 1, 2].map((d) => <span key={d} className="sc-qdot" style={{ animationDelay: `${d * 0.15}s` }} />)}</div>}
+      {!busy && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
+          {guessName && !thread.length && <button data-chat-guess onClick={() => tap({ kind: "account", code: String(g.guess), name: guessName }, guessName)} style={{ ...chip, borderColor: "var(--sc-gold)" }}>{BANK_CHAT_COPY.guess(guessName)}</button>}
+          {!g.moneyIn && <button data-chat-personal onClick={() => tap({ kind: "personal" }, "personal")} style={chip}>{BANK_CHAT_COPY.personal}</button>}
+          <button data-chat-team onClick={() => tap({ kind: "team" }, "")} style={{ ...chip, color: "var(--sc-text-mut)" }}>{BANK_CHAT_COPY.askTeam}</button>
+        </div>
+      )}
       <form onSubmit={(e) => { e.preventDefault(); send(text); }} style={{ display: "flex", gap: 8, marginTop: 10 }}>
-        <input data-chat-input aria-label={bankLineQuestion(g)} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} placeholder={BANK_CHAT_COPY.placeholder}
+        <input ref={input} data-chat-input aria-label={bankLineQuestion(g)} value={text} onChange={(e) => setText(e.target.value)} placeholder={BANK_CHAT_COPY.placeholder} enterKeyHint="send"
           style={{ flex: 1, minWidth: 0, background: "var(--sc-surface-2)", border: "1px solid var(--sc-border-2)", borderRadius: 10, padding: "10px 12px", color: "var(--sc-text)", fontSize: 14, outline: "none" }} />
-        <button type="submit" data-chat-send disabled={busy || !text.trim()} style={{ padding: "10px 15px", borderRadius: 10, fontSize: 13.5, fontWeight: 600, border: "none", background: busy || !text.trim() ? "var(--sc-border)" : "var(--sc-gold)", color: busy || !text.trim() ? "var(--sc-text-mut)" : "var(--sc-on-accent)", cursor: busy || !text.trim() ? "default" : "pointer" }}>{busy ? BANK_CHAT_COPY.thinking : BANK_CHAT_COPY.send}</button>
+        <button type="submit" data-chat-send disabled={busy || !text.trim()} style={{ padding: "10px 15px", borderRadius: 10, fontSize: 13.5, fontWeight: 600, border: "none", background: busy || !text.trim() ? "var(--sc-border)" : "var(--sc-gold)", color: busy || !text.trim() ? "var(--sc-text-mut)" : "var(--sc-on-accent)", cursor: busy || !text.trim() ? "default" : "pointer" }}>{BANK_CHAT_COPY.send}</button>
       </form>
-      {note && <div style={{ fontSize: 12, color: "var(--sc-warning)", marginTop: 6 }}>{note}</div>}
-      {canSkip && <button data-chat-skip disabled={busy} onClick={() => onSkip(g.key)} style={{ marginTop: 10, background: "none", border: "none", padding: 0, fontSize: 12.5, color: "var(--sc-text-mut)", cursor: busy ? "default" : "pointer" }}>{STACK_COPY.skip} →</button>}
+      {canSkip && <button data-chat-skip onClick={() => onSkip(g.key)} style={{ marginTop: 10, background: "none", border: "none", padding: 0, fontSize: 12.5, color: "var(--sc-text-mut)", cursor: "pointer" }}>{STACK_COPY.skip} →</button>}
     </div>
   );
 }
 
 const STACK_CSS = `
-@keyframes scCardIn{from{opacity:.4;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
-@keyframes scCardOut{0%{opacity:1;transform:none}100%{opacity:0;transform:translateX(70%) rotate(5deg)}}
+@keyframes scCardIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes scCardOut{0%{opacity:1;transform:none}100%{opacity:0;transform:translateX(60%) rotate(4deg)}}
 @keyframes scCheckPop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.15);opacity:1}100%{transform:scale(1)}}
-.sc-qcard-in{animation:scCardIn .32s cubic-bezier(.2,.8,.2,1)}
-.sc-qcard-out{animation:scCardOut .42s cubic-bezier(.5,0,.75,0) forwards}
-.sc-qcheck{animation:scCheckPop .45s cubic-bezier(.2,.9,.3,1.3)}
-.sc-qmeter-fill{transition:width .5s cubic-bezier(.2,.8,.2,1)}
+@keyframes scLineIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes scDot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+.sc-qcard-in{animation:scCardIn .2s cubic-bezier(.2,.8,.2,1)}
+.sc-qcard-out{animation:scCardOut .26s cubic-bezier(.5,0,.75,0) forwards;pointer-events:none}
+.sc-qcheck{animation:scCheckPop .4s cubic-bezier(.2,.9,.3,1.3)}
+.sc-qline{animation:scLineIn .18s ease-out}
+.sc-qdot{width:6px;height:6px;border-radius:50%;background:var(--sc-text-2);display:inline-block;animation:scDot 1s infinite ease-in-out}
+.sc-qmeter-fill{transition:width .35s cubic-bezier(.2,.8,.2,1)}
 @media (prefers-reduced-motion: reduce){
-  .sc-qcard-in,.sc-qcheck{animation:none}
-  .sc-qcard-out{animation:scFade .2s forwards}
+  .sc-qcard-in,.sc-qcheck,.sc-qline{animation:none}
+  .sc-qcard-out{animation:scFade .15s forwards}
   @keyframes scFade{to{opacity:0}}
+  .sc-qdot{animation:none;opacity:.6}
   .sc-qmeter-fill{transition:none}
 }`;
+
+const OUT_MS = 260;   // the slide-away; the next card is already in place underneath
 
 export default function OwnerBankLines() {
   const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, navSeat, clarificationQueue, setClarificationQueue, uploadQueue } = useERP();
   const chart = CHART_OF_ACCOUNTS || [];
   const groups = React.useMemo(() => ownerLineGroups(statementExceptions || [], { chart }), [statementExceptions, chart]);
   const items = React.useMemo(() => homeQuestionItems(clarificationQueue || [], groups), [clarificationQueue, groups]);
-  const [done, setDone] = React.useState([]);          // { key, text, total, count } — answered this visit
+  const [done, setDone] = React.useState([]);          // { key, text, total, count } — saved this visit
+  const [pending, setPending] = React.useState([]);    // { key, label, total, count } — answered, saving behind the stack
+  const [failed, setFailed] = React.useState({});      // key → why it came back
   const [skipped, setSkipped] = React.useState([]);    // keys sent to the back
-  const [leaving, setLeaving] = React.useState(null);  // { it, text } — the card sliding away
+  const [leaving, setLeaving] = React.useState(null);  // { it, text } — the card sliding away (visual only)
   const [hidden, setHidden] = React.useState(false);   // "Done" on the all-caught-up card
-  const timer = React.useRef(null);
+  const [typedLast, setTypedLast] = React.useState(false);
+  const outTimer = React.useRef(null);
+  const pendingRef = React.useRef([]); pendingRef.current = pending;
+  const chain = React.useRef(Promise.resolve());       // bank answers save one at a time, in the order given
   const ref = React.useRef(null);
-  React.useEffect(() => () => clearTimeout(timer.current), []);
+  React.useEffect(() => () => clearTimeout(outTimer.current), []);
   // The questions come to the owner (C374, without the pop-up): new document questions once the uploads have
   // settled, or "Answer these" on the waiting list → the stack scrolls into view (only if it isn't already).
   const docIds = items.filter((x) => x.type === "doc").map((x) => x.key).join("|");
@@ -122,36 +139,57 @@ export default function OwnerBankLines() {
   }, []);
   if (isViewer || !interpretBankLineAnswer || !settleBankLineGroup || (navSeat && navSeat.isReviewerSeat)) return null;
 
+  // ── the three moments of an answer ──
+  const begin = (it, label, typed = false) => {
+    setTypedLast(typed);
+    setFailed((f) => { if (!f[it.key]) return f; const n = { ...f }; delete n[it.key]; return n; });
+    setPending((p) => [...p.filter((x) => x.key !== it.key), { key: it.key, label, total: it.total, count: it.count }]);
+    setLeaving({ it, text: label });
+    clearTimeout(outTimer.current);
+    outTimer.current = setTimeout(() => setLeaving(null), OUT_MS);
+  };
+  const finish = (it, text) => {
+    setPending((p) => p.filter((x) => x.key !== it.key));
+    setDone((d) => [...d.filter((x) => x.key !== it.key), { key: it.key, text, total: it.total, count: it.count }]);
+    // the card's own clean-up timer went with it when it left the stack: drop the answered question here
+    if (it.type === "doc" && setClarificationQueue) setClarificationQueue((prev) => (prev || []).filter((c) => !(String(c.id) === String(it.item.id) && c.resolved)));
+  };
+  const fail = (it, why) => {
+    setPending((p) => p.filter((x) => x.key !== it.key));
+    setFailed((f) => ({ ...f, [it.key]: why }));
+  };
+  const answerBank = (it, result, said, typed) => {
+    begin(it, savingText(result), typed);
+    chain.current = chain.current.then(async () => {
+      let r = null;
+      try { r = await settleBankLineGroup(it.g, result, said); } catch { r = null; }
+      if (r) finish(it, bankOutcomeText(result, it.g.count)); else fail(it, STACK_COPY.didNotSave);
+    });
+  };
+
   const openNow = new Set(items.map((x) => x.key));
-  // a bank group stays listed until the bank lines reload, so an answered one is hidden by its key; a document
-  // question is open while it is unresolved — and if a refused booking puts it back, it is open (and unsorted) again
+  const pendingKeys = pending.map((x) => x.key);
+  // a bank group stays listed until the bank lines reload, so a saved one is hidden by its key; a document question
+  // is open while it is unresolved — and if a refused booking puts it back, it is open (and unsorted) again
   const bankDone = done.filter((d) => d.key.startsWith("bank:")).map((d) => d.key);
   const counted = done.filter((d) => d.key.startsWith("bank:") || !openNow.has(d.key));
-  const open = stackOrder(items, { skipped, doneKeys: [...bankDone, ...(leaving ? [leaving.it.key] : [])] });
-  const meter = stackMeter([...counted, ...(leaving && !counted.some((d) => d.key === leaving.it.key) ? [{ key: leaving.it.key, total: leaving.it.total, count: leaving.it.count }] : [])], open);
-  if (!open.length && !counted.length && !leaving) return null;
-  if (!open.length && !leaving && hidden) return null;
-  const last = leaving ? leaving.text : counted.length ? counted[counted.length - 1].text : null;
+  const failedFirst = Object.keys(failed);
+  const ordered = stackOrder(items, { skipped, doneKeys: [...bankDone, ...pendingKeys] });
+  const open = [...ordered.filter((x) => failedFirst.includes(x.key)), ...ordered.filter((x) => !failedFirst.includes(x.key))];
+  const meter = stackMeter([...counted, ...pending.filter((x) => !counted.some((d) => d.key === x.key))], open);
+  if (!open.length && !counted.length && !pending.length && !leaving) return null;
+  if (!open.length && !pending.length && !leaving && hidden) return null;
+  const saving = pending.length ? pending[pending.length - 1] : null;
+  const last = counted.length ? counted[counted.length - 1].text : null;
   const hasDoc = open.some((x) => x.type === "doc");
-
-  const onDone = (it, text) => {
-    setLeaving({ it, text });
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      setDone((d) => [...d.filter((x) => x.key !== it.key), { key: it.key, text, total: it.total, count: it.count }]);
-      setLeaving(null);
-      // the card's own clean-up timer went with it when it left the stack: drop the answered question here
-      if (it.type === "doc" && setClarificationQueue) setClarificationQueue((prev) => (prev || []).filter((c) => !(String(c.id) === String(it.item.id) && c.resolved)));
-    }, 420);
-  };
   const onSkip = (key) => setSkipped((s) => [...s.filter((k) => k !== key), key]);
   const top = open[0];
   const behind = Math.min(2, Math.max(0, open.length - 1));
   const card = { background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 16, padding: "18px 20px", boxShadow: "0 8px 24px rgba(0,0,0,0.10)" };
   const leavingTitle = leaving ? (leaving.it.type === "doc" ? STACK_COPY.docTitle(leaving.it.item.invoice) : bankLineQuestion(leaving.it.g)) : "";
 
-  // ── all caught up ──
-  if (!top && !leaving) {
+  // ── all caught up (only once every save has landed) ──
+  if (!top && !leaving && !pending.length) {
     return (
       <section ref={ref} data-owner-bank-lines data-stack-done aria-label={STACK_COPY.doneTitle} style={{ ...card, marginBottom: 20, textAlign: "center", padding: "26px 20px" }}>
         <style>{STACK_CSS}</style>
@@ -164,24 +202,32 @@ export default function OwnerBankLines() {
   }
 
   const waitingCount = open.reduce((n, x) => n + x.count, 0);
+  const docHandlers = (it) => ({
+    onPending: (started) => { if (started) begin(it, STACK_COPY.saving); else fail(it, STACK_COPY.didNotBook); },
+    onSettled: (text) => {
+      // an answer that books nothing (a duplicate, "personal", the GAAP path) settles without a pending step: slide it too
+      if (!pendingRef.current.some((p) => p.key === it.key)) { setLeaving({ it, text }); clearTimeout(outTimer.current); outTimer.current = setTimeout(() => setLeaving(null), OUT_MS); }
+      finish(it, text);
+    },
+  });
   return (
     <section ref={ref} id="clarification-section" data-owner-bank-lines aria-label={hasDoc ? STACK_COPY.titleMixed(open.length) : STACK_COPY.title(waitingCount)} style={{ marginBottom: 22, scrollMarginTop: 16 }}>
       <style>{STACK_CSS}</style>
       {/* header + the meter: what is actually sorted, never a "health" bar */}
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
-        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--sc-text)", display: "flex", alignItems: "center", gap: 8 }}><Icon name={hasDoc ? "chat" : "card"} size={18} style={{ color: "var(--sc-gold)" }} />{hasDoc ? STACK_COPY.titleMixed(open.length) : STACK_COPY.title(waitingCount)}</div>
+        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--sc-text)", display: "flex", alignItems: "center", gap: 8 }}><Icon name={hasDoc ? "chat" : "card"} size={18} style={{ color: "var(--sc-gold)" }} />{open.length ? (hasDoc ? STACK_COPY.titleMixed(open.length) : STACK_COPY.title(waitingCount)) : STACK_COPY.finishing}</div>
         <div data-stack-meter-text style={{ fontSize: 12.5, color: "var(--sc-text-2)", fontWeight: 600 }}>{STACK_COPY.meter(meter)}</div>
       </div>
       <div role="progressbar" aria-valuemin={0} aria-valuemax={meter.total} aria-valuenow={meter.answered} aria-label={STACK_COPY.meter(meter)} style={{ height: 6, borderRadius: 999, background: "var(--sc-surface-2)", overflow: "hidden" }}>
         <div data-stack-meter className="sc-qmeter-fill" style={{ height: "100%", width: `${meter.pct}%`, background: "var(--sc-success)", borderRadius: 999 }} />
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 12, color: "var(--sc-text-mut)", marginTop: 6, minHeight: 16 }}>
-        <span data-stack-receipt style={{ color: last ? "var(--sc-success)" : "var(--sc-text-mut)" }}>{last ? `✓ ${last}` : STACK_COPY.sub}</span>
+        <span data-stack-receipt aria-live="polite" style={{ color: saving ? "var(--sc-text-2)" : last ? "var(--sc-success)" : "var(--sc-text-mut)" }}>{saving ? saving.label : last ? `✓ ${last}` : STACK_COPY.sub}</span>
         {meter.lines > 0 && <span data-stack-filed>{STACK_COPY.filed(meter)}</span>}
       </div>
 
       {/* the stack: the top card, the next ones peeking out behind it */}
-      <div style={{ position: "relative", marginTop: 12, paddingBottom: behind * 7 }}>
+      <div style={{ position: "relative", marginTop: 12, paddingBottom: behind * 7, minHeight: top ? undefined : 0 }}>
         {Array.from({ length: behind }).map((_, i) => (
           <div key={`edge${i}`} aria-hidden="true" style={{ position: "absolute", left: 10 * (i + 1), right: 10 * (i + 1), bottom: (behind - 1 - i) * 7, height: 24, background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 14, opacity: 1 - 0.3 * (i + 1), zIndex: 0 }} />
         ))}
@@ -189,8 +235,10 @@ export default function OwnerBankLines() {
           <div key={top.key} data-stack-card={top.type} className="sc-qcard-in" style={{ ...card, position: "relative", zIndex: 1 }}>
             <div style={{ fontSize: 11.5, color: "var(--sc-text-mut)", marginBottom: 6 }}>{STACK_COPY.more(open.length - 1)}</div>
             {top.type === "doc"
-              ? <ClarificationCard item={top.item} bare onSettled={(text) => onDone(top, text)} onSkip={open.length > 1 ? () => onSkip(top.key) : undefined} />
-              : <GroupChat g={top.g} chart={chart} interpret={interpretBankLineAnswer} settle={settleBankLineGroup} onDone={(g, text) => onDone(top, text)} onSkip={() => onSkip(top.key)} canSkip={open.length > 1} />}
+              ? <>{failed[top.key] && <div data-card-note style={{ fontSize: 12.5, color: "var(--sc-warning)", marginBottom: 8 }}>{failed[top.key]}</div>}
+                  <ClarificationCard item={top.item} bare {...docHandlers(top)} onSkip={open.length > 1 ? () => onSkip(top.key) : undefined} /></>
+              : <GroupChat g={top.g} chart={chart} interpret={interpretBankLineAnswer} initialNote={failed[top.key] || null} autoFocus={typedLast}
+                  onAnswer={(result, said, typed) => answerBank(top, result, said, typed)} onSkip={() => onSkip(top.key)} canSkip={open.length > 1} />}
           </div>
         )}
         {leaving && (
