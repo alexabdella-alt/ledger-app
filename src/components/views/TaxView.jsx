@@ -10,9 +10,10 @@ import { taxPacketRows, taxPacketFilename, TAX_PACKET_HEADERS } from "../../lib/
 import { downloadCSV } from "../../lib/insights";
 import { sourcePurchaseLive } from "../../lib/depreciation.js";   // C705
 import { vendorGroupKey } from "../../lib/vendorIdentity";
+import { effectiveEstPaid, TAX_PAID_FOUND_COPY } from "../../lib/specialLines";   // C803
 
 export default function TaxView() {
-  const { invoices, contacts, currentCompany, setView, showNotification, getAccountByRole, CHART_OF_ACCOUNTS, supabase, setFiledDeadlines, hasAttester, companySettings, saveLegalForm, taxAssets, bankAccounts, filedDeadlinesPrev, cutoffDate, setEstPaidThisYear, estPaidPrevYear } = useERP();
+  const { invoices, contacts, currentCompany, setView, showNotification, getAccountByRole, CHART_OF_ACCOUNTS, supabase, setFiledDeadlines, hasAttester, companySettings, saveLegalForm, taxAssets, bankAccounts, filedDeadlinesPrev, cutoffDate, setEstPaidThisYear, estPaidPrevYear, estPaidFound } = useERP();
   const fmt = fmtMoney;
   const year = new Date().getFullYear();
   const year1099 = taxYearFor1099();   // C549 — the year the next 1099 deadline is about
@@ -91,7 +92,11 @@ export default function TaxView() {
       showNotification && showNotification("Couldn't save your tax figures — they haven't been kept. Please try again.", "error");
     }
   };
-  const estPaid = Number(taxState.estPaid) || 0;
+  // ★ C803 — what the owner typed, or the federal tax payments the bank brought in — whichever is higher (never both)
+  const estPaidTyped = Number(taxState.estPaid) || 0;
+  const thisYearNow = new Date().getFullYear();
+  const found = (estPaidFound && (year === thisYearNow ? estPaidFound.thisYear : year === thisYearNow - 1 ? estPaidFound.lastYear : null)) || { total: 0, count: 0 };
+  const estPaid = effectiveEstPaid(estPaidTyped, found.total);
   const filed = taxState.filed || {};
   const workFromHome = !!taxState.workFromHome;
 
@@ -369,10 +374,11 @@ export default function TaxView() {
         )}
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
           <label style={{ fontSize: 12, color: "var(--sc-text-2)" }}>Estimated payments already made this year:</label>
-          <input type="number" disabled={!loadOk} defaultValue={estPaid || ""} placeholder="0" onBlur={e => save({ ...taxState, estPaid: parseFloat(e.target.value) || 0 })}
+          <input type="number" disabled={!loadOk} defaultValue={estPaidTyped || ""} placeholder="0" onBlur={e => save({ ...taxState, estPaid: parseFloat(e.target.value) || 0 })}
             style={{ width: 140, background: "var(--sc-surface-2)", border: "1px solid var(--sc-border-2)", borderRadius: 8, padding: "7px 10px", fontSize: 13, color: "var(--sc-text)", outline: "none" }} />
           <span style={{ fontSize: 11, color: "var(--sc-text-mut)" }}>Updates what to keep aside, at the top.</span>
         </div>
+        {found.count > 0 && <div data-tax-paid-found style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 8 }}>{TAX_PAID_FOUND_COPY(found, estPaidTyped)}</div>}
         </div>
       </details>
 

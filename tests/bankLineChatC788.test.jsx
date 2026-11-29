@@ -81,7 +81,7 @@ describe("C788 — wired in", () => {
     const block = app.slice(i, app.indexOf("const settleBankLineGroup = async", i));
     expect(block.indexOf("readAnswerLocally(")).toBeLessThan(block.indexOf('profile: "converse-bank-line"'));
     expect(block.indexOf('profile: "converse-bank-line"')).toBeLessThan(block.indexOf('profile: "interpret-freetext-gl"'));
-    expect(block).toContain("readConverseReply(aiJson(data, null), g, { chart: CHART_OF_ACCOUNTS })");
+    expect(block).toContain("readConverseReply(aiJson(data, null), g, { chart: CHART_OF_ACCOUNTS, extra })");   // C803 — a special question's own accounts
   });
   it("★★ a settled group is filed through the owner's save path (booked, linked, vendor remembered)", () => {
     const i = app.indexOf("const settleBankLineGroup = async");

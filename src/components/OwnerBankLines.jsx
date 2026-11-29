@@ -2,6 +2,7 @@ import React from "react";
 import { useERP } from "./ERPContext";
 import { ownerLineGroups } from "../lib/bankLineSort";
 import { bankLineQuestion, BANK_CHAT_COPY } from "../lib/bankLineChat";
+import { specialChoices } from "../lib/specialLines";
 import { bankCategoryLabel } from "../lib/bankCategories";
 import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY, answerRecord, addToAnswerLog, freshAnswerLog, changePrompt, ANSWER_LOG_COPY } from "../lib/questionStack";
 import { ClarificationCard } from "./ClarificationFlow";
@@ -29,7 +30,7 @@ import Icon from "./Icon";
 // before the books say so: the line under the meter reads "Filing it under Utilities…" until the write lands, then
 // "✓ Got it — filed…". A save that fails brings its card BACK to the front, saying so — never a silent drop.
 // ═════════════════════════════════════════════════════════════════════════════
-function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote, autoFocus }) {
+function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote, autoFocus, legalForm = "" }) {
   const [thread, setThread] = React.useState([]);   // { who: "owner"|"cfo", text }
   const [text, setText] = React.useState("");
   const [busy, setBusy] = React.useState(false);     // only while reading typed words — an answer itself never waits
@@ -37,6 +38,8 @@ function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote
   const input = React.useRef(null);
   React.useEffect(() => { if (autoFocus && input.current) try { input.current.focus({ preventScroll: true }); } catch { /* old browsers */ } }, []); // eslint-disable-line
   const guessName = g.guess ? (chart.find((a) => String(a.code) === String(g.guess))?.name || null) : null;
+  // ★ C803 — cash, a tax, big equipment: one tap for each thing it could be, in place of the guess and "personal"
+  const special = g.special ? specialChoices(g, { chart, legalForm }) : [];
 
   const send = async (said) => {
     const words = String(said || "").trim();
@@ -64,8 +67,9 @@ function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote
       {busy && <div data-chat-typing aria-label={BANK_CHAT_COPY.thinking} className="sc-qline" style={{ marginTop: 8, display: "flex", gap: 4 }}>{[0, 1, 2].map((d) => <span key={d} className="sc-qdot" style={{ animationDelay: `${d * 0.15}s` }} />)}</div>}
       {!busy && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
-          {guessName && !thread.length && <button data-chat-guess onClick={() => tap({ kind: "account", code: String(g.guess), name: guessName }, guessName)} style={{ ...chip, borderColor: "var(--sc-gold)" }}>{BANK_CHAT_COPY.guess(guessName)}</button>}
-          {!g.moneyIn && <button data-chat-personal onClick={() => tap({ kind: "personal" }, "personal")} style={chip}>{BANK_CHAT_COPY.personal}</button>}
+          {special.map((c) => <button key={c.key} data-chat-special={c.key} onClick={() => tap(c.result, c.label)} style={chip}>{c.label}</button>)}
+          {!special.length && guessName && !thread.length && <button data-chat-guess onClick={() => tap({ kind: "account", code: String(g.guess), name: guessName }, guessName)} style={{ ...chip, borderColor: "var(--sc-gold)" }}>{BANK_CHAT_COPY.guess(guessName)}</button>}
+          {!special.length && !g.moneyIn && <button data-chat-personal onClick={() => tap({ kind: "personal" }, "personal")} style={chip}>{BANK_CHAT_COPY.personal}</button>}
           <button data-chat-team onClick={() => tap({ kind: "team" }, "")} style={{ ...chip, color: "var(--sc-text-mut)" }}>{BANK_CHAT_COPY.askTeam}</button>
         </div>
       )}
@@ -135,7 +139,7 @@ const PERSONAL_TITLE = "Were these personal?";   // the slide-away; the next car
 export default function OwnerBankLines() {
   const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, clarificationQueue, setClarificationQueue, uploadQueue,
     recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, invoices, docLibrary, attachReceipt, waiveReceipt, rules, sortPersonalCharges,
-    currentCompany, setChatPrefill, setChatOpen } = useERP();
+    currentCompany, setChatPrefill, setChatOpen, companySettings } = useERP();
   const cid = currentCompany?.id || null;
   const [answerLog, setAnswerLog] = React.useState(() => readLog(cid));
   React.useEffect(() => { setAnswerLog(readLog(cid)); }, [cid]);
@@ -307,7 +311,7 @@ export default function OwnerBankLines() {
               : top.type === "recurring" ? <RecurringCard r={top.r} note={failed[top.key] || null} onAnswer={(c) => answerRecurring(top, c)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : top.type === "receipt" ? <ReceiptCard x={top.x} note={failed[top.key] || null} onAnswer={(c, f) => answerReceipt(top, c, f)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : top.type === "personal" ? <PersonalCard items={top.items} note={failed[top.key] || null} onAnswer={(list, ids) => answerPersonal(top, list, ids)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
-              : <GroupChat g={top.g} chart={chart} interpret={interpretBankLineAnswer} initialNote={failed[top.key] || null} autoFocus={typedLast}
+              : <GroupChat g={top.g} chart={chart} legalForm={companySettings?.legalForm || ""} interpret={interpretBankLineAnswer} initialNote={failed[top.key] || null} autoFocus={typedLast}
                   onAnswer={(result, said, typed) => answerBank(top, result, said, typed)} onSkip={() => onSkip(top.key)} canSkip={open.length > 1} />}
           </div>
         )}

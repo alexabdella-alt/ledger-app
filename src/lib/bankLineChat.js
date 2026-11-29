@@ -15,6 +15,7 @@ import { answerToAccount } from "./clarify.js";
 import { notExpenseAnswer, notIncomeAnswer } from "./bookingDirection.js";
 import { glIsExpense, glIsRevenue } from "./gl.js";
 import { bankCategoryLabel } from "./bankCategories.js";
+import { specialQuestion } from "./specialLines.js";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const shortDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${MON[Number(m[2]) - 1]} ${Number(m[3])}` : ""; };
@@ -22,6 +23,8 @@ const shortMonth = (d) => { const m = /^(\d{4})-(\d{2})/.exec(String(d || "")); 
 
 // The CFO's question for a vendor group.
 export function bankLineQuestion(g = {}) {
+  const special = specialQuestion(g);   // C803 — cash, a tax, big equipment: asked in their own words
+  if (special) return special;
   const who = g.vendor || "someone we couldn't name";
   if ((g.count || 1) === 1) {
     const amt = fmtMoney(Math.abs(Number(g.total) || 0));
@@ -52,6 +55,7 @@ export function readAnswerLocally(text, g = {}, { getAccountByRole = () => null,
     return null;
   }
   const notIncome = notIncomeAnswer(t);
+  if (notIncome === "owner") return { kind: "personal", moneyIn: true };   // C803 — "my own money": recorded as money you put in
   if (notIncome && notIncome !== "refund") return { kind: "team", why: notIncome };
   // ★ C801 — "a refund for the flight": the spending it came back from, when the words name it plainly
   if (notIncome === "refund" || /\brefund|money back|returned\b/i.test(t)) {
@@ -75,23 +79,27 @@ export function converseContext(g = {}, thread = []) {
   }
   return `${head}\n${lines.join("\n")}`;
 }
-export function converseChart(chart = [], moneyIn = false) {
+export function converseChart(chart = [], moneyIn = false, extra = []) {
   const ok = (a) => a && a.code && !/^71[05]0$/.test(String(a.code));
   const line = (a) => `${a.code} - ${a.name}`;
-  if (!moneyIn) return (chart || []).filter((a) => ok(a) && glIsExpense(String(a.code))).map(line).join("\n");
+  // C803 — a special group (a tax, big equipment) may also go to the accounts its question names
+  const more = (chart || []).filter((a) => ok(a) && (extra || []).map(String).includes(String(a.code)) && !glIsExpense(String(a.code)) && !glIsRevenue(String(a.code))).map(line);
+  if (!moneyIn) return [...(chart || []).filter((a) => ok(a) && glIsExpense(String(a.code))).map(line), ...more].join("\n");
   // ★ C801 — money IN is income, or a REFUND of something bought (then it goes back to that spending)
   const income = (chart || []).filter((a) => ok(a) && glIsRevenue(String(a.code))).map(line);
   const refund = (chart || []).filter((a) => ok(a) && glIsExpense(String(a.code))).map((a) => `${line(a)} (a refund of this spending)`);
-  return [...income, ...refund].join("\n");
+  return [...income, ...refund, ...more].join("\n");
 }
 
 // The AI's reply → the same shapes as the local reading, or { kind: "question", text }. An account that
 // isn't on the chart (or of the wrong kind) is not taken — we ask instead of guessing.
 export const FALLBACK_QUESTION = "Could you say a little more — what did it get the business?";
-export function readConverseReply(parsed, g = {}, { chart = [] } = {}) {
+export function readConverseReply(parsed, g = {}, { chart = [], extra = [] } = {}) {
   if (!parsed || typeof parsed !== "object") return { kind: "question", text: FALLBACK_QUESTION };
   if (parsed.personal === true && !g.moneyIn) return { kind: "personal" };
+  if (parsed.personal === true && (g.special === "cash_in" || g.special === "tax_refund")) return { kind: "personal", moneyIn: true };   // C803 — the owner's own money
   const a = parsed.gl_code != null ? (chart || []).find((c) => String(c.code) === String(parsed.gl_code).trim()) : null;
+  if (a && (extra || []).map(String).includes(String(a.code))) return { kind: "account", code: String(a.code), name: a.name, why: parsed.reasoning || null };   // C803
   // C801 — money in may be filed back to a spending account (a refund)
   if (a && (g.moneyIn ? (glIsRevenue(String(a.code)) || glIsExpense(String(a.code))) : glIsExpense(String(a.code))) && !/^71[05]0$/.test(String(a.code))) return { kind: "account", code: String(a.code), name: a.name, why: parsed.reasoning || null };
   const q = typeof parsed.question === "string" ? parsed.question.trim() : "";
@@ -107,6 +115,7 @@ export const BANK_CHAT_COPY = {
   askTeam: "Not sure — ask our team",
   filed: (name, n) => `Got it — filed ${n === 1 ? "it" : `all ${n}`} under ${name}. We'll remember this one.`,
   filedPersonal: (n) => `Got it — ${n === 1 ? "it's" : `all ${n} are`} recorded as money you took out (not business spending).`,
+  filedOwnIn: (n) => `Got it — ${n === 1 ? "it's" : `all ${n} are`} recorded as money you put into the business (not income).`,   // C803
   sentTeam: "Sent to our team — we'll sort it out.",
   teamWhy: { card: "That's paying off a card, not new spending — our team will match it up.", loan: "That's a loan payment — our team will split out any interest.", transfer: "That's money moved between your accounts — our team will match it up.", owner: "That's money you put in or took out — our team will record it.", loan_in: "That's loan money — our team will record it.", refund: "A refund — our team will match it to what it refunds." },
   couldNot: "Sorry — I couldn't read that just now. Try again in a moment.",

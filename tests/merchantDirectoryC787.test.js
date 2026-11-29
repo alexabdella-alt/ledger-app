@@ -56,7 +56,7 @@ describe("C787 — filing", () => {
     const i = app.indexOf("const fileKnownHeldLines = async");
     const block = app.slice(i, app.indexOf("const syncBankFeeds = async", i));
     expect(block).toContain('.eq("exception_reason", "low_confidence")');
-    expect(block).toContain("if (g.moneyIn) continue;");
+    expect(block).toContain("if (g.moneyIn || g.special) continue;");   // C803 — cash, a tax, big equipment is asked
     expect(block).toContain("await answerBankLines(known, answers, { quiet: true });");
   });
 });

@@ -106,12 +106,12 @@ export function lastSyncedAt(connections = []) {
 // and what it says once the save has landed (read from the answer that was saved).
 export function savingText(result = {}) {
   if (result.kind === "account") return `Filing it under ${result.name || "that category"}…`;
-  if (result.kind === "personal") return "Recording it as money you took out…";
+  if (result.kind === "personal") return result.moneyIn ? "Recording it as money you put in…" : "Recording it as money you took out…";
   return "Sending it to our team…";
 }
 export function bankOutcomeText(result = {}, count = 1) {
   if (result.kind === "account") return BANK_CHAT_COPY.filed(result.name, count);
-  if (result.kind === "personal") return BANK_CHAT_COPY.filedPersonal(count);
+  if (result.kind === "personal") return result.moneyIn ? BANK_CHAT_COPY.filedOwnIn(count) : BANK_CHAT_COPY.filedPersonal(count);
   return (result.why && BANK_CHAT_COPY.teamWhy[result.why]) || BANK_CHAT_COPY.sentTeam;
 }
 

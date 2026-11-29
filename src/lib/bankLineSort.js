@@ -17,6 +17,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { ownerAnswerableLines } from "./statementQuestions.js";
 import { glIsExpense, glIsRevenue } from "./gl.js";
+import { groupSpecialKind } from "./specialLines.js";
 
 export const PERSONAL_CHOICE = "personal";   // money the owner took out — Owner's Draw, never spending
 export const LEAVE_CHOICE = "";              // undecided — stays on the owner's list
@@ -48,7 +49,7 @@ export function ownerLineGroups(exceptions = [], { chart = [] } = {}) {
     const guess = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
     const cats = new Map(); for (const l of g.lines) if (l.bank_category) cats.set(String(l.bank_category), (cats.get(String(l.bank_category)) || 0) + 1);
     const bankCategory = [...cats.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;   // C789 — what the bank calls it
-    return { ...g, bankCategory, count: g.lines.length, total: Math.round(g.lines.reduce((s, l) => s + Math.abs(Number(l.amount) || 0), 0) * 100) / 100, first: dates[0] || null, last: dates[dates.length - 1] || null, guess };
+    return { ...g, bankCategory, special: groupSpecialKind(g), count: g.lines.length, total: Math.round(g.lines.reduce((s, l) => s + Math.abs(Number(l.amount) || 0), 0) * 100) / 100, first: dates[0] || null, last: dates[dates.length - 1] || null, guess };
   }).sort((a, b) => String(b.last).localeCompare(String(a.last)));
 }
 
@@ -60,7 +61,9 @@ export function categoryChoices(chart = [], moneyIn = false) {
 
 // What saving writes: per line, the entry to book; per vendor, the rule. `answers`: key → code |
 // PERSONAL_CHOICE | LEAVE_CHOICE. Personal needs the Owner's Draw account; without it the group waits.
-export function ownerLinePlan(groups = [], answers = {}, { chart = [], drawAccount = null } = {}) {
+// C803 — money IN answered "my own money" goes to the owner's contributions (`contributionAccount`); a special
+// group (cash, a tax, big equipment — specialLines.js) gets no vendor rule: the next one is asked again.
+export function ownerLinePlan(groups = [], answers = {}, { chart = [], drawAccount = null, contributionAccount = null } = {}) {
   const name = (code) => (chart || []).find((a) => String(a.code) === String(code))?.name || null;
   const book = [], rules = [], askTeam = [];
   let left = 0;
@@ -69,10 +72,11 @@ export function ownerLinePlan(groups = [], answers = {}, { chart = [], drawAccou
     if (a === ASK_TEAM_CHOICE) { askTeam.push(...g.lines); continue; }
     let code = null, nm = null;
     if (a === PERSONAL_CHOICE && !g.moneyIn && drawAccount) { code = String(drawAccount.code); nm = drawAccount.name; }
+    else if (a === PERSONAL_CHOICE && g.moneyIn && contributionAccount) { code = String(contributionAccount.code); nm = contributionAccount.name; }
     else if (a && a !== PERSONAL_CHOICE && name(a)) { code = String(a); nm = name(a); }
     if (!code) { left += g.count; continue; }
     for (const l of g.lines) book.push({ line: l, group: g, gl_code: code, gl_name: nm });
-    rules.push({ vendor: g.vendor, gl_code: code, gl_name: nm });
+    if (!g.special) rules.push({ vendor: g.vendor, gl_code: code, gl_name: nm });
   }
   return { book, rules, askTeam, booked: book.length, left };
 }
