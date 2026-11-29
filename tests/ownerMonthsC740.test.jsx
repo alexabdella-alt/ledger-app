@@ -62,7 +62,7 @@ describe("the month list on Reports", () => {
     const calls = [];
     const fake = { from: (t) => { const q = { select: () => q, in: () => q, order: () => q, is: () => q, neq: () => q, eq: (c, v) => { calls.push([t, c, v]); return q; }, range: async () => ({ data: [], error: null }) }; return q; } };
     await loadCompleteness(fake, NOW, { companyId: "c1" });
-    expect(calls.map(([t, c]) => `${t}.${c}`).sort()).toEqual(["bank_accounts.company_id", "bank_statement_lines.company_id", "bank_statements.company_id", "companies.id", "document_intake.company_id", "journal_entries.company_id", "period_signoffs.company_id", "reconciliations.company_id"]);
+    expect(calls.map(([t, c]) => `${t}.${c}`).sort()).toEqual(["bank_accounts.company_id", "bank_connections.company_id", "bank_statement_lines.company_id", "bank_statements.company_id", "companies.id", "document_intake.company_id", "journal_entries.company_id", "period_signoffs.company_id", "reconciliations.company_id"]);
   });
   it("renders one line on Reports (C761: how far the books match the bank)", () => {
     const st = { report: completenessReport(base) };

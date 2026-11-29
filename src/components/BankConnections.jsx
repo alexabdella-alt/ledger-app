@@ -19,7 +19,7 @@ const when = (iso) => {
 };
 
 export default function BankConnections() {
-  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, isViewer, isOwner, isAdmin, bankAccounts } = useERP();
+  const { bankFeedCounts, bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, isViewer, isOwner, isAdmin, bankAccounts } = useERP();
   React.useEffect(() => { if (!isViewer) checkBankFeed?.(); }, []); // eslint-disable-line
   if (isViewer || !connectBank || bankFeedConfigured !== true) return null;
   const canManage = !!(isOwner || isAdmin);
@@ -39,6 +39,9 @@ export default function BankConnections() {
               {c.status === "needs_reauth" ? BANK_FEED_COPY.needsReauth(c.institution_name) : BANK_FEED_COPY.lastSynced(when(c.last_synced_at))}
             </div>
           </div>
+          {bankFeedCounts && bankFeedCounts[c.id] && bankFeedCounts[c.id].received > 0 && (
+            <div data-bank-counts style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 4 }}>{BANK_FEED_COPY.counts(bankFeedCounts[c.id], (d) => new Date(`${d}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric" }))}</div>
+          )}
           {(c.accounts || []).filter((a) => a.kind).map((a) => (
             <div key={a.feed_account_id} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5, color: "var(--sc-text-2)", marginTop: 6 }}>
               <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.name}{a.mask ? ` ••${a.mask}` : ""}{acctName(a.bank_account_id) ? ` → ${acctName(a.bank_account_id)}` : ""}</span>

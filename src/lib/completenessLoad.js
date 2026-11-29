@@ -31,9 +31,15 @@ export async function loadCompleteness(supabase, now = new Date(), { companyId =
     // C746 — books that came in some other way (starting balances, typed in, imported) count as books
     pageAll(() => scope(supabase.from("journal_entries").select("company_id, entry_date").is("deleted_at", null).neq("status", "voided")).order("id")),
   ]);
+  // C784 — bank connections (migration 104). Optional: a failed read (table not there yet) means none, never a failed report.
+  let connections = [];
+  try {
+    const { data, error } = await scope(supabase.from("bank_connections").select("company_id, status, accounts"));
+    if (!error) connections = data || [];
+  } catch { connections = []; }   // pre-104: no connections — the report is unchanged
   const parts = { companies, uploads: intake, "bank accounts": accounts, "bank statements": statements, "statement lines": openLines, "bank matches": recons, "closed months": signoffs, "journal entries": entries };
   const failed = Object.entries(parts).filter(([, r]) => !r.ok).map(([k, r]) => `${k} (${r.error})`);
   if (failed.length) return { loading: false, failed };
-  const report = completenessReport({ companies: companies.rows, intake: intake.rows, accounts: accounts.rows, statements: statements.rows, openLines: openLines.rows, recons: recons.rows, signoffs: signoffs.rows, entries: entries.rows, now });
+  const report = completenessReport({ connections, companies: companies.rows, intake: intake.rows, accounts: accounts.rows, statements: statements.rows, openLines: openLines.rows, recons: recons.rows, signoffs: signoffs.rows, entries: entries.rows, now });
   return { loading: false, report, at: now };
 }

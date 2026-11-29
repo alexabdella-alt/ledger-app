@@ -55,6 +55,7 @@ const placeholderAccount = (b) => {
 
 export function completenessReport({
   companies = [], intake = [], accounts = [], statements = [], openLines = [], recons = [], signoffs = [], entries = [],
+  connections = [],   // C784 — bank connections: an account a live connection feeds is covered continuously
   now = new Date(), monthsBack = 6, stuckMinutes = STUCK_MINUTES,
 } = {}) {
   const today = localYmd(now);
@@ -66,6 +67,8 @@ export function completenessReport({
   const liveStatements = (statements || []).filter((s) => s && s.status !== "superseded" && s.period_start && s.period_end);
   const stmtBy = by(liveStatements, "company_id"), linesBy = by(openLines, "company_id"), reconBy = by(recons, "company_id");
   const stmtById = new Map(liveStatements.map((s) => [String(s.id), s]));
+  const connectedIds = new Set();
+  for (const c of connections || []) if (c && c.status !== "disconnected") for (const a of c.accounts || []) if (a && a.kind && a.bank_account_id) connectedIds.add(String(a.bank_account_id));
   // ★ C746 — a company's books may have come in without an upload (starting balances, typed in,
   // imported). Each company's earliest entry month: books exist, and when they start.
   const firstEntryBy = new Map();
@@ -110,6 +113,11 @@ export function completenessReport({
         const mine = stmts.filter((s) => String(s.bank_account_id) === String(a.id));
         if (!mine.length) { add("attention", null, `${a.name || "An account"} has no statements yet — its spending isn't checked against the bank.`, "account_no_statements"); continue; }
         const spans = mine.map((s) => [String(s.period_start).slice(0, 10), String(s.period_end).slice(0, 10)]);
+        // ★ C784 — A CONNECTED ACCOUNT IS A STATEMENT THAT NEVER ENDS. Its history starts mid-month only
+        // because the bank's history window does, and new lines arrive daily — so from its first month to
+        // today nothing is missing, and asking the owner to "upload the rest" would be wrong. Lines that
+        // came in but aren't in the books yet are still reported (open_lines, below).
+        if (connectedIds.has(String(a.id))) spans.push([`${mine.map((s) => ym(s.period_start)).sort()[0]}-01`, today]);
         const reconSpans = (reconBy.get(cid) || []).filter((r) => verifiedRecon(r) && String(r.account_id) === String(a.id)).map((r) => [String(r.period_start || "0000-01-01").slice(0, 10), String(r.period_end || "9999-12-31").slice(0, 10)]);
         const myLines = (linesBy.get(cid) || []).filter((l) => mine.some((s) => String(s.id) === String(l.statement_id)));
         const start = mine.map((s) => ym(s.period_start)).sort()[0];

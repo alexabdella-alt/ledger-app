@@ -215,3 +215,67 @@ describe("C782 — the Settings section", () => {
     expect(h).not.toContain("data-bank-disconnect");
   });
 });
+
+// ★ C784 — after the first real sandbox connection: what came in is visible, balances are on Home,
+// and a connected account is never asked for statements.
+import { hasLiveBankConnection, connectedAccountIds, bankSaysLines, feedLineCounts } from "../src/lib/bankFeed.js";
+import { completenessReport, ownerBooksStatus } from "../src/lib/completeness.js";
+describe("C784 — after the first live connection", () => {
+  const conns = [{ id: "c1", status: "active", last_synced_at: "2026-11-29T04:41:00Z", accounts: [
+    { feed_account_id: "chk", kind: "checking", bank_account_id: "ba1", name: "Plaid Checking", mask: "0000", current: 110, balance_at: "2026-11-29T04:41:00Z" },
+    { feed_account_id: "cc", kind: "credit_card", bank_account_id: "ba2", name: "Plaid Credit Card", mask: "3333", current: 410 },
+    { feed_account_id: "loan", kind: null, bank_account_id: null, name: "Loan", current: 9000 },
+  ] }];
+  it("★★ a live connection counts as the first statement; a disconnected one does not", () => {
+    expect(hasLiveBankConnection(conns)).toBe(true);
+    expect(hasLiveBankConnection([{ ...conns[0], status: "disconnected" }])).toBe(false);
+    expect([...connectedAccountIds(conns)]).toEqual(["ba1", "ba2"]);
+  });
+  it("★★★ what your bank says: each connected account's balance, a card's as owed; loans left out", () => {
+    const got = bankSaysLines(conns, [{ id: "ba1", name: "Chase Plaid Checking ••0000" }]);
+    expect(got.map((b) => [b.name, b.amount, b.owed])).toEqual([["Chase Plaid Checking ••0000", 110, false], ["Plaid Credit Card ••3333", 410, true]]);
+    expect(bankSaysLines([{ ...conns[0], status: "disconnected" }], [])).toEqual([]);
+    expect(bankSaysLines([{ ...conns[0], status: "needs_reauth" }], [])[0].needsReauth).toBe(true);
+  });
+  it("★★★ what came in: received from the bank, and how many still wait for a look", () => {
+    const lines = [
+      ...Array.from({ length: 70 }, (_, i) => ({ connection_id: "c1", status: "handed", date: `2026-0${6 + (i % 4)}-1${i % 9}` })),
+      { connection_id: "c1", status: "new", date: "2026-06-09" }, { connection_id: "c1", status: "new", date: "2026-11-25" },
+      { connection_id: "other", status: "handed", date: "2026-01-01" },
+    ];
+    const exceptions = [...Array.from({ length: 54 }, () => ({ kind: "line", bank_account_id: "ba1" })), { kind: "line", bank_account_id: "elsewhere" }, { kind: "statement", bank_account_id: "ba1" }];
+    const c = feedLineCounts(lines, exceptions, conns).c1;
+    expect(c).toEqual({ received: 72, waiting: 54, since: "2026-06-09" });
+    expect(BANK_FEED_COPY.counts(c, () => "Jun 9")).toBe("72 transactions received since Jun 9 · 54 waiting for a look");
+    expect(BANK_FEED_COPY.counts({ received: 3, waiting: 0, since: null })).toBe("3 transactions received · all in your books");
+  });
+  it("★★★ a connected account is never asked to 'upload the rest' — its history starting mid-month is not a gap", () => {
+    const base = {
+      companies: [{ id: "co", name: "Test", cutoff_date: null }],
+      accounts: [{ id: "ba1", company_id: "co", name: "Chase Plaid Checking ••0000", active: true, institution: "Chase", last4: "0000" }],
+      statements: [{ id: "s1", company_id: "co", bank_account_id: "ba1", period_start: "2026-06-09", period_end: "2026-11-23", status: "attention" }],
+      now: new Date("2026-11-29T12:00:00"),
+    };
+    const kinds = (r) => r[0].items.map((i) => i.kind);
+    expect(kinds(completenessReport(base))).toContain("partial_statement");   // without the connection: June is "partial"
+    const connected = completenessReport({ ...base, connections: [{ company_id: "co", status: "active", accounts: [{ kind: "checking", bank_account_id: "ba1" }] }] });
+    expect(kinds(connected)).not.toContain("partial_statement");
+    expect(kinds(connected)).not.toContain("no_statement");
+    expect(ownerBooksStatus(connected[0].months || [], { current: "2026-11" }).need).toEqual([]);
+    // disconnected → back to asking
+    expect(kinds(completenessReport({ ...base, connections: [{ company_id: "co", status: "disconnected", accounts: [{ kind: "checking", bank_account_id: "ba1" }] }] }))).toContain("partial_statement");
+  });
+  it("★★ wired: the setup card and checklist count a connection; Home shows the bank's balances; Settings shows the counts", () => {
+    const app = readFileSync("src/App.jsx", "utf8");
+    expect(app).toContain("onboardingUploadDone: onboardingUploadDone || hasLiveBankConnection(bankConnections) });   // C784");
+    expect(app.indexOf("const [bankConnections, setBankConnections] = useState([]);")).toBeLessThan(app.indexOf("const ob = onboardingSteps("));
+    const home = readFileSync("src/components/views/DashboardView.jsx", "utf8");
+    expect(home).toContain("onboardingUploadDone: onboardingUploadDone || hasLiveBankConnection(bankConnections) });");
+    expect(home).toContain("bankSaysLines(bankConnections, bankAccounts)");
+    expect(readFileSync("src/lib/completenessLoad.js", "utf8")).toContain("completenessReport({ connections,");
+    const h = renderViewHtml(BankConnections, { bankFeedBusy: false, isAdmin: false, bankFeedConfigured: true, connectBank: () => {}, reconnectBank: () => {}, disconnectBank: () => {}, syncBankFeeds: () => {}, checkBankFeed: () => {}, isOwner: true, isViewer: false, bankAccounts: [],
+      bankConnections: [{ id: "c1", institution_name: "Chase", status: "active", accounts: [] }], bankFeedCounts: { c1: { received: 72, waiting: 54, since: "2026-06-09" } } });
+    expect(h).toContain("72 transactions received since");
+    expect(h).toContain("54 waiting for a look");
+  });
+});

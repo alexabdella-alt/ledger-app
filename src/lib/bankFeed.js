@@ -91,6 +91,49 @@ export function syncDue(connections = [], now = Date.now(), hours = AUTO_SYNC_HO
   return (connections || []).some((c) => c && c.status === "active" && (!c.last_synced_at || now - Date.parse(c.last_synced_at) >= hours * 3600000));
 }
 
+// ★ C784 — a connection that is on (not disconnected) and feeds at least one company account.
+export function hasLiveBankConnection(connections = []) {
+  return (connections || []).some((c) => c && c.status !== "disconnected" && (c.accounts || []).some((a) => a && a.kind && a.bank_account_id));
+}
+
+// ★ C784 — the company accounts a live connection feeds, as bank_account ids (the books' coverage
+// treats each as continuously covered: a connection is a statement that never ends).
+export function connectedAccountIds(connections = []) {
+  const out = new Set();
+  for (const c of connections || []) if (c && c.status !== "disconnected") for (const a of c.accounts || []) if (a && a.kind && a.bank_account_id) out.add(String(a.bank_account_id));
+  return out;
+}
+
+// ★ C784 — "what your bank says", for Home: each connected account's balance as the bank last reported
+// it. A card's balance is what is owed. Read from the connection (refreshed on every sync), never typed.
+export function bankSaysLines(connections = [], bankAccounts = []) {
+  const name = (a) => (bankAccounts || []).find((b) => String(b.id) === String(a.bank_account_id))?.name || `${a.name || "Account"}${a.mask ? ` ••${a.mask}` : ""}`;
+  const out = [];
+  for (const c of connections || []) {
+    if (!c || c.status === "disconnected") continue;
+    for (const a of c.accounts || []) {
+      if (!a || !a.kind || a.current == null) continue;
+      out.push({ key: `${c.id}|${a.feed_account_id}`, name: name(a), amount: Number(a.current), owed: a.kind === "credit_card", asOf: a.balance_at || c.last_synced_at || null, needsReauth: c.status === "needs_reauth" });
+    }
+  }
+  return out;
+}
+
+// ★ C784 — what came in, per connection, so the owner can see a sync worked: received from the bank,
+// and how many of those are still waiting for a look (the statement exceptions for its accounts).
+export function feedLineCounts(lines = [], exceptions = [], connections = []) {
+  const out = {};
+  for (const c of connections || []) {
+    if (!c) continue;
+    const mine = (lines || []).filter((l) => l && l.connection_id === c.id && (l.status === "handed" || l.status === "new"));
+    const accts = new Set((c.accounts || []).map((a) => a && a.bank_account_id).filter(Boolean).map(String));
+    const waiting = (exceptions || []).filter((e) => e && e.kind === "line" && accts.has(String(e.bank_account_id))).length;
+    const dates = mine.map((l) => String(l.date)).sort();
+    out[c.id] = { received: mine.length, waiting, since: dates[0] || null };
+  }
+  return out;
+}
+
 export const BANK_FEED_COPY = {
   title: "Connected banks and cards",
   sub: "Connect once and new transactions come in by themselves every day — no statements to upload. It's read-only: we can see transactions and balances, and nothing can move money. You sign in to your bank in Plaid's own window; we never see your password.",
@@ -107,4 +150,6 @@ export const BANK_FEED_COPY = {
   connected: (inst, n) => `Connected ${inst || "your bank"} — ${n} account${n === 1 ? "" : "s"}. New transactions will come in by themselves.`,
   removedAfter: (n) => `Your bank took back ${n} transaction${n === 1 ? "" : "s"} that ${n === 1 ? "is" : "are"} already in your books — have a look in Transactions.`,
   viewOnly: "Only the owner or an admin can connect or disconnect a bank.",
+  bankSays: "What your bank says",
+  counts: ({ received, waiting, since }, fmtSince = (d) => d) => `${received} transaction${received === 1 ? "" : "s"} received${since ? ` since ${fmtSince(since)}` : ""}${waiting ? ` · ${waiting} waiting for a look` : " · all in your books"}`,
 };
