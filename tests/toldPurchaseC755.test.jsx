@@ -201,7 +201,7 @@ describe("C755 — Receipts to add", () => {
     expect(renderViewHtml(ReceiptsToAdd, { ...ctx, invoices: [] })).toBe("");
     expect(renderViewHtml(ReceiptsToAdd, { ...ctx, isViewer: true })).toBe("");
     const dash = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    expect(dash).toMatch(/<HomeWaitingList navTo=\{navTo\} \/>\s*\n\s*\{\/\*[^}]*\*\/\}\s*\n\s*<ReceiptsToAdd \/>/);
+    expect(dash).toMatch(/<HomeWaitingList navTo=\{navTo\} \/>\s*\n\s*\{\/\*[^}]*\*\/\}\s*\n\s*<OwnerBankLines \/>\s*\n\s*\{\/\*[^}]*\*\/\}\s*\n\s*<ReceiptsToAdd \/>/);   // C785 — the owner's bank questions come first
   });
 });
 

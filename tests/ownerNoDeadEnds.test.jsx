@@ -70,7 +70,7 @@ describe("C574 — an owner with no accountant is never told 'your accountant wi
     expect(dash).toMatch(/alreadyReconciled:!!item\.result\.alreadyReconciled, hasAccountant \}\)/);
     const trust = readFileSync("src/components/views/TrustPanel.jsx", "utf8");
     expect((trust.match(/hasAccountant: false/g) || []).length).toBe(2);
-    expect(readFileSync("src/App.jsx", "utf8")).toMatch(/hasAccountant: hasAttester !== false, answerable: pipelineAnswerable \}\) \+ writeFailureSentence\(pipelineWriteFailures\)/);   // C713 — and any failed saves
+    expect(readFileSync("src/App.jsx", "utf8")).toMatch(/hasAccountant: false, answerable: pipelineAnswerable \}\) \+ writeFailureSentence\(pipelineWriteFailures\)/);   // C713 — and any failed saves; C785 — the owner answers first, so the owner's sentence names their quick answers
   });
 });
 

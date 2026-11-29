@@ -37,6 +37,7 @@ import { payFromByKey, payFromForMethod } from "../../lib/payFrom";
 import { reminderMailto, customerEmail } from "../../lib/invoiceReminder";   // C702
 import { currentPeriodRange, signedPL, businessHealth, cardBalanceOwed, computeNetIncome, computeRevenue, computeExpenses, computeBurnRate, burnRateDetail, computeRunway, computeAR, computeAP, glAccountBalance, owedAmount, openReceivablesGL, openPayablesGL } from "../../lib/reports";
 import { hasLiveBankConnection, bankSaysLines, BANK_FEED_COPY } from "../../lib/bankFeed";
+import OwnerBankLines from "../OwnerBankLines";
 import { onboardingSteps, onboardingChecklistVisible, ONBOARDING_STEP_ORDER, ONBOARDING_OPTIONAL_STEPS, ONBOARDING_STEP_COPY, onboardingProgressCopy } from "../../lib/onboarding";
 import { statementSummaryCopy } from "../../lib/workbench";
 import { dropZoneOutcomeCopy } from "../../lib/statementLifecycle";
@@ -765,6 +766,8 @@ export default function DashboardView() {
                   C729 — for the owner too, right under the drop box (it renders nothing when nothing waits). ── */}
               <HomeWaitingList navTo={navTo} />
 
+              {/* ★ C785 — "What were these for?": the bank lines the app couldn't categorise, owner first, grouped by vendor */}
+              <OwnerBankLines />
               {/* ★ C755 — receipts still to add: purchases told to the assistant, and recent spending of $75+ */}
               <ReceiptsToAdd />
               {/* ★ C779 — "Were these personal?": a mixed account sorted in one tap a week */}

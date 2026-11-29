@@ -1,4 +1,5 @@
 import React from "react";
+import { ownerStillAsked, ownerAskedUntil, OWNER_LINES_COPY } from "../../lib/bankLineSort";
 import Icon from "../Icon";
 import { plainWriteError } from "../../lib/plainWriteError";
 import { useERP } from "../ERPContext";
@@ -268,6 +269,10 @@ export default function ReviewView() {
                       {x.title || "Statement line"}{x.amount != null && x.kind === "line" ? ` · ${fmtSignedMoney(x.amount)}` : ""}{x.date ? ` · ${fmtDate(x.date)}` : ""}
                     </div>
                     <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 3 }}>{x.plain}</div>
+                    {/* ★ C785 — the owner answers these first; for a week they're theirs */}
+                    {x.kind === "line" && OWNER_ANSWERABLE_REASONS.has(x.reason) && ownerStillAsked(x) && (
+                      <div data-owner-asked style={{ fontSize: 11.5, color: "var(--sc-text-mut)", marginTop: 3 }}>{OWNER_LINES_COPY.waitingOnOwner((() => { const d = ownerAskedUntil(x); return d ? d.toLocaleDateString([], { month: "short", day: "numeric" }) : null; })())}</div>
+                    )}
                   </div>
                   {/* C198·1 (k) — a LINE exception is Bank Import's job (categorize + book
                       one line). A STATEMENT-level one is about the whole period's balance,
