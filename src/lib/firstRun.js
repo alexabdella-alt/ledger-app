@@ -95,6 +95,9 @@ export const DROPZONE_COPY = {
   camera: "Take a photo",
   library: "Choose a screenshot or file",
   phoneSub: "Snap a receipt, or pick a screenshot of a bill or payment — we'll read it and add it to your books",
+  // C790 — once a bank is connected the bank brings the transactions; the box is for receipts and bills
+  compactTitle: "Add a receipt or document",
+  compactSub: "Drop it here or click to choose — bills, receipts, contracts",
 };
 
 // ★ C735 — the invite, emailed from the owner's own mail app (no sending domain needed): a mailto

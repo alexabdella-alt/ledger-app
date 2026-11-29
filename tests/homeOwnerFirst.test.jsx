@@ -13,12 +13,33 @@ const src = readFileSync("src/components/views/DashboardView.jsx", "utf8");
 describe("the owner's Home", () => {
   // ★ C729 — operator, 2026-11-13: "maybe it's literally just the drop box and the key metrics … this should be
   // brain dead simple". The owner's Home: the drop box, then (only when something waits) the list, then the numbers.
-  it("★ the drop box comes first; the waiting list sits right under it, for both seats", () => {
+  // ★ C790 — operator, 2026-11-29: "the sync should be prominent and on the main screen along with these cards …
+  // this should really simplify the landing page". Supersedes C729's "drop box first" for the OWNER: the bank sync,
+  // the questions (a stack of cards), what's waiting, the three numbers — then the drop box. The accountant's Home
+  // keeps C731's shape: drop box, the list right under it, the numbers, the books panel.
+  it("★★ the owner's Home: bank sync → the questions → what's waiting → the numbers → the drop box", () => {
+    const at = (x) => { const i = src.indexOf(x); expect(i, x).toBeGreaterThan(-1); return i; };
+    const order = [
+      at("{!cockpit && <HomeBankSync />}"),
+      at("{!cockpit && <OwnerBankLines />}"),
+      at("{!cockpit && <HomeWaitingList navTo={navTo} />}"),
+      at("{!cockpit && numbersBlock}"),
+      at("{/* ── UNIVERSAL UPLOAD ZONE ── */}"),
+    ];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    const o = renderViewHtml(DashboardView, { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], navSeat: owner, companyDataLoaded: true });
+    expect(o.indexOf("data-owner-numbers")).toBeGreaterThan(-1);
+    expect(o.indexOf("data-owner-numbers")).toBeLessThan(o.indexOf('id="universal-upload-zone"'));
+  });
+  it("★ the accountant's Home is unchanged: the drop box first, the waiting list right under it, then the numbers", () => {
     const dropZone = src.indexOf("{/* ── UNIVERSAL UPLOAD ZONE ── */}");
-    const list = src.indexOf("              <HomeWaitingList navTo={navTo} />");
-    expect(dropZone).toBeGreaterThan(-1);
+    const list = src.indexOf("{cockpit && <HomeWaitingList navTo={navTo} />}");
+    const nums = src.indexOf("{cockpit && numbersBlock}");
     expect(list).toBeGreaterThan(dropZone);
-    expect(src).not.toMatch(/\{!cockpit && <HomeWaitingList/);
+    expect(nums).toBeGreaterThan(list);
+    const c = renderViewHtml(DashboardView, { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], navSeat: cpa, companyDataLoaded: true });
+    expect(c.indexOf('id="universal-upload-zone"')).toBeLessThan(c.indexOf("data-owner-numbers"));
+    expect((c.match(/data-owner-numbers/g) || []).length).toBe(1);   // once, never on both sides
   });
   it("★ the owner sees the key numbers — tax included — and none of the rest", () => {
     const o = renderViewHtml(DashboardView, { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], navSeat: owner, companyDataLoaded: true });

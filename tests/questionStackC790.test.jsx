@@ -1,0 +1,143 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { renderViewHtml } from "./helpers/renderView.jsx";
+import OwnerBankLines from "../src/components/OwnerBankLines.jsx";
+import HomeBankSync from "../src/components/HomeBankSync.jsx";
+import DashboardView from "../src/components/views/DashboardView.jsx";
+import { POPULATED } from "./helpers/populatedFixture.js";
+import { VIEW_CONTEXT } from "./helpers/renderView.jsx";
+import { stackOrder, stackMeter, syncedAgo, lastSyncedAt, STACK_COPY } from "../src/lib/questionStack.js";
+import { DEFAULT_CHART_OF_ACCOUNTS } from "../src/lib/constants.js";
+
+// C790 — the owner's questions as a stack of cards, and the bank sync first on Home.
+const CHART = DEFAULT_CHART_OF_ACCOUNTS.map((a) => ({ code: a.code, name: a.name }));
+
+describe("C790 — the order of the stack", () => {
+  const gs = [{ key: "a" }, { key: "b" }, { key: "c" }, { key: "d" }];
+  it("★★ as they came; a skipped card goes to the back, in the order skipped; answered ones are gone", () => {
+    expect(stackOrder(gs).map((g) => g.key)).toEqual(["a", "b", "c", "d"]);
+    expect(stackOrder(gs, { skipped: ["a"] }).map((g) => g.key)).toEqual(["b", "c", "d", "a"]);
+    expect(stackOrder(gs, { skipped: ["c", "a"] }).map((g) => g.key)).toEqual(["b", "d", "c", "a"]);
+    expect(stackOrder(gs, { skipped: ["a"], doneKeys: ["b"] }).map((g) => g.key)).toEqual(["c", "d", "a"]);
+    expect(stackOrder(gs, { doneKeys: ["a", "b", "c", "d"] })).toEqual([]);
+  });
+});
+
+describe("C790 — the meter counts what is actually sorted (never a 'health' bar)", () => {
+  it("★★★ answered of all this visit, the transactions and the dollars filed", () => {
+    const m = stackMeter([{ key: "a", total: -1000, count: 2 }, { key: "b", total: 89.4, count: 1 }], [{ key: "c" }]);
+    expect(m).toEqual({ answered: 2, total: 3, lines: 3, dollars: 1089.4, pct: 67 });
+    expect(stackMeter([], [{ key: "c" }]).pct).toBe(0);
+    expect(stackMeter([], []).pct).toBe(0);
+    expect(STACK_COPY.meter(m)).toBe("2 of 3 sorted");
+    expect(STACK_COPY.filed(m)).toBe("$1,089.40 filed · 3 transactions");
+    expect(STACK_COPY.filed(stackMeter([], [{ key: "c" }]))).toBe("");
+  });
+  it("★ nowhere in the words is 'health' — Home already has a real one", () => {
+    const words = JSON.stringify(Object.values(STACK_COPY).map((v) => (typeof v === "function" ? v({ answered: 1, total: 2, lines: 1, dollars: 5 }) : v)));
+    expect(words).not.toMatch(/health/i);
+  });
+});
+
+describe("C790 — 'synced … ago'", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  it("★ reads like a person would say it", () => {
+    expect(syncedAgo(null, now)).toBe("Not synced yet");
+    expect(syncedAgo("garbage", now)).toBe("Not synced yet");
+    expect(syncedAgo("2026-11-29T11:59:30Z", now)).toBe("Synced just now");
+    expect(syncedAgo("2026-11-29T11:48:00Z", now)).toBe("Synced 12 minutes ago");
+    expect(syncedAgo("2026-11-29T11:00:00Z", now)).toBe("Synced 1 hour ago");
+    expect(syncedAgo("2026-11-29T09:00:00Z", now)).toBe("Synced 3 hours ago");
+    expect(syncedAgo("2026-11-28T10:00:00Z", now)).toBe("Synced yesterday");
+    expect(syncedAgo("2026-11-20T10:00:00Z", now)).toMatch(/^Synced Nov 20$/);
+  });
+  it("★ the latest across the live connections; a disconnected one doesn't count", () => {
+    expect(lastSyncedAt([{ status: "active", last_synced_at: "2026-11-29T09:00:00Z" }, { status: "needs_reauth", last_synced_at: "2026-11-29T10:00:00Z" }, { status: "disconnected", last_synced_at: "2026-11-29T11:00:00Z" }])).toBe("2026-11-29T10:00:00Z");
+    expect(lastSyncedAt([])).toBe(null);
+  });
+});
+
+describe("C790 — the stack on Home", () => {
+  const recent = new Date(Date.now() - 3600000).toISOString();
+  const line = (id, vendor, amount, extra = {}) => ({ kind: "line", id: `sxl_${id}`, statement_id: "st1", bank_account_id: "ba1", vendor, description: vendor, amount, date: "2026-11-10", reason: "low_confidence", ai_gl_code: null, created_at: recent, ...extra });
+  const exc = [line(1, "Tectra Inc", -500), line(2, "Tectra Inc", -500, { date: "2026-10-10" }), line(3, "SparkFun Electronics", -89.4, { ai_gl_code: "6500" }), line(4, "Joe's Gym", -40)];
+  const base = { statementExceptions: exc, CHART_OF_ACCOUNTS: CHART, interpretBankLineAnswer: async () => ({ kind: "question", text: "?" }), settleBankLineGroup: async () => ({ booked: 1 }), isViewer: false, navSeat: { isReviewerSeat: false } };
+  it("★★★ one card, the next ones peeking behind, the meter at zero, skip offered", () => {
+    const h = renderViewHtml(OwnerBankLines, base).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
+    expect((h.match(/data-cfo-question/g) || []).length).toBe(1);
+    expect(h).toContain("0 of 3 sorted");
+    expect(h).toContain('role="progressbar"');
+    expect(h).toMatch(/data-stack-meter[^>]*width:0%/);
+    expect(h).toContain("2 more after this");
+    expect((h.match(/aria-hidden="true" style="position:absolute/g) || []).length).toBe(2);   // two edges behind
+    expect(h).toContain("Skip for now");
+  });
+  it("★★ the last card: no skip, 'Last one', no edges behind", () => {
+    const h = renderViewHtml(OwnerBankLines, { ...base, statementExceptions: [exc[2]] }).replace(/&#x27;/g, "'");
+    expect(h).toContain("Last one");
+    expect(h).not.toContain("Skip for now");
+    expect(h).not.toMatch(/aria-hidden="true" style="position:absolute/);
+  });
+  it("★★ the motion is gentle and respects reduced motion", () => {
+    const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
+    expect(src).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[\s\S]*\.sc-qcard-in,\.sc-qcheck\{animation:none\}/);
+    expect(src).not.toMatch(/confetti/i);
+    // a settled card waits for its slide-away before it is counted as done — and the timer is cleared on unmount
+    expect(src).toMatch(/setTimeout\(\(\) => \{ setDone\(\(d\) => \[\.\.\.d, \{ key: g\.key, text, total: g\.total, count: g\.count \}\]\); setLeaving\(null\); \}, 420\)/);
+    expect(src).toContain("React.useEffect(() => () => clearTimeout(timer.current), []);");
+  });
+  it("★ still nothing on the accountant's seat, for a view-only teammate, or with nothing to ask", () => {
+    expect(renderViewHtml(OwnerBankLines, { ...base, navSeat: { isReviewerSeat: true } })).toBe("");
+    expect(renderViewHtml(OwnerBankLines, { ...base, isViewer: true })).toBe("");
+    expect(renderViewHtml(OwnerBankLines, { ...base, statementExceptions: [] })).toBe("");
+  });
+});
+
+describe("C790 — the bank sync, first on Home", () => {
+  const conn = { id: "c1", status: "active", institution_name: "Chase", last_synced_at: new Date(Date.now() - 12 * 60000).toISOString(),
+    accounts: [{ feed_account_id: "f1", kind: "checking", bank_account_id: "ba1", name: "Checking", mask: "0000", current: 1234.5 }, { feed_account_id: "f2", kind: "credit_card", bank_account_id: "ba2", name: "Card", mask: "3333", current: 410 }] };
+  const base = { bankConnections: [conn], bankFeedConfigured: true, bankFeedBusy: false, checkBankFeed: () => {}, connectBank: () => {}, reconnectBank: () => {}, syncBankFeeds: () => {}, isViewer: false, isOwner: true, isAdmin: false, trialLocked: false,
+    bankAccounts: [{ id: "ba1", name: "Chase Checking" }, { id: "ba2", name: "Chase Card" }] };
+  it("★★★ connected: each balance as the bank said it, when it last synced, and Sync now", () => {
+    const h = renderViewHtml(HomeBankSync, base);
+    expect(h).toContain("Your banks and cards");
+    expect(h).toContain("Synced 12 minutes ago");
+    expect(h).toContain("data-home-sync-now");
+    expect(h).toContain("Chase Checking");
+    expect(h).toContain("$1,234.50");
+    expect(h).toContain("$410.00 owed");
+    expect(h).toContain("+ Add another bank or card");
+  });
+  it("★★ syncing says so; a connection that needs a sign-in offers one", () => {
+    expect(renderViewHtml(HomeBankSync, { ...base, bankFeedBusy: "sync" })).toContain("Syncing…");
+    const h = renderViewHtml(HomeBankSync, { ...base, bankConnections: [{ ...conn, status: "needs_reauth" }] });
+    expect(h).toContain("Chase needs you to sign in again");
+    expect(h).toContain("Sign in again");
+    expect(h).not.toContain("data-home-sync-now");   // nothing active to sync
+  });
+  it("★★ not connected: one button to connect, for the owner or an admin only", () => {
+    const h = renderViewHtml(HomeBankSync, { ...base, bankConnections: [] });
+    expect(h).toContain("Connect your bank and cards");
+    expect(h).toContain("data-home-bank-connect-btn");
+    expect(renderViewHtml(HomeBankSync, { ...base, bankConnections: [], isOwner: false })).toBe("");
+    expect(renderViewHtml(HomeBankSync, { ...base, bankConnections: [], trialLocked: true })).toBe("");
+  });
+  it("★ a view-only teammate sees the balances, no buttons; nothing until the bank feed is switched on", () => {
+    const v = renderViewHtml(HomeBankSync, { ...base, isViewer: true, isOwner: false });
+    expect(v).toContain("Chase Checking");
+    expect(v).not.toMatch(/data-home-sync-now|data-home-bank-add/);
+    expect(renderViewHtml(HomeBankSync, { ...base, bankFeedConfigured: null })).toBe("");
+    expect(renderViewHtml(HomeBankSync, { ...base, bankFeedConfigured: false })).toBe("");
+  });
+  it("★★ on the owner's Home the balances live in the sync card, not twice in the numbers; the drop box shrinks once connected", () => {
+    const ctx = { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], ...base, navSeat: { seat: "client", isReviewerSeat: false, sections: [], viewIds: [] }, companyDataLoaded: true };
+    const o = renderViewHtml(DashboardView, ctx);
+    expect(o).toContain("data-home-bank-sync");
+    expect(o).not.toContain("data-bank-says");
+    expect(o).toContain('data-dropzone-compact="true"');
+    expect(o).toContain("Add a receipt or document");
+    const notConnected = renderViewHtml(DashboardView, { ...ctx, bankConnections: [] });
+    expect(notConnected).not.toContain("data-dropzone-compact");
+    expect(notConnected).toContain("Drop anything here");
+  });
+});

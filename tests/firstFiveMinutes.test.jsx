@@ -130,7 +130,7 @@ describe("C583 — the first-run checklist and the upload box", () => {
   });
   it("the upload box says it can be clicked — a phone cannot drop", () => {
     expect(DROPZONE_COPY.choose).toMatch(/click to choose files/);
-    expect(home).toMatch(/data-dropzone-choose[^>]*>\{DROPZONE_COPY\.choose\}/);
+    expect(home).toMatch(/data-dropzone-choose[^>]*>\{compactDrop \? DROPZONE_COPY\.compactSub : DROPZONE_COPY\.choose\}/);   // C790 — the compact row says it too
     expect(home).not.toMatch(/PROCESSING QUEUE/);
   });
 });

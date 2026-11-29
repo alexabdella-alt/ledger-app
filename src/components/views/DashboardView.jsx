@@ -38,6 +38,7 @@ import { reminderMailto, customerEmail } from "../../lib/invoiceReminder";   // 
 import { currentPeriodRange, signedPL, businessHealth, cardBalanceOwed, computeNetIncome, computeRevenue, computeExpenses, computeBurnRate, burnRateDetail, computeRunway, computeAR, computeAP, glAccountBalance, owedAmount, openReceivablesGL, openPayablesGL } from "../../lib/reports";
 import { hasLiveBankConnection, bankSaysLines, BANK_FEED_COPY } from "../../lib/bankFeed";
 import OwnerBankLines from "../OwnerBankLines";
+import HomeBankSync from "../HomeBankSync";
 import { onboardingSteps, onboardingChecklistVisible, ONBOARDING_STEP_ORDER, ONBOARDING_OPTIONAL_STEPS, ONBOARDING_STEP_COPY, onboardingProgressCopy } from "../../lib/onboarding";
 import { statementSummaryCopy } from "../../lib/workbench";
 import { dropZoneOutcomeCopy } from "../../lib/statementLifecycle";
@@ -401,6 +402,72 @@ export default function DashboardView() {
     );
   }
 
+  // ── HOW YOUR BUSINESS IS DOING — the three numbers (cash, profit, set aside for taxes). C790: built once,
+  // shown up top on the owner's Home (under the bank sync and the questions) and lower on the accountant's.
+  // C790 — once a bank is connected the bank brings the transactions; the drop box shrinks to a receipts row.
+  const compactDrop = !cockpit && hasLiveBankConnection(bankConnections);
+  const numbersBlock = invoices.length > 0 && (() => {
+                // U5 (C377) — the owner's four numbers; the two balances are GL-derived (§12)
+                const bh = businessHealth(invoices, { cash: glCash,
+                  owedToYou: getAccountByRole?.("accounts_receivable")?.code ? glAccountBalance(getAccountByRole("accounts_receivable").code, invoices) : null,
+                  youOwe: getAccountByRole?.("accounts_payable")?.code ? glAccountBalance(getAccountByRole("accounts_payable").code, invoices) : null,
+                  onCards: cardBalanceOwed(invoices, bankAccounts),   // C671
+                  fiscalYearEnd: companySettings?.fiscalYearEnd || "12-31", cutoffDate: cutoffDate || null });   // C726 — the fiscal year, as Reports counts it
+                // ★ C697 — what to keep back for taxes, from the same estimate the Taxes screen shows
+                const yNow = new Date().getFullYear();
+                const setAside = setAsideLine(taxEstimate(invoices, yNow, estPaidThisYear || 0, { chart: CHART_OF_ACCOUNTS || [], legalForm: companySettings?.legalForm || "", assets: taxAssets || null,
+                  ...profileForYear(yNow, { current: filedDeadlines, prev: filedDeadlinesPrev }), priorProfile: profileForYear(yNow - 1, { current: filedDeadlines, prev: filedDeadlinesPrev }), cutoffDate: cutoffDate || null }));
+                // ★ C704 — until April 15, last year's balance too (January's profit is tiny, so the
+                // line above would vanish exactly when last year's bill is due)
+                const lastYearLine = new Date() <= new Date(yNow, 3, 15, 23, 59) ? lastYearBalanceLine(taxEstimate(invoices, yNow - 1, estPaidPrevYear || 0, { chart: CHART_OF_ACCOUNTS || [], legalForm: companySettings?.legalForm || "", assets: taxAssets || null,
+                  ...profileForYear(yNow - 1, { current: filedDeadlines, prev: filedDeadlinesPrev }), cutoffDate: cutoffDate || null }), yNow - 1, { cutoffDate: cutoffDate || null }) : null;   // C706
+                const factColor = t => t === "good" ? "var(--sc-success)" : t === "watch" ? "var(--sc-warning)" : t === "concern" ? "var(--sc-error)" : "var(--sc-text)";
+                // ★ C729/C730 — THE OWNER SEES THREE NUMBERS: cash, profit, and what to keep back for taxes
+                // (operator, 2026-11-15: "make it leaner, just cash profit and taxes"). Owed-to-you and
+                // you-owe are the first thing on Money; a credit-card balance rides under cash so card debt
+                // never drops out of sight. Taxes always shows (even at $0) so the place is learned.
+                {   // ★ C731 — both seats: the accountant sees the same three numbers, in the same words
+                  const fact = k => bh.ownerFacts.find(f => f.key === k);
+                  const cards = fact("cards");
+                  const tiles = [
+                    { ...fact("cash"), sub: cards ? `${cards.value} owed on credit cards` : null },
+                    fact("profit"),
+                    { key: "tax", label: "Set aside for taxes", value: fmtApprox(setAside ? setAside.amount : 0), tone: "neutral", go: "tax", sub: setAside ? null : "Nothing to keep back yet" },
+                  ].filter(t => t && t.key);
+                  return (
+                    <div data-owner-numbers className="sc-card" style={{ marginBottom:24, background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:14, padding:"20px 24px" }}>
+                      <div className="sc-owner-tiles" style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))", gap:18 }}>
+                        {tiles.map(f => {
+                          const open = f.go ? () => navTo(f.go) : f.drill ? () => setDashDrill({ type:f.drill }) : undefined;
+                          return (
+                            <div key={f.key} className="sc-owner-tile" data-owner-tile={f.key} onClick={open}
+                              onMouseEnter={open ? e=>e.currentTarget.style.background="var(--sc-surface-2)" : undefined}
+                              onMouseLeave={open ? e=>e.currentTarget.style.background="transparent" : undefined}
+                              style={{ cursor:open?"pointer":"default", borderRadius:9, padding:"8px 10px", margin:"-8px -10px", transition:"background .1s" }}>
+                              <div style={{ fontSize:12, color:"var(--sc-text-2)", fontWeight:600 }}>{f.label}</div>
+                              <div style={{ fontSize:28, fontWeight:700, fontFamily:"'DM Mono',monospace", color:factColor(f.tone), marginTop:4, letterSpacing:-0.5 }}>{f.value}</div>
+                              {f.sub && <div data-owner-tile-sub style={{ fontSize:12, color:"var(--sc-text-2)", marginTop:2 }}>{f.sub}</div>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {/* ★ C784 — what the bank itself says for each connected account, refreshed on every sync */}
+                      {cockpit && (() => { const says = bankSaysLines(bankConnections, bankAccounts); return says.length ? (
+                        <div data-bank-says style={{ marginTop:14, borderTop:"1px solid var(--sc-surface-2)", paddingTop:12 }}>
+                          <div style={{ fontSize:12, color:"var(--sc-text-2)", fontWeight:600, marginBottom:6 }}>{BANK_FEED_COPY.bankSays}</div>
+                          {says.map(b => (
+                            <div key={b.key} data-bank-says-row style={{ display:"flex", justifyContent:"space-between", gap:12, fontSize:13, color:"var(--sc-text)", padding:"2px 0" }}>
+                              <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{b.name}{b.needsReauth ? " — sign in again to update" : ""}</span>
+                              <span style={{ fontFamily:"'DM Mono',monospace", flexShrink:0 }}>{fmtMoney(b.amount)}{b.owed ? " owed" : ""}</span>
+                            </div>
+                          ))}
+                        </div>) : null; })()}
+                      {lastYearLine && <div data-last-year-tax style={{ marginTop:14, borderTop:"1px solid var(--sc-surface-2)", paddingTop:12, fontSize:13, color:"var(--sc-text)" }}>{lastYearLine.text}</div>}
+                    </div>
+                  );
+                }
+              })();
+
   return (
             <div>
               {teachOpen && <VendorTeachIn onClose={()=>setTeachOpen(false)} />}
@@ -535,6 +602,15 @@ export default function DashboardView() {
               {/* ★ C639 — ON THE OWNER'S HOME, WHAT NEEDS THEM COMES FIRST. The list of things waiting on
                   the owner sat below the drop zone and the Ask box — the one part of the page that is
                   their job was the fourth thing they saw. The accountant's layout is unchanged. */}
+              {/* ★ C790 — THE OWNER'S HOME, IN ORDER (operator, 2026-11-29: "the sync should be prominent and on the
+                  main screen along with these cards … this should really simplify the landing page"): the bank sync,
+                  the questions as a stack of cards, the list of what's waiting, the three numbers — then the drop box
+                  (smaller once a bank is connected: the bank brings the transactions; the box is for receipts). The
+                  accountant's Home keeps its shape (drop box, the list, the numbers, the books panel). */}
+              {!cockpit && <HomeBankSync />}
+              {!cockpit && <OwnerBankLines />}
+              {!cockpit && <HomeWaitingList navTo={navTo} />}
+              {!cockpit && numbersBlock}
               {/* ── UNIVERSAL UPLOAD ZONE ── */}
               <style>{`
                 .sc-dropzone{ transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
@@ -544,7 +620,7 @@ export default function DashboardView() {
                 @keyframes scDropPulse{0%,100%{box-shadow:0 0 0 4px rgba(236,235,231,0.06),0 10px 32px rgba(236,235,231,0.096)}50%{box-shadow:0 0 0 9px rgba(236,235,231,0.03),0 10px 36px rgba(236,235,231,0.144)}}
                 .sc-dropzone.dragging{ animation:scDropPulse 1.3s ease-in-out infinite; }
                 .sc-phone-only{ display:none !important; }
-                @media (pointer: coarse){ .sc-phone-only{ display:flex !important; } .sc-desk-only{ display:none !important; } .sc-dropzone{ padding:28px 18px !important; } }
+                @media (pointer: coarse){ .sc-phone-only{ display:flex !important; } .sc-desk-only{ display:none !important; } .sc-dropzone{ padding:28px 18px !important; } .sc-dropzone.sc-dropzone-compact{ padding:16px 16px !important; } }
               `}</style>
               {/* C681 — a view-only teammate sees why there's no drop box, not one that fails */}
               {isViewer ? (
@@ -552,31 +628,32 @@ export default function DashboardView() {
               ) : (
               <div
                 id="universal-upload-zone"
-                className={`sc-dropzone${universalDragOver?" dragging":""}`}
+                className={`sc-dropzone${universalDragOver?" dragging":""}${compactDrop?" sc-dropzone-compact":""}`}
+                data-dropzone-compact={compactDrop ? "true" : undefined}
                 onDragOver={e=>{e.preventDefault();setUniversalDragOver(true);}}
                 onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setUniversalDragOver(false);}}
                 onDrop={e=>{e.preventDefault();setUniversalDragOver(false);handleUniversalUpload(e.dataTransfer.files);}}
                 onClick={()=>document.getElementById("universal-upload").click()}
                 style={{
                   border:`2px dashed ${universalDragOver?"var(--sc-gold)":"var(--sc-border-2)"}`,
-                  borderRadius:16, padding:"64px 32px", textAlign:"center", cursor:"pointer",
+                  borderRadius:16, padding:compactDrop?"18px 20px":"64px 32px", textAlign:"center", cursor:"pointer",
                   background:universalDragOver?"var(--sc-bg)":"var(--sc-surface)",
                   marginBottom:20,
                 }}>
                 <input id="universal-upload" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.csv,.xlsx,.xls" style={{display:"none"}} onChange={e=>{ handleUniversalUpload(e.target.files); e.target.value=""; }} />
                 {/* ★ C736 — on a phone, the camera opens straight away (screenshots: the other button) */}
                 <input id="universal-camera" type="file" accept="image/*" capture="environment" style={{display:"none"}} onChange={e=>{ handleUniversalUpload(e.target.files); e.target.value=""; }} />
-                <div className="sc-dropzone-icon" style={{ width:64, height:64, margin:"0 auto 18px", borderRadius:18, background:universalDragOver?"var(--sc-gold)":"var(--sc-gold-soft)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:28, color:universalDragOver?"var(--sc-surface)":"var(--sc-gold)", opacity: universalDragOver?1:0.92 }}><Icon name="upload" size={28} /></div>
-                <div className="sc-desk-only" style={{ fontSize:22, fontWeight:700, color:"var(--sc-text)", marginBottom:8, letterSpacing:-0.4, justifyContent:"center" }}>
-                  {universalDragOver ? DROPZONE_COPY.dragging : DROPZONE_COPY.title}
+                <div className="sc-dropzone-icon" style={{ width:compactDrop?40:64, height:compactDrop?40:64, margin:compactDrop?"0 auto 8px":"0 auto 18px", borderRadius:compactDrop?12:18, background:universalDragOver?"var(--sc-gold)":"var(--sc-gold-soft)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:28, color:universalDragOver?"var(--sc-surface)":"var(--sc-gold)", opacity: universalDragOver?1:0.92 }}><Icon name="upload" size={compactDrop?20:28} /></div>
+                <div className="sc-desk-only" style={{ fontSize:compactDrop?16:22, fontWeight:700, color:"var(--sc-text)", marginBottom:compactDrop?4:8, letterSpacing:-0.4, justifyContent:"center" }}>
+                  {universalDragOver ? DROPZONE_COPY.dragging : compactDrop ? DROPZONE_COPY.compactTitle : DROPZONE_COPY.title}
                 </div>
-                <div className="sc-phone-only" style={{ fontSize:22, fontWeight:700, color:"var(--sc-text)", marginBottom:8, letterSpacing:-0.4, justifyContent:"center" }}>{DROPZONE_COPY.phoneTitle}</div>
-                <div className="sc-desk-only" style={{ fontSize:14, color:"var(--sc-text-mut)", marginBottom:6, lineHeight:1.5 }}>
+                <div className="sc-phone-only" style={{ fontSize:compactDrop?16:22, fontWeight:700, color:"var(--sc-text)", marginBottom:8, letterSpacing:-0.4, justifyContent:"center" }}>{DROPZONE_COPY.phoneTitle}</div>
+                {!compactDrop && <div className="sc-desk-only" style={{ fontSize:14, color:"var(--sc-text-mut)", marginBottom:6, lineHeight:1.5 }}>
                   {DROPZONE_COPY.sub}
-                </div>
-                <div className="sc-phone-only" style={{ fontSize:14, color:"var(--sc-text-mut)", marginBottom:14, lineHeight:1.5, justifyContent:"center" }}>
+                </div>}
+                {!compactDrop && <div className="sc-phone-only" style={{ fontSize:14, color:"var(--sc-text-mut)", marginBottom:14, lineHeight:1.5, justifyContent:"center" }}>
                   {DROPZONE_COPY.phoneSub}
-                </div>
+                </div>}
                 <div data-phone-upload className="sc-phone-only" style={{ flexDirection:"column", gap:10, alignItems:"stretch", maxWidth:320, margin:"0 auto 14px" }}>
                   <button type="button" data-phone-camera onClick={e=>{ e.stopPropagation(); document.getElementById("universal-camera").click(); }}
                     style={{ padding:"14px 18px", borderRadius:12, fontSize:16, fontWeight:600, background:"var(--sc-gold)", color:"var(--sc-on-accent)", border:"none", cursor:"pointer", display:"inline-flex", alignItems:"center", justifyContent:"center", gap:8 }}><Icon name="camera" size={19} />{DROPZONE_COPY.camera}</button>
@@ -584,12 +661,12 @@ export default function DashboardView() {
                     style={{ padding:"13px 18px", borderRadius:12, fontSize:15, fontWeight:600, background:"var(--sc-surface)", color:"var(--sc-text)", border:"1px solid var(--sc-border-2)", cursor:"pointer" }}>{DROPZONE_COPY.library}</button>
                 </div>
                 {/* C583 — "drop" is not something a phone can do; the box is also a button, and said nothing of it. */}
-                <div data-dropzone-choose className="sc-desk-only" style={{ fontSize:13, color:"var(--sc-gold)", fontWeight:500, marginBottom:18 }}>{DROPZONE_COPY.choose}</div>
-                <div className="sc-desk-only" style={{ display:"inline-flex", gap:8, flexWrap:"wrap", justifyContent:"center" }}>
+                <div data-dropzone-choose className="sc-desk-only" style={{ fontSize:13, color:compactDrop?"var(--sc-text-mut)":"var(--sc-gold)", fontWeight:500, marginBottom:compactDrop?0:18 }}>{compactDrop ? DROPZONE_COPY.compactSub : DROPZONE_COPY.choose}</div>
+                {!compactDrop && <div className="sc-desk-only" style={{ display:"inline-flex", gap:8, flexWrap:"wrap", justifyContent:"center" }}>
                   {["PDF","JPG","PNG","CSV","XLSX"].map(f=>(
                     <span key={f} style={{ fontSize:10, fontWeight:600, color:"var(--sc-text-mut)", background:"var(--sc-surface-2)", border:"1px solid var(--sc-border)", borderRadius:6, padding:"3px 9px", letterSpacing:0.5 }}>{f}</span>
                   ))}
-                </div>
+                </div>}
               </div>
               )}
 
@@ -764,10 +841,8 @@ export default function DashboardView() {
 
               {/* ── U1 (C375) — ONE LIST OF THINGS WAITING ON YOU. Replaces nine banners; see lib/homeWaiting.js.
                   C729 — for the owner too, right under the drop box (it renders nothing when nothing waits). ── */}
-              <HomeWaitingList navTo={navTo} />
-
-              {/* ★ C785 — "What were these for?": the bank lines the app couldn't categorise, owner first, grouped by vendor */}
-              <OwnerBankLines />
+              {cockpit && <HomeWaitingList navTo={navTo} />}
+              {/* ★ C785 → C790 — "What were these for?" moved up, as a stack of cards, under the bank sync */}
               {/* ★ C755 — receipts still to add: purchases told to the assistant, and recent spending of $75+ */}
               <ReceiptsToAdd />
               {/* ★ C779 — "Were these personal?": a mixed account sorted in one tap a week */}
@@ -782,73 +857,8 @@ export default function DashboardView() {
 
 
 
-              {/* ── HOW YOUR BUSINESS IS DOING — the SINGLE "how you're doing" block ──
-                   Plain-language headline + the FOUR key numbers (cash / monthly burn / runway /
-                   net income) as facts + real concerns/actions. This replaced BOTH the old
-                   four-metric-card row AND a separate narrative card, which showed the same figures
-                   twice. Books-health (reconciled/setup/anomalies) is deliberately NOT here — that's
-                   Shadow's job, surfaced in the CPA Review queue (O50), not a demerit on the owner. */}
-              {invoices.length > 0 && (() => {
-                // U5 (C377) — the owner's four numbers; the two balances are GL-derived (§12)
-                const bh = businessHealth(invoices, { cash: glCash,
-                  owedToYou: getAccountByRole?.("accounts_receivable")?.code ? glAccountBalance(getAccountByRole("accounts_receivable").code, invoices) : null,
-                  youOwe: getAccountByRole?.("accounts_payable")?.code ? glAccountBalance(getAccountByRole("accounts_payable").code, invoices) : null,
-                  onCards: cardBalanceOwed(invoices, bankAccounts),   // C671
-                  fiscalYearEnd: companySettings?.fiscalYearEnd || "12-31", cutoffDate: cutoffDate || null });   // C726 — the fiscal year, as Reports counts it
-                // ★ C697 — what to keep back for taxes, from the same estimate the Taxes screen shows
-                const yNow = new Date().getFullYear();
-                const setAside = setAsideLine(taxEstimate(invoices, yNow, estPaidThisYear || 0, { chart: CHART_OF_ACCOUNTS || [], legalForm: companySettings?.legalForm || "", assets: taxAssets || null,
-                  ...profileForYear(yNow, { current: filedDeadlines, prev: filedDeadlinesPrev }), priorProfile: profileForYear(yNow - 1, { current: filedDeadlines, prev: filedDeadlinesPrev }), cutoffDate: cutoffDate || null }));
-                // ★ C704 — until April 15, last year's balance too (January's profit is tiny, so the
-                // line above would vanish exactly when last year's bill is due)
-                const lastYearLine = new Date() <= new Date(yNow, 3, 15, 23, 59) ? lastYearBalanceLine(taxEstimate(invoices, yNow - 1, estPaidPrevYear || 0, { chart: CHART_OF_ACCOUNTS || [], legalForm: companySettings?.legalForm || "", assets: taxAssets || null,
-                  ...profileForYear(yNow - 1, { current: filedDeadlines, prev: filedDeadlinesPrev }), cutoffDate: cutoffDate || null }), yNow - 1, { cutoffDate: cutoffDate || null }) : null;   // C706
-                const factColor = t => t === "good" ? "var(--sc-success)" : t === "watch" ? "var(--sc-warning)" : t === "concern" ? "var(--sc-error)" : "var(--sc-text)";
-                // ★ C729/C730 — THE OWNER SEES THREE NUMBERS: cash, profit, and what to keep back for taxes
-                // (operator, 2026-11-15: "make it leaner, just cash profit and taxes"). Owed-to-you and
-                // you-owe are the first thing on Money; a credit-card balance rides under cash so card debt
-                // never drops out of sight. Taxes always shows (even at $0) so the place is learned.
-                {   // ★ C731 — both seats: the accountant sees the same three numbers, in the same words
-                  const fact = k => bh.ownerFacts.find(f => f.key === k);
-                  const cards = fact("cards");
-                  const tiles = [
-                    { ...fact("cash"), sub: cards ? `${cards.value} owed on credit cards` : null },
-                    fact("profit"),
-                    { key: "tax", label: "Set aside for taxes", value: fmtApprox(setAside ? setAside.amount : 0), tone: "neutral", go: "tax", sub: setAside ? null : "Nothing to keep back yet" },
-                  ].filter(t => t && t.key);
-                  return (
-                    <div data-owner-numbers className="sc-card" style={{ marginBottom:24, background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:14, padding:"20px 24px" }}>
-                      <div className="sc-owner-tiles" style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))", gap:18 }}>
-                        {tiles.map(f => {
-                          const open = f.go ? () => navTo(f.go) : f.drill ? () => setDashDrill({ type:f.drill }) : undefined;
-                          return (
-                            <div key={f.key} className="sc-owner-tile" data-owner-tile={f.key} onClick={open}
-                              onMouseEnter={open ? e=>e.currentTarget.style.background="var(--sc-surface-2)" : undefined}
-                              onMouseLeave={open ? e=>e.currentTarget.style.background="transparent" : undefined}
-                              style={{ cursor:open?"pointer":"default", borderRadius:9, padding:"8px 10px", margin:"-8px -10px", transition:"background .1s" }}>
-                              <div style={{ fontSize:12, color:"var(--sc-text-2)", fontWeight:600 }}>{f.label}</div>
-                              <div style={{ fontSize:28, fontWeight:700, fontFamily:"'DM Mono',monospace", color:factColor(f.tone), marginTop:4, letterSpacing:-0.5 }}>{f.value}</div>
-                              {f.sub && <div data-owner-tile-sub style={{ fontSize:12, color:"var(--sc-text-2)", marginTop:2 }}>{f.sub}</div>}
-                            </div>
-                          );
-                        })}
-                      </div>
-                      {/* ★ C784 — what the bank itself says for each connected account, refreshed on every sync */}
-                      {(() => { const says = bankSaysLines(bankConnections, bankAccounts); return says.length ? (
-                        <div data-bank-says style={{ marginTop:14, borderTop:"1px solid var(--sc-surface-2)", paddingTop:12 }}>
-                          <div style={{ fontSize:12, color:"var(--sc-text-2)", fontWeight:600, marginBottom:6 }}>{BANK_FEED_COPY.bankSays}</div>
-                          {says.map(b => (
-                            <div key={b.key} data-bank-says-row style={{ display:"flex", justifyContent:"space-between", gap:12, fontSize:13, color:"var(--sc-text)", padding:"2px 0" }}>
-                              <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{b.name}{b.needsReauth ? " — sign in again to update" : ""}</span>
-                              <span style={{ fontFamily:"'DM Mono',monospace", flexShrink:0 }}>{fmtMoney(b.amount)}{b.owed ? " owed" : ""}</span>
-                            </div>
-                          ))}
-                        </div>) : null; })()}
-                      {lastYearLine && <div data-last-year-tax style={{ marginTop:14, borderTop:"1px solid var(--sc-surface-2)", paddingTop:12, fontSize:13, color:"var(--sc-text)" }}>{lastYearLine.text}</div>}
-                    </div>
-                  );
-                }
-              })()}
+              {/* C790 — the numbers, built once above; the owner sees them up top, the accountant here */}
+              {cockpit && numbersBlock}
 
               {/* ★ C731 — the accountant's books panel: what needs review, which months are signed off. */}
               {cockpit && <TrustPanel loading={!companyDataLoaded} />}

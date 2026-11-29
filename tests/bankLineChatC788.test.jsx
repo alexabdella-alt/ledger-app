@@ -97,11 +97,13 @@ describe("C788 — the conversation on Home", () => {
   it("★★★ one question per vendor, a box to answer in their own words, the best guess as one tap, 'personal' and 'ask our team'", () => {
     const h = renderViewHtml(OwnerBankLines, base).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
     expect(h).toContain("What were these for?");
-    expect((h.match(/data-cfo-question/g) || []).length).toBe(2);
+    // C790 — one card at a time (the next one peeks out behind it)
+    expect((h.match(/data-cfo-question/g) || []).length).toBe(1);
     expect(h).toContain("What were the 2 payments to Tectra Inc ($1,000.00, Oct – Nov) for?");
-    expect((h.match(/data-chat-input/g) || []).length).toBe(2);
-    expect(h).toContain("Yes — Technology &amp; Software");   // SparkFun's best guess
-    expect((h.match(/data-chat-guess/g) || []).length).toBe(1); // Tectra has none
+    expect((h.match(/data-chat-input/g) || []).length).toBe(1);
+    expect((h.match(/data-chat-guess/g) || []).length).toBe(0); // Tectra has none
+    const s = renderViewHtml(OwnerBankLines, { ...base, statementExceptions: [exc[2]] }).replace(/&#x27;/g, "'");
+    expect(s).toContain("Yes — Technology &amp; Software");   // SparkFun's best guess
     expect(h).toContain("It was personal");
     expect(h).toContain("Not sure — ask our team");
     expect(h).toContain("Tell us in your own words");
