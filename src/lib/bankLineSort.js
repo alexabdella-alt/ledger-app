@@ -46,7 +46,9 @@ export function ownerLineGroups(exceptions = [], { chart = [] } = {}) {
     const votes = new Map();
     for (const l of g.lines) if (l.ai_gl_code && fits(l.ai_gl_code, g.moneyIn) && inChart(l.ai_gl_code) && !/^71[05]0$/.test(String(l.ai_gl_code))) votes.set(String(l.ai_gl_code), (votes.get(String(l.ai_gl_code)) || 0) + 1);
     const guess = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-    return { ...g, count: g.lines.length, total: Math.round(g.lines.reduce((s, l) => s + Math.abs(Number(l.amount) || 0), 0) * 100) / 100, first: dates[0] || null, last: dates[dates.length - 1] || null, guess };
+    const cats = new Map(); for (const l of g.lines) if (l.bank_category) cats.set(String(l.bank_category), (cats.get(String(l.bank_category)) || 0) + 1);
+    const bankCategory = [...cats.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;   // C789 — what the bank calls it
+    return { ...g, bankCategory, count: g.lines.length, total: Math.round(g.lines.reduce((s, l) => s + Math.abs(Number(l.amount) || 0), 0) * 100) / 100, first: dates[0] || null, last: dates[dates.length - 1] || null, guess };
   }).sort((a, b) => String(b.last).localeCompare(String(a.last)));
 }
 

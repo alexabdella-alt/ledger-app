@@ -2,6 +2,7 @@ import React from "react";
 import { useERP } from "./ERPContext";
 import { ownerLineGroups } from "../lib/bankLineSort";
 import { bankLineQuestion, BANK_CHAT_COPY } from "../lib/bankLineChat";
+import { bankCategoryLabel } from "../lib/bankCategories";
 import Icon from "./Icon";
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -43,6 +44,7 @@ function GroupChat({ g, chart, interpret, settle, onDone }) {
   return (
     <div data-owner-line-group={g.key} style={{ padding: "12px 0", borderTop: "1px solid var(--sc-surface-2)" }}>
       <div data-cfo-question style={{ fontSize: 14, fontWeight: 500, color: "var(--sc-text)", lineHeight: 1.45 }}>{bankLineQuestion(g)}</div>
+      {bankCategoryLabel(g.bankCategory) && <div data-bank-calls style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 2 }}>{BANK_CHAT_COPY.bankCalls(bankCategoryLabel(g.bankCategory))}</div>}
       {thread.map((x, i) => (
         <div key={i} data-chat-line={x.who} style={{ fontSize: 13, marginTop: 6, lineHeight: 1.45, color: x.who === "owner" ? "var(--sc-text-2)" : "var(--sc-text)", paddingLeft: x.who === "owner" ? 12 : 0, borderLeft: x.who === "owner" ? "2px solid var(--sc-border-2)" : "none" }}>{x.text}</div>
       ))}

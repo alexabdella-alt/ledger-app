@@ -147,6 +147,7 @@ import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening
 import { openPlaidLink } from "./lib/plaidLink";
 import { ownerLinePlan, ownerLineGroups, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
 import { fileKnownMerchants, knownMerchant } from "./lib/merchantDirectory";
+import { fileByBankCategory } from "./lib/bankCategories";
 import { readAnswerLocally, converseContext, converseChart, readConverseReply } from "./lib/bankLineChat";
 import { PERSONAL_CHOICE, ASK_TEAM_CHOICE } from "./lib/bankLineSort";
 import CoaView from "./components/views/CoaView";
@@ -1179,7 +1180,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     const plain = statementExceptionCopy;   // C195(8) — plain-language copy lives in the lib (tested)
     try {
       const { data: lines } = await supabase.from("bank_statement_lines")
-        .select("id, statement_id, line_date, description, vendor, amount, exception_reason, ai_gl_code, created_at")   // C785 — the best guess and when it was asked
+        .select("id, statement_id, line_date, description, vendor, amount, exception_reason, ai_gl_code, created_at, bank_category")   // C785 — the best guess and when it was asked; C789 — what the bank calls it
         .eq("company_id", cid).eq("status", "excepted");
       const { data: stmts } = await supabase.from("bank_statements")
         .select("id, source_filename, bank_account_id, period_start, period_end, stated_ending_balance")
@@ -1194,7 +1195,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const withExc = new Set((lines || []).map((l) => String(l.statement_id)));
       const lineItems = (lines || []).map((l) => ({
         kind: "line", id: `sxl_${l.id}`, statement_id: l.statement_id, date: l.line_date,
-        amount: l.amount, vendor: l.vendor, description: l.description, reason: l.exception_reason, ai_gl_code: l.ai_gl_code || null, created_at: l.created_at || null,
+        amount: l.amount, vendor: l.vendor, description: l.description, reason: l.exception_reason, ai_gl_code: l.ai_gl_code || null, created_at: l.created_at || null, bank_category: l.bank_category || null,
         title: l.vendor || l.description || "Statement line", plain: plain(l.exception_reason),
       }));
       // An attention statement with NO excepted lines = a balance discrepancy (the ending balance
@@ -7757,7 +7758,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // C562 — the shared reader: the whole statement, parsed in pieces and categorised in batches.
       const onStage = (step, pct) => { setBankStep(step); setBankProgress(pct); };
       const { rawTxns, statedOpening, statedPeriodStart, statedPeriodEnd, categorized } = feed
-        ? { rawTxns: feed.rawTxns || [], statedOpening: feed.statedOpening ?? null, statedPeriodStart: feed.periodStart || null, statedPeriodEnd: feed.periodEnd || null, categorized: await categorizeBankLines(feed.rawTxns || [], onStage) }
+        ? { rawTxns: feed.rawTxns || [], statedOpening: feed.statedOpening ?? null, statedPeriodStart: feed.periodStart || null, statedPeriodEnd: feed.periodEnd || null,
+            // C789 — the bank's own label rides on each line (the categoriser's merge keeps only the statement's facts, so it is re-attached by position)
+            categorized: (await categorizeBankLines(feed.rawTxns || [], onStage)).map((c, i) => ({ ...c, bank_category: feed.rawTxns[i]?.bank_category ?? null, bank_category_confidence: feed.rawTxns[i]?.bank_category_confidence ?? null })) }
         : await readBankStatement(file, { onStage });
 
       // Now batch-categorize all transactions with GL coding + vendor extraction
@@ -7780,6 +7783,8 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       }), { account });   // C653 — on a card's own statement, its payment arrives as money in
       // ★ C787 — a well-known merchant (McDonald's, Uber, Adobe…) is filed, not asked about; whether it was personal is asked after (C779)
       const withKnown = fileKnownMerchants(withRules, { resolve: (role) => { const a = getAccountByRole?.(role); return a ? { code: a.code, name: a.name } : null; }, bookFloor: AI_CONFIDENCE_AUTO_BOOK });
+      // ★ C789 — then the bank's own label, where it says what kind of business spending it is (and the bank is sure)
+      const withBank = fileByBankCategory(withKnown, { resolve: (role) => { const a = getAccountByRole?.(role); return a ? { code: a.code, name: a.name } : null; }, bookFloor: AI_CONFIDENCE_AUTO_BOOK });
 
       // Stable, AI-round-trip-safe line ids. A 13-digit numeric id (Date.now()+i) comes
       // back from the matching LLM as a string (or reformatted), so the strict-=== bank_txn
@@ -7790,7 +7795,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // O83 idempotent re-upload: mark lines already booked to THIS account (content dedup)
       // so re-uploading a statement never double-books; already-booked lines default UNCHECKED.
       const dedupOffset = (account && account.gl_code) || rc("cash");
-      const deduped = markAlreadyBooked(withKnown, invoicesRef.current, { offsetCode: dedupOffset });
+      const deduped = markAlreadyBooked(withBank, invoicesRef.current, { offsetCode: dedupOffset });
       // C606 — each line remembers the account it was read FOR (`_accountId`), because the lines
       // outlive the screen and the screen's account picker does not.
       const withIds = deduped.map((t,i) => ({ ...t, id: `bank_${idStamp}_${i}`, checked: !t.needs_review && !t.already_booked, _accountId: account?.id ?? null }));
@@ -7922,9 +7927,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         // C198·3b — count what actually happened: a re-upload whose every line was
         // already booked imported nothing, and must not claim otherwise.
         showNotification(bankImportToastCopy({
-          total: withKnown.length,
-          alreadyBooked: withKnown.filter(t => t.already_booked).length,
-          needReview: withKnown.filter(t => t.needs_review && !t.already_booked).length,
+          total: withBank.length,
+          alreadyBooked: withBank.filter(t => t.already_booked).length,
+          needReview: withBank.filter(t => t.needs_review && !t.already_booked).length,
         }));
       }
       // The review screen derives each line's booking fate SYNCHRONOUSLY (BankView's deterministic
@@ -8005,7 +8010,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
 
   // Hand the waiting lines over: one batch per company account, through the statement path.
   const handBankFeedLines = async (conns, extraAccounts = []) => {
-    const { data: lines, error } = await supabase.from("bank_feed_lines").select("id, connection_id, feed_account_id, feed_txn_id, date, description, merchant, amount, status").eq("company_id", currentCompany.id).eq("status", "new").order("date").limit(2000);
+    const { data: lines, error } = await supabase.from("bank_feed_lines").select("id, connection_id, feed_account_id, feed_txn_id, date, description, merchant, amount, status, category_detailed, category_confidence").eq("company_id", currentCompany.id).eq("status", "new").order("date").limit(2000);
     if (error) { console.warn("[bank-feed] lines not read:", error.message); return { handed: 0, failed: true }; }
     if (!(lines || []).length) return { handed: 0 };
     const { groups, skipIds } = feedGroups({ lines, connections: conns, cutoffDate });

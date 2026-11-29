@@ -155,7 +155,7 @@ serve(async (req) => {
             if (error) throw new Error(error.message);
           }
           for (const r of plan.update) {
-            await admin.from("bank_feed_lines").update({ date: r.date, description: r.description, merchant: r.merchant, amount: r.amount, feed_account_id: r.feed_account_id })
+            await admin.from("bank_feed_lines").update({ date: r.date, description: r.description, merchant: r.merchant, amount: r.amount, feed_account_id: r.feed_account_id, category_primary: r.category_primary, category_detailed: r.category_detailed, category_confidence: r.category_confidence })
               .eq("connection_id", c.id).eq("feed_txn_id", r.feed_txn_id).eq("status", "new");
           }
           let removedAfterHanded = 0;

@@ -115,6 +115,7 @@ export function buildStatementLineRows(lines = [], { companyId, statementId } = 
     status: initialBankLineStatus(t),
     ai_gl_code: t.gl_code || null,
     ai_confidence: t.confidence != null ? Number(t.confidence) : null,
+    ...(t.bank_category ? { bank_category: String(t.bank_category).slice(0, 80) } : {}),   // C789 — only lines from a connection carry it (migration 105)
   }));
 }
 

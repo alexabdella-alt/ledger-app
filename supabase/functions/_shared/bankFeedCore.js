@@ -84,6 +84,10 @@ export function feedRowFromPlaid(t = {}, { companyId, connectionId } = {}) {
     description: String(t.name || t.merchant_name || "Bank transaction").slice(0, 300),
     merchant: t.merchant_name ? String(t.merchant_name).slice(0, 200) : null,
     amount,
+    // C789 — the bank's own label (migration 105), kept so the long tail can be filed and the owner told what the bank calls it
+    category_primary: (t.personal_finance_category && t.personal_finance_category.primary) || null,
+    category_detailed: (t.personal_finance_category && t.personal_finance_category.detailed) || null,
+    category_confidence: (t.personal_finance_category && t.personal_finance_category.confidence_level) || null,
   };
 }
 

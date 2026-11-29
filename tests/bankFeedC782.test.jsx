@@ -103,8 +103,8 @@ describe("C782 — the app's pure part", () => {
     const { groups } = feedGroups({ lines, connections: conns, cutoffDate: "2026-01-01" });
     const raw = feedRawTxns(groups[0].lines);
     expect(raw).toEqual([
-      { date: "2026-11-03", description: "D2", amount: 500, type: "credit", balance: null, feed_txn_id: "t_2" },
-      { date: "2026-11-12", description: "D1", amount: -40, type: "debit", balance: null, feed_txn_id: "t_1" },
+      { date: "2026-11-03", description: "D2", amount: 500, type: "credit", balance: null, feed_txn_id: "t_2", bank_category: null, bank_category_confidence: null },
+      { date: "2026-11-12", description: "D1", amount: -40, type: "debit", balance: null, feed_txn_id: "t_1", bank_category: null, bank_category_confidence: null },
     ]);
     const merged = mergeCategorized(raw, []);
     expect(merged.map((m) => [m.amount, m.money_in])).toEqual([[500, true], [-40, false]]);
@@ -143,7 +143,7 @@ describe("C782 — wired in", () => {
   it("★★★ the SAME path as a statement: handleBankFile takes the bank's lines, skips only the reading", () => {
     expect(app).toContain("const handleBankFile = async (file, account = null, { intakeId: callerIntakeId = null, accountConfirmed = false, feed = null } = {}) => {");
     expect(app).toContain('if (!feed && !(await guardImport(file, "bank_statement"))) return;');
-    expect(app).toContain("categorized: await categorizeBankLines(feed.rawTxns || [], onStage) }");
+    expect(app).toContain("categorized: (await categorizeBankLines(feed.rawTxns || [], onStage)).map((c, i) => ({ ...c, bank_category: feed.rawTxns[i]?.bank_category ?? null,");   // C789 — the bank's label re-attached
     expect(app).toContain("return { ...parsed, rawTxns, categorized: await categorizeBankLines(rawTxns, onStage) };");
   });
   it("★★★ lines are marked handed ONLY after the statement path took them in — otherwise they wait for next time", () => {

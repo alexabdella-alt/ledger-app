@@ -14,6 +14,7 @@ import { fmtMoney } from "./format.js";
 import { answerToAccount } from "./clarify.js";
 import { notExpenseAnswer, notIncomeAnswer } from "./bookingDirection.js";
 import { glIsExpense, glIsRevenue } from "./gl.js";
+import { bankCategoryLabel } from "./bankCategories.js";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const shortDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${MON[Number(m[2]) - 1]} ${Number(m[3])}` : ""; };
@@ -58,7 +59,10 @@ export function readAnswerLocally(text, g = {}, { getAccountByRole = () => null,
 // What the AI is told: the transaction, then the conversation so far.
 export function converseContext(g = {}, thread = []) {
   const head = `${g.moneyIn ? "Money that came IN" : "Money that went OUT"} — ${g.vendor || "unknown"}: ${g.count || 1} payment${(g.count || 1) === 1 ? "" : "s"}, ${fmtMoney(g.total)} in all${g.first ? `, ${g.first}${g.last && g.last !== g.first ? ` to ${g.last}` : ""}` : ""}.`;
-  const lines = [`CFO: ${bankLineQuestion(g)}`];
+  const lines = [];
+  const label = bankCategoryLabel(g.bankCategory);
+  if (label) lines.push(`The bank labels it: ${label}.`);   // C789
+  lines.push(`CFO: ${bankLineQuestion(g)}`);
   for (const x of thread || []) {
     if (x && x.who === "owner") lines.push(`Owner: ${x.text}`);
     else if (x && x.who === "cfo") lines.push(`CFO: ${x.text}`);
@@ -93,4 +97,5 @@ export const BANK_CHAT_COPY = {
   sentTeam: "Sent to our team — we'll sort it out.",
   teamWhy: { card: "That's paying off a card, not new spending — our team will match it up.", loan: "That's a loan payment — our team will split out any interest.", transfer: "That's money moved between your accounts — our team will match it up.", owner: "That's money you put in or took out — our team will record it.", loan_in: "That's loan money — our team will record it.", refund: "A refund — our team will match it to what it refunds." },
   couldNot: "Sorry — I couldn't read that just now. Try again in a moment.",
+  bankCalls: (label) => `Your bank calls it: ${label}`,
 };

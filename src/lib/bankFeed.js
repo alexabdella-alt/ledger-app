@@ -59,7 +59,8 @@ export function feedGroups({ lines = [], connections = [], cutoffDate = null } =
 export function feedRawTxns(lines = []) {
   return (lines || []).map((l) => {
     const amount = round2(l.amount);
-    return { date: String(l.date), description: l.description || l.merchant || "Bank transaction", amount, type: amount < 0 ? "debit" : "credit", balance: null, feed_txn_id: l.feed_txn_id };
+    return { date: String(l.date), description: l.description || l.merchant || "Bank transaction", amount, type: amount < 0 ? "debit" : "credit", balance: null, feed_txn_id: l.feed_txn_id,
+      bank_category: l.category_detailed || null, bank_category_confidence: l.category_confidence || null };   // C789
   });
 }
 
