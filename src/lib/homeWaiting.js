@@ -12,6 +12,7 @@
 // Urgency, in order: STOPS (a wrong answer books silently wrong) · NOW (not in the books
 // until you act) · SOON (a date is coming) · INFO (someone else will handle it; you may look).
 // ─────────────────────────────────────────────────────────────────────────────
+import { BANK_FEED_COPY } from "./bankFeed.js";
 import { statementAccountQuestion, heldStatementAddCopy, cardStatementQuestion } from "./statementLifecycle.js";
 import { countByUrgency, queueBannerCopy } from "./cardUrgency";
 import { heldQuestionsCopy, heldUnreadableCopy, heldPartialCopy } from "./waitingOnYou";
@@ -81,6 +82,7 @@ export function homeWaitingList({
   cashBelowZero = null,      // C731 — the books' cash when it is below zero (GL-derived by the caller), else null
   statementNeeds = [],       // C760 — ownerBooksStatus(...).need: the specific statements we need ("September – October 2026 — …")
   trial = null,              // C771 — trialReminder(...): { text, urgent } near/after the end of the free trial
+  bankReauth = [],           // C782 — institution names of bank connections that need the owner to sign in again
 } = {}) {
   const items = [];
 
@@ -94,6 +96,9 @@ export function homeWaitingList({
       actions: [{ kind: "stepper", label: stops > 0 ? "Answer these" : "Have a look" }],
     });
   }
+
+  // ★ C782 — a bank connection that broke must SAY so: otherwise it looks exactly like a quiet month.
+  for (const inst of bankReauth || []) items.push({ id: `bank_reauth_${inst}`, urgency: WAIT.NOW, text: BANK_FEED_COPY.homeReauth(inst), actions: [{ kind: "nav", label: "Sign in again", view: "settings" }] });
 
   // ★ C771 — the free trial ending (or a failed payment): one line, one door to Plan & billing.
   if (trial && trial.text) items.push({ id: "trial", urgency: trial.urgent ? WAIT.NOW : WAIT.SOON, text: trial.text, actions: [{ kind: "nav", label: "Choose a plan", view: "billing" }] });

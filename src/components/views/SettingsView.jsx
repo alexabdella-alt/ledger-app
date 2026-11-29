@@ -5,6 +5,7 @@ import { categoryLabel, showCodesFor } from "../../lib/categoryLabel";
 import { useERP } from "../ERPContext";
 import LoadFailedNotice from "../LoadFailedNotice";
 import MailChannelSettings from "../MailChannelSettings";
+import BankConnections from "../BankConnections";
 import { glIsRevenue, glIsExpense, glIsBalSheet, glPLType } from "../../lib/gl";
 import { initials, vendorColor, todayLocal } from "../../lib/format";
 import { getAuthHeaders } from "../../lib/supabase";
@@ -191,6 +192,9 @@ export default function SettingsView() {
                     </div>
                   </div>
                 </div>
+
+                {/* C782 — connected banks and cards (hidden until the bank-feed service is switched on) */}
+                <BankConnections />
 
                 {/* Bank accounts */}
                 <div id="bank-accounts-section" style={{background:"var(--sc-surface)",border:"1px solid var(--sc-border)",borderRadius:14,padding:24,marginBottom:16,scrollMarginTop:16}}>

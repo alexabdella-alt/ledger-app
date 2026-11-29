@@ -143,6 +143,8 @@ import SettingsView from "./components/views/SettingsView";
 import TeamView from "./components/views/TeamView";
 import BillingView from "./components/views/BillingView";
 import { billingState, isReadOnly, trialReminder, readOnlyCopy, BILLING_OFF_COPY } from "./lib/billing";
+import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, BANK_FEED_COPY } from "./lib/bankFeed";
+import { openPlaidLink } from "./lib/plaidLink";
 import CoaView from "./components/views/CoaView";
 import OpeningBalancesView from "./components/views/OpeningBalancesView";
 import SendInvoiceView from "./components/views/SendInvoiceView";
@@ -1332,6 +1334,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   const resetCompanyState = () => {
     setCompanyDataLoaded(false);   // new company: data not loaded yet (gates the Home checklist flash)
     setMailChannel(null); setHeldInbound([]);
+    setBankConnections([]); setBankFeedConfigured(null);   // C782 — the next company's connections load on their own
     // Loaded data sets (loadAllData refetches these for the new company)
     setInvoices([]); invoicesRef.current = [];
     setLoadFailures({});
@@ -7679,6 +7682,12 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     const rawTxns = parsed.transactions;
     onStage?.("categorizing", 60);
     if (!rawTxns.length) return { ...parsed, rawTxns, categorized: [] };
+    return { ...parsed, rawTxns, categorized: await categorizeBankLines(rawTxns, onStage) };
+  };
+  // C782 — categorising a statement's lines, on its own, so lines a CONNECTED bank sent (already dated
+  // and signed — nothing to read) take the same step as a statement's.
+  const categorizeBankLines = async (rawTxns, onStage = null) => {
+    if (!(rawTxns || []).length) return [];
     onStage?.("categorizing", 70);
     // C565 — batches of 80; a batch whose reply runs out of room is halved and read again, in order.
     const categorized = await readInHalves(rawTxns, async (batch) => {
@@ -7693,10 +7702,12 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       return aiJson(await okAIResponse(res), []);
     });
     // C630 — the statement's lines are the record; the reply contributes only the classification.
-    return { ...parsed, rawTxns, categorized: mergeCategorized(rawTxns, categorized) };
+    return mergeCategorized(rawTxns, categorized);
   };
 
-  const handleBankFile = async (file, account = null, { intakeId: callerIntakeId = null, accountConfirmed = false } = {}) => {
+  // C782 — `feed`: lines a connected bank sent ({ rawTxns, statedOpening, periodStart, periodEnd }), already
+  // dated and signed, so they skip the reading step and take every other step a statement takes.
+  const handleBankFile = async (file, account = null, { intakeId: callerIntakeId = null, accountConfirmed = false, feed = null } = {}) => {
     if (!file) return;
     if (trialLocked) { showNotification(readOnlyCopy(billingNow, "new statements can't be added"), "error"); return; }   // C781
     // C459 — the account must be a STORED one. Bank Import's picker defaults to
@@ -7706,7 +7717,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     if (account && !isDbId(account.id)) { showNotification("Your bank accounts haven't finished loading, so this statement can't be imported yet — give it a moment and try again. Nothing was changed.", "error"); return; }
     const v = validateUpload(file, "bank");   // size + type guard (CR-34)
     if (!v.ok) { showNotification(v.error, "error"); return; }
-    if (!(await guardImport(file, "bank_statement"))) return;   // misroute guard
+    if (!feed && !(await guardImport(file, "bank_statement"))) return;   // misroute guard (a bank connection's lines are a statement by definition)
     // O60 Phase 2: log the ARRIVAL to the intake ledger so a bank statement (a
     // non-universal-upload path) is "accounted for" too. Marked terminal (HELD) once
     // it produces reviewable transactions; if processing throws it stays non-terminal
@@ -7736,8 +7747,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
 
     try {
       // C562 — the shared reader: the whole statement, parsed in pieces and categorised in batches.
-      const { rawTxns, statedOpening, statedPeriodStart, statedPeriodEnd, categorized } =
-        await readBankStatement(file, { onStage: (step, pct) => { setBankStep(step); setBankProgress(pct); } });
+      const onStage = (step, pct) => { setBankStep(step); setBankProgress(pct); };
+      const { rawTxns, statedOpening, statedPeriodStart, statedPeriodEnd, categorized } = feed
+        ? { rawTxns: feed.rawTxns || [], statedOpening: feed.statedOpening ?? null, statedPeriodStart: feed.periodStart || null, statedPeriodEnd: feed.periodEnd || null, categorized: await categorizeBankLines(feed.rawTxns || [], onStage) }
+        : await readBankStatement(file, { onStage });
 
       // Now batch-categorize all transactions with GL coding + vendor extraction
       if (rawTxns.length === 0) { markIntake(bankIntakeId, INTAKE_STATUS.HELD, { detail: "no transactions found — held for review" }); showNotification("No transactions found in file.", "error"); setBankProcessing(false); return; }
@@ -7924,6 +7937,164 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     // flow and every early return are unchanged).
     if (!pipelineRan) return undefined;
     return { ran: true, total: pipelineTotal, booked: pipelineBooked, exceptions: pipelineRemaining, reconciled: pipelineAutoReconciled, alreadyReconciled: pipelineAlreadyReconciled };
+  };
+
+  // ═══ ★ C782 — BANK AND CARD CONNECTIONS (Plaid, read-only) ═══════════════════════════════════════
+  // The server (supabase/functions/bank-feed) holds the provider's token and pulls new POSTED lines into
+  // bank_feed_lines; here they are grouped per company account and handed to handleBankFile exactly as a
+  // statement would be (lib/bankFeed.js). Hidden until the function answers (secrets set, deployed).
+  const BANK_FEED_URL = AI_PROXY_URL.replace(/\/ai-proxy$/, "/bank-feed");
+  const [bankConnections, setBankConnections] = useState([]);
+  const [bankFeedConfigured, setBankFeedConfigured] = useState(null);   // null = not asked yet
+  const [bankFeedBusy, setBankFeedBusy] = useState(false);
+  const bankFeedSyncingRef = useRef(false);
+  const callBankFeed = async (action, extra = {}) => {
+    if (!currentCompany?.id) return { error: "no_company" };
+    try {
+      const res = await fetch(BANK_FEED_URL, { method: "POST", headers: getAuthHeaders(), body: JSON.stringify({ action, companyId: currentCompany.id, ...extra }) });
+      if (res.status === 404) { setBankFeedConfigured(false); return { error: "not_configured" }; }
+      const j = await res.json().catch(() => ({}));
+      if (j && j.error === "not_configured") { setBankFeedConfigured(false); return j; }
+      if (res.ok || res.status === 403) setBankFeedConfigured(true);
+      if (!res.ok) return { error: (j && j.error) || "failed", message: j && j.message };
+      return j || {};
+    } catch (e) {
+      console.warn("[bank-feed] call failed:", action, e?.message || e);
+      return { error: "network", message: "Couldn't reach the bank connection service — please try again." };
+    }
+  };
+  const loadBankConnections = async (cid = currentCompany?.id) => {
+    if (!cid) return [];
+    try {
+      const { data, error } = await supabase.from("bank_connections").select("id, institution_name, status, accounts, last_synced_at, last_error, created_at").eq("company_id", cid).neq("status", "disconnected").order("created_at");
+      if (error) return bankConnections;   // table may not exist yet (migration 104) — keep what we have
+      setBankConnections(data || []);
+      return data || [];
+    } catch (e) { console.warn("[bank-feed] connections not loaded:", e?.message || e); return bankConnections; }
+  };
+  useEffect(() => { setBankConnections([]); setBankFeedConfigured(null); if (currentCompany?.id) loadBankConnections(currentCompany.id); }, [currentCompany?.id]); // eslint-disable-line
+  const checkBankFeed = async () => { if (bankFeedConfigured === null) await callBankFeed("status"); };
+
+  // Each of the connection's bank accounts feeds one of the company's: one already set up with the same
+  // last four digits, or a new one. The choice is saved on the connection.
+  const linkFeedAccounts = async (conn) => {
+    const inst = conn.institution_name || "";
+    const created = [];
+    const accounts = [];
+    for (const a of conn.accounts || []) {
+      if (!a.kind || a.bank_account_id) { accounts.push(a); continue; }
+      let acct = matchBankAccount(a, [...(bankAccountsRef.current || []), ...created]);
+      if (!acct) { acct = await createBankAccountInline({ name: feedAccountName(a, inst), type: a.kind, institution: inst, last4: a.mask || "" }); if (acct) created.push(acct); }
+      accounts.push(acct ? { ...a, bank_account_id: String(acct.id) } : a);
+    }
+    const r = await checkedRowUpdate({ supabase, table: "bank_connections", id: conn.id, companyId: currentCompany.id, patch: { accounts, updated_at: new Date().toISOString() }, label: "bank_connection_accounts" });
+    if (!r?.ok) showNotification("Your bank is connected, but we couldn't save which accounts it feeds — open Settings and try Sync now.", "error");
+    return { conn: { ...conn, accounts }, created };
+  };
+
+  // Hand the waiting lines over: one batch per company account, through the statement path.
+  const handBankFeedLines = async (conns, extraAccounts = []) => {
+    const { data: lines, error } = await supabase.from("bank_feed_lines").select("id, connection_id, feed_account_id, feed_txn_id, date, description, merchant, amount, status").eq("company_id", currentCompany.id).eq("status", "new").order("date").limit(2000);
+    if (error) { console.warn("[bank-feed] lines not read:", error.message); return { handed: 0, failed: true }; }
+    if (!(lines || []).length) return { handed: 0 };
+    const { groups, skipIds } = feedGroups({ lines, connections: conns, cutoffDate });
+    if (skipIds.length) await checkedIdsUpdate({ supabase, table: "bank_feed_lines", ids: skipIds, companyId: currentCompany.id, patch: { status: "skipped" }, label: "bank_feed_skip_pre_cutoff" });
+    let handed = 0;
+    const openingGiven = [];
+    for (const g of groups) {
+      const account = [...(bankAccountsRef.current || []), ...extraAccounts].find((b) => String(b.id) === g.bankAccountId);
+      if (!account) continue;
+      const rawTxns = feedRawTxns(g.lines);
+      const file = new File([feedCsv(rawTxns)], feedFileName(g), { type: "text/csv" });
+      // the first batch proposes this account's starting balance — only when it has none yet
+      const hasOpening = openingPosted || (openingBalances || []).some((b) => String(b.account_code) === String(account.gl_code) && b.posted);
+      const statedOpening = hasOpening ? null : feedOpening(g);
+      const r = await handleBankFile(file, account, { accountConfirmed: true, feed: { rawTxns, statedOpening, periodStart: g.lines[0].date, periodEnd: g.lines[g.lines.length - 1].date } });
+      if (!(r && r.ran)) continue;   // not taken in (locked, refused, failed) — the lines stay 'new' for next time
+      const w = await checkedIdsUpdate({ supabase, table: "bank_feed_lines", ids: g.lines.map((l) => l.id), companyId: currentCompany.id, patch: { status: "handed", handed_at: new Date().toISOString() }, label: "bank_feed_handed" });
+      if (w?.ok) handed += g.lines.length;
+      if (!g.feedAccount.opening_given) openingGiven.push(`${g.connectionId}|${g.feedAccount.feed_account_id}`);
+    }
+    for (const c of conns || []) {
+      if (!(c.accounts || []).some((a) => openingGiven.includes(`${c.id}|${a.feed_account_id}`))) continue;
+      const accounts = c.accounts.map((a) => (openingGiven.includes(`${c.id}|${a.feed_account_id}`) ? { ...a, opening_given: true } : a));
+      await checkedRowUpdate({ supabase, table: "bank_connections", id: c.id, companyId: currentCompany.id, patch: { accounts, updated_at: new Date().toISOString() }, label: "bank_connection_opening_given" });
+    }
+    return { handed };
+  };
+
+  const syncBankFeeds = async ({ quiet = false, extraAccounts = [] } = {}) => {
+    if (bankFeedSyncingRef.current || !currentCompany?.id || isViewer || trialLocked) return;
+    bankFeedSyncingRef.current = true; setBankFeedBusy(true);
+    try {
+      const r = await callBankFeed("sync");
+      if (r.error) { if (!quiet && r.error !== "not_configured") showNotification(r.message || "Couldn't sync your bank just now — please try again.", "error"); return; }
+      const removedAfter = (r.results || []).reduce((n, x) => n + (Number(x.removedAfterHanded) || 0), 0);
+      if (removedAfter) { showNotification(BANK_FEED_COPY.removedAfter(removedAfter), "error"); logAudit("bank_feed_removed_after_booked", `The bank withdrew ${removedAfter} transaction(s) already in the books`, null, { count: removedAfter }); }
+      const conns = await loadBankConnections(currentCompany.id);
+      const { handed } = await handBankFeedLines(conns, extraAccounts);
+      const added = (r.results || []).reduce((n, x) => n + (Number(x.added) || 0), 0);
+      logAudit("bank_feed_synced", `Synced ${conns.length} bank connection(s): ${added} new from the bank, ${handed} taken into the books`, null, { added, handed });
+      if (!quiet && !handed) showNotification("Your banks are up to date — nothing new since the last sync.");
+    } finally { bankFeedSyncingRef.current = false; setBankFeedBusy(false); }
+  };
+  const syncBankFeedsRef = useRef(null); syncBankFeedsRef.current = syncBankFeeds;
+  // On its own, at most every few hours, once the company's books have loaded.
+  const bankAutoSyncedRef = useRef(null);
+  useEffect(() => {
+    if (!companyDataLoaded || !currentCompany?.id || bankAutoSyncedRef.current === currentCompany.id) return;
+    if (!syncDue(bankConnections)) return;
+    bankAutoSyncedRef.current = currentCompany.id;
+    syncBankFeedsRef.current?.({ quiet: true });
+  }, [companyDataLoaded, currentCompany?.id, bankConnections]);
+
+  const connectBank = async () => {
+    if (trialLocked) { showNotification(readOnlyCopy(billingNow, "a new bank can't be connected"), "error"); return; }
+    setBankFeedBusy(true);
+    try {
+      const t = await callBankFeed("link_token");
+      if (!t.linkToken) { showNotification(t.message || "Couldn't start connecting — please try again.", "error"); return; }
+      let link;
+      try { link = await openPlaidLink(t.linkToken); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
+      if (!link.ok) return;   // closed without connecting
+      const inst = link.metadata?.institution || {};
+      const ex = await callBankFeed("exchange", { publicToken: link.publicToken, institution: { id: inst.institution_id || null, name: inst.name || null } });
+      if (!ex.connection) { showNotification(ex.message || "Couldn't finish connecting — please try again.", "error"); return; }
+      const { conn, created } = await linkFeedAccounts(ex.connection);
+      const n = (conn.accounts || []).filter((a) => a.kind).length;
+      logAudit("bank_connected", `Connected ${conn.institution_name || "a bank"} (${n} account${n === 1 ? "" : "s"}) — read-only`, null, { connection_id: conn.id, accounts: n });
+      showNotification(BANK_FEED_COPY.connected(conn.institution_name, n));
+      await loadBankConnections(currentCompany.id);
+      // the bank may need a moment to send its history: try now, and once more shortly
+      setTimeout(() => syncBankFeedsRef.current?.({ quiet: true, extraAccounts: created }), 1500);
+      setTimeout(() => syncBankFeedsRef.current?.({ quiet: true, extraAccounts: created }), 30000);
+    } finally { setBankFeedBusy(false); }
+  };
+  const reconnectBank = async (connectionId) => {
+    setBankFeedBusy(true);
+    try {
+      const t = await callBankFeed("link_token", { connectionId });
+      if (!t.linkToken) { showNotification(t.message || "Couldn't start — please try again.", "error"); return; }
+      let link;
+      try { link = await openPlaidLink(t.linkToken); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
+      if (!link.ok) return;
+      await callBankFeed("reconnected", { connectionId });
+      logAudit("bank_reconnected", "Signed in to a connected bank again", null, { connection_id: connectionId });
+      await loadBankConnections(currentCompany.id);
+      setTimeout(() => syncBankFeedsRef.current?.({ quiet: true }), 1500);
+    } finally { setBankFeedBusy(false); }
+  };
+  const disconnectBank = async (connectionId) => {
+    const c = bankConnections.find((x) => x.id === connectionId);
+    if (typeof window !== "undefined" && !window.confirm(BANK_FEED_COPY.disconnectConfirm(c?.institution_name))) return;
+    setBankFeedBusy(true);
+    try {
+      const r = await callBankFeed("disconnect", { connectionId });
+      if (r.error) { showNotification(r.message || "Couldn't disconnect just now — please try again.", "error"); return; }
+      logAudit("bank_disconnected", `Disconnected ${c?.institution_name || "a bank"} — entries already in the books stay`, null, { connection_id: connectionId });
+      showNotification(`Disconnected ${c?.institution_name || "your bank"}. Everything already in your books stays.`);
+      await loadBankConnections(currentCompany.id);
+    } finally { setBankFeedBusy(false); }
   };
 
   // Book the reviewed bank/card lines (O69 A/C/D). `account` is the source the statement
@@ -9866,7 +10037,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
   const inputStyle = { width:"100%", background:"var(--sc-surface-2)", border:"1px solid var(--sc-border-2)", borderRadius:8, padding:"10px 12px", color:"var(--sc-text)", fontSize:13, outline:"none", boxSizing:"border-box", fontFamily:"'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" };
   const labelStyle = { display:"block", fontSize:11, color:"var(--sc-text-2)", marginBottom:6, letterSpacing:1 };
 
-  const erpCtx = { sortPersonalCharges, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear, setEstPaidThisYear, estPaidPrevYear, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, previewAsOwner, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
+  const erpCtx = { sortPersonalCharges, bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear, setEstPaidThisYear, estPaidPrevYear, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, previewAsOwner, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
 
   const SETTINGS_VIEWS = ["settings","team","coa","opening-balances","onboard","rules","recurring","tax1099","tax","audit"];
   // (`isPlatformAdmin` is derived once at the top of ERP, alongside the seat — C197.)

@@ -1,6 +1,6 @@
 # Plan — connecting bank and card accounts (later, not at launch)
 
-*Written 2026-11-27 at the operator's request. Status: **not scheduled** — the operator wants this "down the line", not at the beginning. ROADMAP §0 TIER 3 "bank connection".*
+*Written 2026-11-27. **2026-11-28: BUILT in test mode (C782)** — the operator moved it before launch ("having no bank sync is basically a non starter"). What was built follows points 1–3, 6 and 7 below; point 4 (balances) is shown in Settings and proposes a first starting balance, but is not yet the reconciliation target; point 5 (what "checked" means without a statement) is still to decide; no daily server job — the app syncs when opened (at most every 6 hours) or on "Sync now". Code: `supabase/functions/bank-feed`, `_shared/bankFeedCore.js`, `src/lib/bankFeed.js`, `src/components/BankConnections.jsx`, migration `104`.*
 
 ## Why it matters
 

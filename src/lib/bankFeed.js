@@ -1,0 +1,110 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// C782 — BANK AND CARD CONNECTIONS: THE APP'S PURE PART.
+//
+// What the bank sends is turned into exactly what an uploaded statement becomes — dated lines with a
+// signed amount (+ in, − out) — and handed to the SAME path (`handleBankFile` with `feed`): categorise,
+// rules, "Were these personal?", matching against open bills and invoices, the never-twice check, the
+// statement record. There is no second booking path to keep in step.
+//
+// ★ NEVER TWICE, TWO WAYS. Each line the bank sends is stored once (unique provider id, migration 104)
+// and handed over once (`status` new → handed). A connection and an uploaded statement can still cover
+// the same days; the existing date | amount | direction check marks those lines already booked.
+// ═════════════════════════════════════════════════════════════════════════════
+import { isBeforeCutoff } from "./openingBalances.js";
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const digits = (s) => String(s || "").replace(/\D/g, "");
+
+// The company account a bank account should feed: one already set up with the same last four digits
+// and the same kind (a card to a card, a bank account to a bank account). Null → create one.
+export function matchBankAccount(feedAcct = {}, bankAccounts = []) {
+  const mask = digits(feedAcct.mask);
+  if (!mask) return null;
+  const isCard = feedAcct.kind === "credit_card";
+  return (bankAccounts || []).find((b) => b && b.id && b.id !== "default" && digits(b.last4) === mask && (b.type === "credit_card") === isCard) || null;
+}
+
+// The name a new company account gets: "Chase Checking ••1234".
+export function feedAccountName(feedAcct = {}, institution = "") {
+  const base = String(feedAcct.name || "Account").trim();
+  const inst = String(institution || "").trim();
+  const named = inst && !base.toLowerCase().includes(inst.toLowerCase()) ? `${inst} ${base}` : base;
+  return feedAcct.mask ? `${named} ••${feedAcct.mask}` : named;
+}
+
+// The 'new' lines, grouped into one batch per company account, oldest first. A line from a bank account
+// nobody has linked yet waits; a line dated before the books' start (cutoff) is skipped — the starting
+// balance already covers it. Returns { groups, skipIds }.
+export function feedGroups({ lines = [], connections = [], cutoffDate = null } = {}) {
+  const byFeedAcct = new Map();
+  for (const c of connections || []) {
+    if (!c || c.status === "disconnected") continue;
+    for (const a of c.accounts || []) if (a && a.bank_account_id && a.kind) byFeedAcct.set(`${c.id}|${a.feed_account_id}`, { connection: c, account: a });
+  }
+  const groups = new Map(), skipIds = [];
+  for (const l of lines || []) {
+    if (!l || l.status !== "new") continue;
+    const hit = byFeedAcct.get(`${l.connection_id}|${l.feed_account_id}`);
+    if (!hit) continue;
+    if (cutoffDate && isBeforeCutoff(l.date, cutoffDate)) { skipIds.push(l.id); continue; }
+    const key = String(hit.account.bank_account_id);
+    if (!groups.has(key)) groups.set(key, { bankAccountId: key, connectionId: hit.connection.id, institution: hit.connection.institution_name || "", feedAccount: hit.account, lines: [] });
+    groups.get(key).lines.push(l);
+  }
+  for (const g of groups.values()) g.lines.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.feed_txn_id).localeCompare(String(b.feed_txn_id)));
+  return { groups: [...groups.values()], skipIds };
+}
+
+// The lines in the shape the statement reader produces.
+export function feedRawTxns(lines = []) {
+  return (lines || []).map((l) => {
+    const amount = round2(l.amount);
+    return { date: String(l.date), description: l.description || l.merchant || "Bank transaction", amount, type: amount < 0 ? "debit" : "credit", balance: null, feed_txn_id: l.feed_txn_id };
+  });
+}
+
+// The starting balance the FIRST batch from a bank account implies: today's balance less everything in
+// the batch. Only for a bank account (a card's "balance" is what is owed — set by hand), only the first
+// time, and only as a PROPOSAL the owner confirms (the statement path never books an opening silently).
+export function feedOpening(group = {}) {
+  const a = group.feedAccount || {};
+  if (a.kind === "credit_card" || a.opening_given || a.current == null) return null;
+  const sum = (group.lines || []).reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  return round2(Number(a.current) - sum);
+}
+
+// A CSV of exactly what the bank sent — stored in Documents as the record behind the entries.
+const csvCell = (v) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+export function feedCsv(rawTxns = []) {
+  return ["Date,Description,Amount", ...(rawTxns || []).map((t) => [t.date, t.description, round2(t.amount).toFixed(2)].map(csvCell).join(","))].join("\n");
+}
+export function feedFileName(group = {}) {
+  const ls = group.lines || [];
+  const from = ls.length ? ls[0].date : "", to = ls.length ? ls[ls.length - 1].date : "";
+  const who = feedAccountName(group.feedAccount, group.institution).replace(/[\\/:*?"<>|]/g, "");
+  return `${who} — bank connection ${from}${to && to !== from ? ` to ${to}` : ""}.csv`;
+}
+
+// Sync again? Not more than every few hours on its own (the owner can always tap "Sync now").
+export const AUTO_SYNC_HOURS = 6;
+export function syncDue(connections = [], now = Date.now(), hours = AUTO_SYNC_HOURS) {
+  return (connections || []).some((c) => c && c.status === "active" && (!c.last_synced_at || now - Date.parse(c.last_synced_at) >= hours * 3600000));
+}
+
+export const BANK_FEED_COPY = {
+  title: "Connected banks and cards",
+  sub: "Connect once and new transactions come in by themselves every day — no statements to upload. It's read-only: we can see transactions and balances, and nothing can move money. You sign in to your bank in Plaid's own window; we never see your password.",
+  connect: "Connect a bank or card",
+  connecting: "Connecting…",
+  syncNow: "Sync now",
+  syncing: "Syncing…",
+  reconnect: "Sign in again",
+  disconnect: "Disconnect",
+  disconnectConfirm: (inst) => `Disconnect ${inst || "this bank"}? New transactions stop coming in. Everything already in your books stays.`,
+  lastSynced: (when) => (when ? `Last synced ${when}` : "Not synced yet"),
+  needsReauth: (inst) => `${inst || "Your bank"} needs you to sign in again before new transactions can come in.`,
+  homeReauth: (inst) => `Your ${inst || "bank"} connection needs you to sign in again`,
+  connected: (inst, n) => `Connected ${inst || "your bank"} — ${n} account${n === 1 ? "" : "s"}. New transactions will come in by themselves.`,
+  removedAfter: (n) => `Your bank took back ${n} transaction${n === 1 ? "" : "s"} that ${n === 1 ? "is" : "are"} already in your books — have a look in Transactions.`,
+  viewOnly: "Only the owner or an admin can connect or disconnect a bank.",
+};

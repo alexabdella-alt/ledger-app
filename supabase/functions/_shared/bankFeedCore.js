@@ -1,0 +1,120 @@
+// ═════════════════════════════════════════════════════════════════════════════
+// C782 — BANK AND CARD CONNECTIONS (Plaid): THE PURE PART OF THE SERVER.
+//
+// Used by the `bank-feed` edge function and tested in vitest. READ-ONLY by construction: the only
+// product ever requested is "transactions", which can read transactions and balances and nothing
+// else — it cannot move money.
+//
+// Plaid's sign convention is the opposite of a statement's: a POSITIVE Plaid amount is money LEAVING
+// the account (a purchase on a card, a debit on checking), a negative one money arriving. Every row
+// stored here is flipped to the statement convention (+ in, − out) once, at the door, so nothing
+// downstream has to know which provider a line came from.
+// ═════════════════════════════════════════════════════════════════════════════
+
+export const PLAID_HOSTS = { sandbox: "https://sandbox.plaid.com", production: "https://production.plaid.com" };
+export const DAYS_REQUESTED = 180;   // history asked for on a new connection (free; Plaid bills per login per month)
+
+export function plaidBase(env = "") {
+  return PLAID_HOSTS[String(env || "sandbox").toLowerCase()] || null;
+}
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+// The link-token request. A new connection asks for "transactions" only; an existing one that needs
+// the owner to sign in again opens in update mode (its access token, no products).
+export function linkTokenBody({ clientUserId, accessToken = null, daysRequested = DAYS_REQUESTED, redirectUri = null } = {}) {
+  const b = {
+    client_name: "Shadow CFO",
+    language: "en",
+    country_codes: ["US"],
+    user: { client_user_id: String(clientUserId || "") },
+  };
+  if (accessToken) b.access_token = accessToken;
+  else { b.products = ["transactions"]; b.transactions = { days_requested: daysRequested }; }
+  if (redirectUri) b.redirect_uri = redirectUri;
+  return b;
+}
+
+// What kind of account this is in the app's words, or null for one we don't bring in (loans,
+// investments). A card is a "credit_card"; checking, savings and other cash accounts are bank accounts.
+export function accountKind(a = {}) {
+  const type = String(a.type || "").toLowerCase();
+  const sub = String(a.subtype || "").toLowerCase();
+  if (type === "credit") return "credit_card";
+  if (type === "depository") return sub === "savings" || sub === "money market" || sub === "cd" ? "savings" : "checking";
+  return null;
+}
+
+// The provider's accounts → what the connection row keeps. An earlier row's choice of which company
+// account each one feeds (`bank_account_id`, `opening_given`) is carried over; balances are refreshed.
+export function accountsFromPlaid(plaidAccounts = [], previous = [], now = new Date().toISOString()) {
+  const prev = new Map((previous || []).map((p) => [String(p.feed_account_id), p]));
+  return (plaidAccounts || []).map((a) => {
+    const old = prev.get(String(a.account_id)) || {};
+    const bal = a.balances || {};
+    return {
+      feed_account_id: String(a.account_id),
+      name: a.name || a.official_name || "Account",
+      mask: a.mask || null,
+      kind: accountKind(a),
+      subtype: a.subtype || null,
+      current: bal.current == null ? null : round2(bal.current),
+      available: bal.available == null ? null : round2(bal.available),
+      currency: bal.iso_currency_code || null,
+      balance_at: now,
+      bank_account_id: old.bank_account_id || null,
+      opening_given: !!old.opening_given,
+    };
+  });
+}
+
+// One Plaid transaction → one stored line, or null. Pending lines are never stored: the bank can still
+// change or drop them, and when one posts it arrives again with its own id.
+export function feedRowFromPlaid(t = {}, { companyId, connectionId } = {}) {
+  if (!t || t.pending) return null;
+  if (!t.transaction_id || !t.account_id || !/^\d{4}-\d{2}-\d{2}$/.test(String(t.date || ""))) return null;
+  const amount = round2(-Number(t.amount));
+  if (!Number.isFinite(amount) || amount === 0) return null;
+  return {
+    company_id: companyId,
+    connection_id: connectionId,
+    feed_account_id: String(t.account_id),
+    feed_txn_id: String(t.transaction_id),
+    date: String(t.date),
+    description: String(t.name || t.merchant_name || "Bank transaction").slice(0, 300),
+    merchant: t.merchant_name ? String(t.merchant_name).slice(0, 200) : null,
+    amount,
+  };
+}
+
+// The pages of one /transactions/sync run → what to write. A transaction added and then modified in
+// the same run is written once, as modified; one added and removed is not written at all.
+export function planSync(pages = [], ids = {}) {
+  const added = new Map(), modified = new Map(), removed = new Set();
+  for (const p of pages || []) {
+    for (const t of p.added || []) { const r = feedRowFromPlaid(t, ids); if (r) added.set(r.feed_txn_id, r); }
+    for (const t of p.modified || []) { const r = feedRowFromPlaid(t, ids); if (r) { if (added.has(r.feed_txn_id)) added.set(r.feed_txn_id, r); else modified.set(r.feed_txn_id, r); } }
+    for (const t of p.removed || []) { const id = String(t && t.transaction_id || ""); if (!id) continue; if (added.has(id)) added.delete(id); else { modified.delete(id); removed.add(id); } }
+  }
+  return { insert: [...added.values()], update: [...modified.values()], remove: [...removed] };
+}
+
+// A Plaid error → the connection's new status. The owner has to sign in again for these; anything else
+// is a passing failure that the next sync retries.
+const REAUTH_CODES = new Set(["ITEM_LOGIN_REQUIRED", "INVALID_CREDENTIALS", "INVALID_MFA", "ITEM_LOCKED", "USER_SETUP_REQUIRED", "PENDING_EXPIRATION", "ACCESS_NOT_GRANTED", "NO_ACCOUNTS"]);
+export function statusFromPlaidError(err = {}) {
+  return REAUTH_CODES.has(String(err && err.error_code || "")) ? "needs_reauth" : null;
+}
+
+// Is this company's plan locked (an ended trial or a canceled plan)? Mirrors src/lib/billing.js.
+export function subscriptionLocked(sub, now = new Date()) {
+  if (!sub) return false;
+  const status = String(sub.status || "");
+  if (status === "active" || status === "past_due") return false;
+  if (status === "canceled") return true;
+  const t = Date.parse(sub.trial_ends_at || "");
+  return Number.isFinite(t) && t <= now.getTime();
+}
+
+export const WRITER_ROLES = ["owner", "admin", "accountant"];
+export const MANAGER_ROLES = ["owner", "admin"];

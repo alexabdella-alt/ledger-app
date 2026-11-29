@@ -120,8 +120,9 @@ describe("C780 — what to keep back from a payment", () => {
 
 import { renderViewHtml } from "./helpers/renderView.jsx";
 import PersonalSort from "../src/components/PersonalSort.jsx";
+import { todayLocal } from "../src/lib/format.js";
 describe("C779 — the card on Home", () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocal();   // the card reads the LOCAL date — a UTC date fails this test every evening
   const ctx = { invoices: [e(1, "NETFLIX.COM", 15.49, today), e(2, "KROGER #512", 84.10, today), e(3, "UBER EATS", 31, today)], rules: [], sortPersonalCharges: () => {}, isViewer: false };
   it("★★★ lists each charge ticked as personal, one Save, and the separate-account tip", () => {
     const h = renderViewHtml(PersonalSort, ctx).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
