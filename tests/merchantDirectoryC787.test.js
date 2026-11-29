@@ -51,7 +51,7 @@ describe("C787 — filing", () => {
     const app = readFileSync("src/App.jsx", "utf8");
     expect(app).toContain("const withKnown = fileKnownMerchants(withRules,");
     expect(app).toContain("const withBank = fileByBankCategory(withKnown,");   // C789 — the bank's own label runs next
-    expect(app).toContain("const deduped = markAlreadyBooked(withBank, invoicesRef.current, { offsetCode: dedupOffset });");
+    expect(app).toContain("const deduped = markAlreadyBooked(withMoneyIn, invoicesRef.current, { offsetCode: dedupOffset });");   // C801 — after the money-in step
     expect(app).toContain("const filedKnown = await fileKnownHeldLines();   // C787");
     const i = app.indexOf("const fileKnownHeldLines = async");
     const block = app.slice(i, app.indexOf("const syncBankFeeds = async", i));

@@ -53,7 +53,13 @@ export function readAnswerLocally(text, g = {}, { getAccountByRole = () => null,
   }
   const notIncome = notIncomeAnswer(t);
   if (notIncome && notIncome !== "refund") return { kind: "team", why: notIncome };
-  return null;   // money in: what kind of income is the AI's to read (with the chart's income accounts)
+  // ★ C801 — "a refund for the flight": the spending it came back from, when the words name it plainly
+  if (notIncome === "refund" || /\brefund|money back|returned\b/i.test(t)) {
+    const m = answerToAccount(t, { getAccountByRole, rules, vendor: g.vendor });
+    const a = m && m.gl_code ? onChart(m.gl_code) : null;
+    if (a && glIsExpense(String(a.code))) return { kind: "account", code: String(a.code), name: a.name };
+  }
+  return null;   // money in: what kind of income (or refund) is the AI's to read
 }
 
 // What the AI is told: the transaction, then the conversation so far.
@@ -70,7 +76,13 @@ export function converseContext(g = {}, thread = []) {
   return `${head}\n${lines.join("\n")}`;
 }
 export function converseChart(chart = [], moneyIn = false) {
-  return (chart || []).filter((a) => a && a.code && (moneyIn ? glIsRevenue : glIsExpense)(String(a.code)) && !/^71[05]0$/.test(String(a.code))).map((a) => `${a.code} - ${a.name}`).join("\n");
+  const ok = (a) => a && a.code && !/^71[05]0$/.test(String(a.code));
+  const line = (a) => `${a.code} - ${a.name}`;
+  if (!moneyIn) return (chart || []).filter((a) => ok(a) && glIsExpense(String(a.code))).map(line).join("\n");
+  // ★ C801 — money IN is income, or a REFUND of something bought (then it goes back to that spending)
+  const income = (chart || []).filter((a) => ok(a) && glIsRevenue(String(a.code))).map(line);
+  const refund = (chart || []).filter((a) => ok(a) && glIsExpense(String(a.code))).map((a) => `${line(a)} (a refund of this spending)`);
+  return [...income, ...refund].join("\n");
 }
 
 // The AI's reply → the same shapes as the local reading, or { kind: "question", text }. An account that
@@ -80,7 +92,8 @@ export function readConverseReply(parsed, g = {}, { chart = [] } = {}) {
   if (!parsed || typeof parsed !== "object") return { kind: "question", text: FALLBACK_QUESTION };
   if (parsed.personal === true && !g.moneyIn) return { kind: "personal" };
   const a = parsed.gl_code != null ? (chart || []).find((c) => String(c.code) === String(parsed.gl_code).trim()) : null;
-  if (a && (g.moneyIn ? glIsRevenue : glIsExpense)(String(a.code)) && !/^71[05]0$/.test(String(a.code))) return { kind: "account", code: String(a.code), name: a.name, why: parsed.reasoning || null };
+  // C801 — money in may be filed back to a spending account (a refund)
+  if (a && (g.moneyIn ? (glIsRevenue(String(a.code)) || glIsExpense(String(a.code))) : glIsExpense(String(a.code))) && !/^71[05]0$/.test(String(a.code))) return { kind: "account", code: String(a.code), name: a.name, why: parsed.reasoning || null };
   const q = typeof parsed.question === "string" ? parsed.question.trim() : "";
   return { kind: "question", text: q && q.length < 240 ? q : FALLBACK_QUESTION };
 }

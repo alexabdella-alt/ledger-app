@@ -151,8 +151,12 @@ export function lineForAccount({ code = "", name = "", role = null, legalForm = 
 }
 
 // A travel-and-entertainment charge: travel 100%, entertainment 0%, otherwise a business meal 50%.
+// ★ C801 — fuel is the CAR (Schedule C line 9 — replaced by the mileage rate when that's used), never a meal: a gas
+// station filed under travel fell through to the 50% "meal" default.
+const FUEL_ROW = /\b(fuel|gasoline|gas station|diesel|shell oil|shell service|exxon|exxonmobil|mobil|chevron|texaco|bp ?#|bp products|valero|sunoco|marathon petro|speedway|wawa|sheetz|quiktrip|racetrac|circle k|buc-?ee'?s|arco|citgo|phillips 66|conoco|76 station|love'?s travel|pilot travel|flying j|costco gas|sam'?s club fuel)\b/i;
 export function travelSplitFor(row = {}) {
   const t = `${row.vendor || ""} ${row.description || ""}`;
+  if (FUEL_ROW.test(t)) return { line: "9", share: 1 };
   if (FOOD_ROW.test(t)) return { line: "24b", share: 0.5 };   // C694 — a meal wherever it was eaten
   if (/\btickets?\b/i.test(t) && !/\b(flight|airline|air|train|amtrak|bus|rail)\b/i.test(t)) return { line: "none", share: 0 };   // C694
   if (TRAVEL_ROW.test(t)) return { line: "24a", share: 1 };

@@ -149,6 +149,7 @@ import { openPlaidLink } from "./lib/plaidLink";
 import { ownerLinePlan, ownerLineGroups, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
 import { fileKnownMerchants, knownMerchant } from "./lib/merchantDirectory";
 import { fileByBankCategory } from "./lib/bankCategories";
+import { fileMoneyIn, pastSpending, MONEY_IN_COPY } from "./lib/moneyIn";   // C801
 import { readAnswerLocally, converseContext, converseChart, readConverseReply } from "./lib/bankLineChat";
 import { PERSONAL_CHOICE, ASK_TEAM_CHOICE } from "./lib/bankLineSort";
 import CoaView from "./components/views/CoaView";
@@ -7772,6 +7773,8 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const withKnown = fileKnownMerchants(withRules, { resolve: (role) => { const a = getAccountByRole?.(role); return a ? { code: a.code, name: a.name } : null; }, bookFloor: AI_CONFIDENCE_AUTO_BOOK });
       // ★ C789 — then the bank's own label, where it says what kind of business spending it is (and the bank is sure)
       const withBank = fileByBankCategory(withKnown, { resolve: (role) => { const a = getAccountByRole?.(role); return a ? { code: a.code, name: a.name } : null; }, bookFloor: AI_CONFIDENCE_AUTO_BOOK });
+      // ★ C801 — money coming in from a business the owner pays is a REFUND (not income); interest the bank pays is interest income
+      const withMoneyIn = fileMoneyIn(withBank, { resolve: (role) => { const a = getAccountByRole?.(role); return a ? { code: a.code, name: a.name } : null; }, past: pastSpending(invoicesRef.current || [], contacts || []) });
 
       // Stable, AI-round-trip-safe line ids. A 13-digit numeric id (Date.now()+i) comes
       // back from the matching LLM as a string (or reformatted), so the strict-=== bank_txn
@@ -7782,7 +7785,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // O83 idempotent re-upload: mark lines already booked to THIS account (content dedup)
       // so re-uploading a statement never double-books; already-booked lines default UNCHECKED.
       const dedupOffset = (account && account.gl_code) || rc("cash");
-      const deduped = markAlreadyBooked(withBank, invoicesRef.current, { offsetCode: dedupOffset });
+      const deduped = markAlreadyBooked(withMoneyIn, invoicesRef.current, { offsetCode: dedupOffset });
       // C606 — each line remembers the account it was read FOR (`_accountId`), because the lines
       // outlive the screen and the screen's account picker does not.
       const withIds = deduped.map((t,i) => ({ ...t, id: `bank_${idStamp}_${i}`, checked: !t.needs_review && !t.already_booked, _accountId: account?.id ?? null }));
@@ -7912,9 +7915,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         // C198·3b — count what actually happened: a re-upload whose every line was
         // already booked imported nothing, and must not claim otherwise.
         showNotification(bankImportToastCopy({
-          total: withBank.length,
-          alreadyBooked: withBank.filter(t => t.already_booked).length,
-          needReview: withBank.filter(t => t.needs_review && !t.already_booked).length,
+          total: withMoneyIn.length,
+          alreadyBooked: withMoneyIn.filter(t => t.already_booked).length,
+          needReview: withMoneyIn.filter(t => t.needs_review && !t.already_booked).length,
         }));
       }
       // The review screen derives each line's booking fate SYNCHRONOUSLY (BankView's deterministic
@@ -8133,12 +8136,49 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       return recorded + matched;
     } finally { settlingMovesRef.current = false; }
   };
+  // ★★ C801 — DEPOSITS ALREADY BOOKED AS INCOME THAT WERE REFUNDS (or bank interest) — fixed in place, like C798's money
+  // moves. A booked money-in bank line whose entry is a plain two-line INCOME entry is read again by the same rule new
+  // lines get (`fileMoneyIn`): a refund moves to the spending it came back from; bank interest moves to Interest Income.
+  // A refund whose spending can't be told is left as it is (nothing guessed). Signed months, corrections and
+  // settlements are left alone. Audited.
+  const fixingMoneyInRef = useRef(false);
+  const fixMoneyInBookedAsIncome = async () => {
+    if (fixingMoneyInRef.current || !currentCompany?.id || isViewer || trialLocked) return 0;
+    fixingMoneyInRef.current = true;
+    try {
+      const { data: rows, error } = await supabase.from("bank_statement_lines").select("id, description, vendor, amount, bank_category, journal_entry_id")
+        .eq("company_id", currentCompany.id).eq("status", "booked").gt("amount", 0).not("journal_entry_id", "is", null).limit(4000);
+      if (error || !(rows || []).length) return 0;
+      const all = invoicesRef.current || invoices || [];
+      const past = pastSpending(all, contacts || []);
+      const resolve = (role) => { const a = getAccountByRole?.(role); return a ? { code: a.code, name: a.name } : null; };
+      const interestCode = getAccountByRole?.("interest_income")?.code || null;
+      let fixed = 0;
+      for (const r of rows) {
+        const entryRow = all.find((i) => i && String(i.db_entry_id) === String(r.journal_entry_id) && !String(i.id).includes("_"));
+        if (!entryRow || !glIsRevenue(String(entryRow.gl_code)) || (interestCode && String(entryRow.gl_code) === String(interestCode))) continue;
+        if (isSettlementEntry(entryRow) || isCancelledOrCancelling(entryRow) || entryRow.status === "voided" || entryRow.deleted_at || signedPeriodForDate(entryRow.date, signoffs, { source: entryRow.source })) continue;
+        const [res] = fileMoneyIn([{ vendor: entryRow.vendor || r.vendor, description: r.description, amount: Number(r.amount), money_in: true, bank_category: r.bank_category, gl_code: entryRow.gl_code, gl_name: entryRow.gl_name, confidence: 0 }], { resolve, past });
+        if (!res || !(res.refund || res.interest_income) || res.needs_review || !res.gl_code || String(res.gl_code) === String(entryRow.gl_code)) continue;
+        const ok = await persistRecode([entryRow], String(res.gl_code), res.gl_name);
+        if (!ok) continue;
+        fixed += 1;
+        logAudit(res.refund ? "refund_reclassified" : "interest_reclassified",
+          `${entryRow.vendor || "A deposit"} ${fmtMoney(Number(r.amount))} was counted as ${entryRow.gl_name || "income"} — ${res.refund ? `it was a refund, now recorded against ${res.gl_name}` : `it was interest from your bank, now recorded as ${res.gl_name}`}`,
+          null, { entry_id: String(r.journal_entry_id), from: String(entryRow.gl_code), to: String(res.gl_code) });
+      }
+      if (fixed) await loadAllData();
+      return fixed;
+    } finally { fixingMoneyInRef.current = false; }
+  };
+
   // once per company per visit: lines already waiting (from before this was automatic) are settled too
   const movesSettledRef = useRef(null);
   useEffect(() => {
     if (!companyDataLoaded || !currentCompany?.id || isViewer || trialLocked || movesSettledRef.current === currentCompany.id) return;
     movesSettledRef.current = currentCompany.id;
-    settleMoneyMoves().then((n) => { if (n) showNotification(MONEY_MOVES_COPY.settled(n)); }).catch(() => {});
+    settleMoneyMoves().then((n) => { if (n) showNotification(MONEY_MOVES_COPY.settled(n)); })
+      .then(() => fixMoneyInBookedAsIncome()).then((n) => { if (n) showNotification(MONEY_IN_COPY.fixed(n)); }).catch(() => {});   // C801
   }, [companyDataLoaded, currentCompany?.id]); // eslint-disable-line
 
   // ★ C787 — lines already waiting for an answer whose merchant is well known (McDonald's, Uber…) are
@@ -8156,7 +8196,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     for (const g of ownerLineGroups(exc, { chart: CHART_OF_ACCOUNTS })) {
       if (g.moneyIn) continue;
       const m = knownMerchant(`${g.vendor} ${g.lines[0]?.description || ""}`);
-      const acct = m ? getAccountByRole?.(m.role) : null;
+      const acct = m ? (getAccountByRole?.(m.role) || (m.fallback ? getAccountByRole?.(m.fallback) : null)) : null;   // C801 — fuel: the car, else travel
       if (!acct) continue;
       answers[g.key] = String(acct.code);
       known.push({ ...g, why: `A well-known merchant — filed as ${m.label}.` });
@@ -8178,9 +8218,11 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const { handed } = await handBankFeedLines(conns, extraAccounts);
       const filedKnown = await fileKnownHeldLines();   // C787
       const moved = await settleMoneyMoves();           // C797
+      const refundsFixed = await fixMoneyInBookedAsIncome();   // C801
       const added = (r.results || []).reduce((n, x) => n + (Number(x.added) || 0), 0);
       logAudit("bank_feed_synced", `Synced ${conns.length} bank connection(s): ${added} new from the bank, ${handed} taken into the books`, null, { added, handed });
       if (moved) showNotification(MONEY_MOVES_COPY.settled(moved));
+      if (refundsFixed) showNotification(MONEY_IN_COPY.fixed(refundsFixed));
       if (filedKnown) showNotification(`Filed ${filedKnown} more from well-known merchants (meals, travel, software…) — no need to ask you.`);
       else if (!quiet && !handed) showNotification("Your banks are up to date — nothing new since the last sync.");
     } finally { bankFeedSyncingRef.current = false; setBankFeedBusy(false); }

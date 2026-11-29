@@ -52,7 +52,9 @@ describe("C788 — the AI's side", () => {
     expect(c).toContain("CFO: What were the 6 payments to Tectra Inc");
     expect(c).toContain(["Owner: consulting", "CFO: Was it a one-time project or ongoing?", "Owner: monthly retainer"].join(String.fromCharCode(10)));
     expect(converseChart(CHART, false).split(String.fromCharCode(10))).toEqual(["6200 - Utilities", "6400 - Travel & Entertainment", "6500 - Technology & Software", "6800 - Professional Services"]);
-    expect(converseChart(CHART, true).split(String.fromCharCode(10))).toEqual(["4000 - Sales", "4400 - Other Income"]);
+    // C801 — money in: the income categories, then each spending category as a refund of it
+    expect(converseChart(CHART, true).split(String.fromCharCode(10))).toEqual(["4000 - Sales", "4400 - Other Income",
+      "6200 - Utilities (a refund of this spending)", "6400 - Travel & Entertainment (a refund of this spending)", "6500 - Technology & Software (a refund of this spending)", "6800 - Professional Services (a refund of this spending)"]);
   });
   it("★★★ its reply: an account on the chart is taken; personal; otherwise ONE follow-up — never a made-up account", () => {
     expect(readConverseReply({ gl_code: "6800", gl_name: "Professional Services", reasoning: "a retainer" }, OUT, { chart: CHART })).toEqual({ kind: "account", code: "6800", name: "Professional Services", why: "a retainer" });
