@@ -92,6 +92,14 @@ export const KNOWN_BRAND_DOMAINS = {
   "geico": "geico.com", "state farm": "statefarm.com", "progressive": "progressive.com", "allstate": "allstate.com",
   "chase": "chase.com", "bank of america": "bankofamerica.com", "wells fargo": "wellsfargo.com", "american express": "americanexpress.com",
   "amex": "americanexpress.com", "capital one": "capitalone.com", "legalzoom": "legalzoom.com", "wework": "wework.com",
+  // C795 — the banks a connected account comes from (the Home bank card shows the bank's logo)
+  "citi": "citi.com", "citibank": "citi.com", "us bank": "usbank.com", "pnc": "pnc.com", "pnc bank": "pnc.com", "truist": "truist.com",
+  "td bank": "td.com", "ally": "ally.com", "ally bank": "ally.com", "sofi": "sofi.com", "chime": "chime.com", "navy federal credit union": "navyfederal.org",
+  "navy federal": "navyfederal.org", "usaa": "usaa.com", "discover": "discover.com", "charles schwab": "schwab.com", "schwab": "schwab.com",
+  "fidelity": "fidelity.com", "fidelity investments": "fidelity.com", "regions bank": "regions.com", "fifth third bank": "53.com", "huntington bank": "huntington.com",
+  "citizens bank": "citizensbank.com", "keybank": "key.com", "bmo": "bmo.com", "santander": "santanderbank.com", "barclays": "barclays.com",
+  "synchrony": "synchrony.com", "marcus by goldman sachs": "marcus.com", "mercury": "mercury.com", "bluevine": "bluevine.com", "novo": "novo.co",
+  "relay": "relayfi.com", "frost bank": "frostbank.com", "first citizens bank": "firstcitizens.com", "paypal": "paypal.com", "venmo": "venmo.com",
 };
 const SUFFIX = new Set(["inc", "llc", "ltd", "corp", "corporation", "co", "company", "incorporated", "store", "stores", "com", "us", "usa"]);
 export function brandKey(name) {

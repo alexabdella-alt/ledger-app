@@ -120,6 +120,40 @@ export function bankSaysLines(connections = [], bankAccounts = []) {
   return out;
 }
 
+// ★ C795 — the balance each company account's bank reported, for accounts a live connection feeds:
+// bank_account_id → { amount, institution, owed }. Settings shows it (read-only) instead of a typed balance.
+export function connectedBalances(connections = []) {
+  const out = new Map();
+  for (const c of connections || []) {
+    if (!c || c.status === "disconnected") continue;
+    for (const a of c.accounts || []) {
+      if (!a || !a.kind || !a.bank_account_id || a.current == null) continue;
+      out.set(String(a.bank_account_id), { amount: Number(a.current), institution: c.institution_name || "your bank", owed: a.kind === "credit_card" });
+    }
+  }
+  return out;
+}
+// The company's accounts with the bank's own balance in place of a typed one, where a connection feeds them.
+export function withBankBalances(bankAccounts = [], connections = []) {
+  const live = connectedBalances(connections);
+  return (bankAccounts || []).map((b) => (b && live.has(String(b.id)) ? { ...b, current_balance: live.get(String(b.id)).amount } : b));
+}
+
+// ★ C795 — the Home bank card, grouped by bank: each connection (its bank's name, status, last sync)
+// with the accounts it brings in, balances as the bank last reported them (a card's is what is owed).
+export function homeBankGroups(connections = []) {
+  const out = [];
+  for (const c of connections || []) {
+    if (!c || c.status === "disconnected") continue;
+    const accounts = (c.accounts || []).filter((a) => a && a.kind).map((a) => ({
+      key: `${c.id}|${a.feed_account_id}`, name: a.name || "Account", mask: a.mask || null, kind: a.kind,
+      amount: a.current == null ? null : Number(a.current), owed: a.kind === "credit_card",
+    }));
+    out.push({ id: c.id, institution: c.institution_name || "Your bank", status: c.status, lastSynced: c.last_synced_at || null, accounts });
+  }
+  return out;
+}
+
 // ★ C784 — what came in, per connection, so the owner can see a sync worked: received from the bank,
 // and how many of those are still waiting for a look (the statement exceptions for its accounts).
 export function feedLineCounts(lines = [], exceptions = [], connections = []) {

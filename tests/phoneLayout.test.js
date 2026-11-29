@@ -43,7 +43,7 @@ describe("C585 — a phone layout for the signed-in app", () => {
   });
   it("Settings' bank accounts: the heading row hides when the columns stack, and each box names itself", () => {
     const s = readFileSync("src/components/views/SettingsView.jsx", "utf8");
-    expect(s).toMatch(/<div className="sc-hide-narrow" style=\{\{display:"grid",gridTemplateColumns:"2fr 0\.9fr/);
+    expect(s).toMatch(/<div className="sc-hide-narrow" style=\{\{display:"grid",gridTemplateColumns:"minmax\(0,1\.8fr\) minmax\(0,0\.9fr\)/);   // C795 — minmax(0, …): every row the same columns
     for (const label of ["Account name", "Account type", "Category", "Bank name", "Current balance on your statement"]) expect(s).toContain(`aria-label="${label}"`);
     expect(s).toMatch(/className="sc-stack-row"/);
   });

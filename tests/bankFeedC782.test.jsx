@@ -163,7 +163,7 @@ describe("C782 — wired in", () => {
     const dash = readFileSync("src/components/views/DashboardView.jsx", "utf8");
     expect(dash).toContain("<HomeBankSync />");
     expect(dash).toContain("bankReauth: [],");
-    expect(readFileSync("src/components/HomeBankSync.jsx", "utf8")).toContain("BANK_FEED_COPY.needsReauth(c.institution_name)");
+    expect(readFileSync("src/components/HomeBankSync.jsx", "utf8")).toContain("BANK_FEED_COPY.needsReauth(g.institution)");   // C795 — per bank
   });
   it("★★★ the token never reaches the browser: its table has RLS and no grants; the app may change only which account a line feeds and a line's status", () => {
     const m = readFileSync("supabase/migrations/104_bank_connections.sql", "utf8");
@@ -277,7 +277,7 @@ describe("C784 — after the first live connection", () => {
     expect(home).toContain("onboardingUploadDone: onboardingUploadDone || hasLiveBankConnection(bankConnections) });");
     // C790 — the bank's balances are said by Home's bank card, which Home mounts
     expect(home).toContain("<HomeBankSync />");
-    expect(readFileSync("src/components/HomeBankSync.jsx", "utf8")).toContain("bankSaysLines(conns, bankAccounts)");
+    expect(readFileSync("src/components/HomeBankSync.jsx", "utf8")).toContain("const groups = homeBankGroups(conns);");   // C795 — grouped by bank
     expect(readFileSync("src/lib/completenessLoad.js", "utf8")).toContain("completenessReport({ connections,");
     const h = renderViewHtml(BankConnections, { bankFeedBusy: false, isAdmin: false, bankFeedConfigured: true, connectBank: () => {}, reconnectBank: () => {}, disconnectBank: () => {}, syncBankFeeds: () => {}, checkBankFeed: () => {}, isOwner: true, isViewer: false, bankAccounts: [],
       bankConnections: [{ id: "c1", institution_name: "Chase", status: "active", accounts: [] }], bankFeedCounts: { c1: { received: 72, waiting: 54, since: "2026-06-09" } } });

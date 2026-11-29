@@ -100,11 +100,16 @@ describe("C790 — the bank sync, first on Home", () => {
   it("★★★ connected: each balance as the bank said it, when it last synced, and Sync now", () => {
     const h = renderViewHtml(HomeBankSync, base);
     expect(h).toContain("Your banks and cards");
-    expect(h).toContain("Synced 12 minutes ago");
+    // C795 — "● Live · Updated 12 minutes ago", grouped by bank (its logo and name), each account with its type
+    expect(h).toContain('data-feed-status="live"');
+    expect(h.replace(/<!-- -->/g, "")).toMatch(/Live<\/span><span[^>]*>· Updated 12 minutes ago/);
     expect(h).toContain("data-home-sync-now");
-    expect(h).toContain("Chase Checking");
+    expect(h).toContain('data-vendor-logo="chase.com"');
+    expect(h.replace(/<!-- -->/g, "")).toMatch(/Checking<span[^>]*> ••0000/);
+    expect(h).toContain("Credit card");
     expect(h).toContain("$1,234.50");
-    expect(h).toContain("$410.00 owed");
+    expect(h).toMatch(/\$410\.00<\/div><div[^>]*>owed/);
+    expect(h).toContain("Read-only connection through Plaid");
     expect(h).toContain("+ Add another bank or card");
   });
   it("★★ syncing says so; a connection that needs a sign-in offers one", () => {
@@ -123,7 +128,7 @@ describe("C790 — the bank sync, first on Home", () => {
   });
   it("★ a view-only teammate sees the balances, no buttons; nothing until the bank feed is switched on", () => {
     const v = renderViewHtml(HomeBankSync, { ...base, isViewer: true, isOwner: false });
-    expect(v).toContain("Chase Checking");
+    expect(v).toContain("$1,234.50");
     expect(v).not.toMatch(/data-home-sync-now|data-home-bank-add/);
     expect(renderViewHtml(HomeBankSync, { ...base, bankFeedConfigured: null })).toBe("");
     expect(renderViewHtml(HomeBankSync, { ...base, bankFeedConfigured: false })).toBe("");
@@ -232,5 +237,73 @@ describe("C793 — instant, and still exact", () => {
     expect(src).toContain("data-chat-typing");
     expect(src).toContain("autoFocus={typedLast}");
     expect(src).toContain("input.current.focus({ preventScroll: true })");
+  });
+});
+
+// ★ C795 — the bank card, professional and trustworthy (operator: "make this look a bit more professional/syncing
+// is live … put the bank/cc logo in there"); the Settings table aligned, with the bank's own balance.
+import { agoText, bankFeedStatus } from "../src/lib/questionStack.js";
+import { homeBankGroups, connectedBalances, withBankBalances } from "../src/lib/bankFeed.js";
+import { brandDomain } from "../src/lib/vendorLogo.js";
+import { statementBalanceTotals } from "../src/lib/bankAccounts.js";
+describe("C795 — the bank card", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  it("★★ the status: live within a day, 'needs you' when a bank wants a sign-in, otherwise not updated today", () => {
+    expect(bankFeedStatus([{ status: "active", last_synced_at: "2026-11-29T11:30:00Z" }], now)).toBe("live");
+    expect(bankFeedStatus([{ status: "active", last_synced_at: "2026-11-27T11:30:00Z" }], now)).toBe("stale");
+    expect(bankFeedStatus([{ status: "active", last_synced_at: null }], now)).toBe("stale");
+    expect(bankFeedStatus([{ status: "active", last_synced_at: "2026-11-29T11:30:00Z" }, { status: "needs_reauth" }], now)).toBe("attention");
+    expect(bankFeedStatus([{ status: "disconnected" }], now)).toBe(null);
+    expect(agoText("2026-11-29T11:33:00Z", now)).toBe("27 minutes ago");
+    expect(agoText(null, now)).toBe(null);
+  });
+  it("★★ grouped by bank; disconnected and loan-type accounts left out; a card's balance is owed", () => {
+    const g = homeBankGroups([
+      { id: "c1", status: "active", institution_name: "Chase", last_synced_at: "x", accounts: [{ feed_account_id: "a", kind: "checking", name: "Plaid Checking", mask: "0000", current: 110 }, { feed_account_id: "b", kind: "credit_card", name: "Plaid Credit Card", mask: "3333", current: 410 }, { feed_account_id: "c", kind: null, name: "Loan", current: 9 }] },
+      { id: "c2", status: "disconnected", institution_name: "Old", accounts: [] },
+    ]);
+    expect(g).toHaveLength(1);
+    expect(g[0].institution).toBe("Chase");
+    expect(g[0].accounts.map((a) => [a.name, a.kind, a.amount, a.owed])).toEqual([["Plaid Checking", "checking", 110, false], ["Plaid Credit Card", "credit_card", 410, true]]);
+  });
+  it("★ the big banks have logos", () => {
+    for (const [n, d] of [["Chase", "chase.com"], ["Bank of America", "bankofamerica.com"], ["Citi", "citi.com"], ["Ally Bank", "ally.com"], ["Navy Federal Credit Union", "navyfederal.org"], ["Mercury", "mercury.com"]]) expect([n, brandDomain(n)]).toEqual([n, d]);
+  });
+});
+describe("C795 — Settings' bank accounts", () => {
+  const conns = [{ id: "c1", status: "active", institution_name: "Chase", accounts: [{ feed_account_id: "a", kind: "checking", bank_account_id: "ba2", current: 110 }, { feed_account_id: "b", kind: "credit_card", bank_account_id: "ba3", current: 410 }] }];
+  const accts = [{ id: "ba1", type: "checking", current_balance: 50 }, { id: "ba2", type: "checking", current_balance: 0 }, { id: "ba3", type: "credit_card", current_balance: 0 }];
+  it("★★★ a connected account's balance is the bank's, and the totals use it", () => {
+    expect([...connectedBalances(conns).keys()]).toEqual(["ba2", "ba3"]);
+    expect(statementBalanceTotals(withBankBalances(accts, conns))).toEqual({ inBank: 160, owed: 410 });
+    expect(statementBalanceTotals(withBankBalances(accts, []))).toEqual({ inBank: 50, owed: 0 });
+  });
+  it("★★ every row uses the same columns as the heading (minmax(0, …) — a long name can't widen its own row)", () => {
+    const s = readFileSync("src/components/views/SettingsView.jsx", "utf8");
+    const cols = 'gridTemplateColumns:"minmax(0,1.8fr) minmax(0,0.9fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr) 32px"';
+    expect(s.split(cols).length - 1).toBe(2);
+    expect(s).toContain("{liveBalances.has(String(ba.id)) ? (");
+    expect(s).toContain("● Live from {liveBalances.get(String(ba.id)).institution}");
+    expect(s).toContain("statementBalanceTotals(withBankBalances(bankAccounts, bankConnections))");
+  });
+});
+
+// ★ C795 — the transactions list asks the PAYMENTS whether a bill is open, not the flag (§9).
+import { classifyTxn, txnStatus } from "../src/lib/txnPresent.js";
+describe("C795 — open or paid is read from the payments", () => {
+  const bill = { id: "b1", db_entry_id: "b1", vendor: "Roma", amount: 800, gl_code: "6600", gl_name: "Office Supplies", secondary_gl_code: "2000", debit_credit: "debit", status: "posted", payment_status: "paid" };
+  it("★★★ a bill flagged 'paid' that no live payment covers is still OPEN (a part-payment, or a payment later removed)", () => {
+    const cls = classifyTxn(bill, { apCode: "2000", arCode: "1100", settled: new Set() });
+    expect(cls.settleAction).toBe("pay");
+    expect(txnStatus(bill, cls).label).toBe("Open");
+  });
+  it("★★ a bill a live payment covers is paid, whatever its flag says", () => {
+    const cls = classifyTxn({ ...bill, payment_status: null }, { apCode: "2000", arCode: "1100", settled: new Set(["b1"]) });
+    expect(cls.settleAction).toBe(null);
+    expect(txnStatus(bill, cls).label).toBe("Paid");
+  });
+  it("★ without the ledger (no `settled`), the flag is all there is", () => {
+    expect(classifyTxn(bill, { apCode: "2000", arCode: "1100" }).settleAction).toBe(null);
+    expect(classifyTxn({ ...bill, payment_status: null }, { apCode: "2000", arCode: "1100" }).settleAction).toBe("pay");
   });
 });

@@ -47,18 +47,33 @@ export function stackMeter(done = [], open = []) {
   return { answered, total, lines, dollars, pct: total ? Math.round((answered / total) * 100) : 0 };
 }
 
+// "just now" / "12 minutes ago" / "3 hours ago" / "yesterday" / "Nov 27" — or null when there is no time.
+export function agoText(iso, now = Date.now()) {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  const mins = Math.max(0, Math.round((now - t) / 60000));
+  if (mins < 2) return "just now";
+  if (mins < 60) return `${mins} minutes ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} hour${hrs === 1 ? "" : "s"} ago`;
+  if (hrs < 48) return "yesterday";
+  return new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+}
 // "Synced just now" / "Synced 12 minutes ago" / "Synced 3 hours ago" / "Synced yesterday" / "Synced Nov 27".
 export function syncedAgo(iso, now = Date.now()) {
-  if (!iso) return "Not synced yet";
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "Not synced yet";
-  const mins = Math.max(0, Math.round((now - t) / 60000));
-  if (mins < 2) return "Synced just now";
-  if (mins < 60) return `Synced ${mins} minutes ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `Synced ${hrs} hour${hrs === 1 ? "" : "s"} ago`;
-  if (hrs < 48) return "Synced yesterday";
-  return `Synced ${new Date(t).toLocaleDateString([], { month: "short", day: "numeric" })}`;
+  const a = agoText(iso, now);
+  return a ? `Synced ${a}` : "Not synced yet";
+}
+// ★ C795 — the bank card's status: "live" while connections are active and synced in the last day,
+// "attention" when one needs a sign-in, "stale" when nothing has synced for a day or more.
+export function bankFeedStatus(connections = [], now = Date.now()) {
+  const live = (connections || []).filter((c) => c && c.status !== "disconnected");
+  if (!live.length) return null;
+  if (live.some((c) => c.status === "needs_reauth")) return "attention";
+  const last = lastSyncedAt(live);
+  if (!last || now - Date.parse(last) > 24 * 3600000) return "stale";
+  return "live";
 }
 
 // The most recent sync across the live connections.
@@ -104,6 +119,12 @@ export const STACK_COPY = {
 
 export const HOME_SYNC_COPY = {
   title: "Your banks and cards",
+  live: "Live",
+  stale: "Not updated today",
+  attention: "Needs you",
+  updated: (ago) => (ago ? `Updated ${ago}` : "Not synced yet"),
+  readOnly: "Read-only connection through Plaid — nothing can move money, and we never see your password.",
+  kind: { checking: "Checking", savings: "Savings", credit_card: "Credit card" },
   connectTitle: "Connect your bank and cards",
   connectSub: "New transactions come in by themselves — no statements to upload. Read-only: nothing can move money, and we never see your password.",
   addAnother: "+ Add another bank or card",

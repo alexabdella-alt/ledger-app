@@ -84,8 +84,13 @@ export function classifyTxn(inv = {}, { apCode, arCode, settled = null } = {}) {
     const onAR = eq(inv.secondary_gl_code, arCode) || eq(inv.gl_code, arCode);
     // C706 — a purchase of equipment (a non-bank asset) on terms is a bill to pay too
     const assetOnTerms = primaryIsAssetDebit && !bankDebit && !opening && eq(inv.secondary_gl_code, apCode);
-    if (onAP && (isExp || assetOnTerms) && inv.payment_status !== "paid") settleAction = "pay";
-    else if (onAR && isRev && inv.payment_status !== "collected") settleAction = "collect";
+    // ★ C795 — WITH THE LEDGER, THE PAYMENTS DECIDE, NOT THE FLAG (§9): a bill is open until live payments cover
+    // it (`settled`). The flag said "paid" over a bill whose payment was later removed, and a hand-set flag could
+    // say "Paid" over a bill paid only in part. A caller without the ledger (no `settled`) still reads the flag.
+    const paidFlag = settled ? false : inv.payment_status === "paid";
+    const collectedFlag = settled ? false : inv.payment_status === "collected";
+    if (onAP && (isExp || assetOnTerms) && !paidFlag) settleAction = "pay";
+    else if (onAR && isRev && !collectedFlag) settleAction = "collect";
   }
 
   return { settle, inflow, account, settleAction, correction, opening };

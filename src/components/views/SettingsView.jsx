@@ -7,12 +7,15 @@ import LoadFailedNotice from "../LoadFailedNotice";
 import MailChannelSettings from "../MailChannelSettings";
 import BankConnections from "../BankConnections";
 import { glIsRevenue, glIsExpense, glIsBalSheet, glPLType } from "../../lib/gl";
-import { initials, vendorColor, todayLocal } from "../../lib/format";
+import { initials, vendorColor, todayLocal, fmtMoney } from "../../lib/format";
+import { connectedBalances, withBankBalances } from "../../lib/bankFeed";
 import { getAuthHeaders } from "../../lib/supabase";
 import { buildCompanyUpdate } from "../../lib/writeShapes";
 import { glCodeForAccountType, statementBalanceTotals, bankCategoryOptions, dedicatedGlFor } from "../../lib/bankAccounts";
 
 export default function SettingsView() {
+  const { bankConnections } = useERP();   // C795
+  const liveBalances = connectedBalances(bankConnections || []);
   const { BOOKABLE_ACCOUNTS, CHART_OF_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, currentCompany, customCOA, customProjects, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, getAccountByRole, handleBankFile, handleBookInvoice, handleChatSend, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, persistContact, persistContract, persistJournalEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, recurring, recurringNewRec, reportDateFrom, reportDateTo, reportRange, reportType, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, persistBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setLegalTab, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, view, removeBankAccount, loadFailures, navSeat, giveBankAccountOwnCategory, companyDataLoaded, isViewer, userRole } = useERP();
             const draft = settingsDraft || companySettings; const setDraft = setSettingsDraft;
             const saved = settingsSaved; const setSaved = setSettingsSaved;
@@ -201,14 +204,14 @@ export default function SettingsView() {
                   <div style={{fontSize:12,fontWeight:600,color:"var(--sc-gold)",letterSpacing:0.5,marginBottom:16}}>BANK ACCOUNTS</div>
                   {/* C585 — on a phone the six columns stack, so this heading row (which would read as a list of
                       words above unlabelled boxes) is hidden and each box names itself. */}
-                  <div className="sc-hide-narrow" style={{display:"grid",gridTemplateColumns:"2fr 0.9fr 0.8fr 1.3fr 1.2fr auto",gap:10,marginBottom:6,fontSize:10,fontWeight:600,letterSpacing:0.4,color:"var(--sc-text-mut)"}}>
+                  <div className="sc-hide-narrow" style={{display:"grid",gridTemplateColumns:"minmax(0,1.8fr) minmax(0,0.9fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr) 32px",gap:10,marginBottom:6,fontSize:10,fontWeight:600,letterSpacing:0.4,color:"var(--sc-text-mut)"}}>
                     <div>ACCOUNT NAME</div><div>TYPE</div><div>CATEGORY</div><div>BANK</div><div style={{textAlign:"right"}}>CURRENT BALANCE</div><div/>
                   </div>
                   <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:12}}>
                     {bankAccounts.map(ba=>(<React.Fragment key={ba.id}>
-                      <div className="sc-stack-row" style={{display:"grid",gridTemplateColumns:"2fr 0.9fr 0.8fr 1.3fr 1.2fr auto",gap:10,alignItems:"center"}}>
+                      <div className="sc-stack-row" style={{display:"grid",gridTemplateColumns:"minmax(0,1.8fr) minmax(0,0.9fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr) 32px",gap:10,alignItems:"center"}}>
                         <input aria-label="Account name" value={ba.name} onChange={e=>setBankAccounts(prev=>prev.map(b=>b.id===ba.id?{...b,name:e.target.value}:b))}
-                          placeholder="Account name" style={{background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}/>
+                          placeholder="Account name" style={{width:"100%",minWidth:0,boxSizing:"border-box",background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}/>
                         <select aria-label="Account type" value={ba.type} onChange={e=>{
                             const type = e.target.value;
                             // Default the GL to the type's natural account so a card offsets to
@@ -216,22 +219,30 @@ export default function SettingsView() {
                             const glForType = glCodeForAccountType(type, role=>getAccountByRole(role)?.code);
                             setBankAccounts(prev=>prev.map(b=>b.id===ba.id?{...b,type,gl_code:glForType}:b));
                           }}
-                          style={{background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}>
+                          style={{width:"100%",minWidth:0,boxSizing:"border-box",background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}>
                           {["checking","savings","credit_card","loan","other"].map(t=><option key={t} value={t}>{t.replace("_"," ")}</option>)}
                         </select>
                         <select aria-label="Category" value={ba.gl_code} onChange={e=>setBankAccounts(prev=>prev.map(b=>b.id===ba.id?{...b,gl_code:e.target.value}:b))}
-                          style={{background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}>
+                          style={{width:"100%",minWidth:0,boxSizing:"border-box",textOverflow:"ellipsis",background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}>
                           {bankCategoryOptions(BOOKABLE_ACCOUNTS||[], ba.type, ba.gl_code).map(a=><option key={a.code} value={a.code}>{categoryLabel(a.code, a.name, { withCode: false })}</option>)}   {/* C706 — only categories a bank account can be */}
                         </select>
                         <input aria-label="Bank name" value={ba.institution||""} onChange={e=>setBankAccounts(prev=>prev.map(b=>b.id===ba.id?{...b,institution:e.target.value}:b))}
-                          placeholder="Bank name" style={{background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}/>
-                        <div style={{position:"relative"}}>
+                          placeholder="Bank name" style={{width:"100%",minWidth:0,boxSizing:"border-box",background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}/>
+                        {liveBalances.has(String(ba.id)) ? (
+                          /* ★ C795 — a connected account's balance is the bank's, refreshed on every sync — not typed */
+                          <div data-live-balance title={`Updated by ${liveBalances.get(String(ba.id)).institution} on every sync`} style={{minWidth:0,textAlign:"right",padding:"5px 2px",lineHeight:1.25}}>
+                            <div style={{fontFamily:"'DM Mono',monospace",fontSize:12.5,color:"var(--sc-text)",whiteSpace:"nowrap"}}>{fmtMoney(liveBalances.get(String(ba.id)).amount)}{liveBalances.get(String(ba.id)).owed ? " owed" : ""}</div>
+                            <div style={{fontSize:10.5,color:"var(--sc-success)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>● Live from {liveBalances.get(String(ba.id)).institution}</div>
+                          </div>
+                        ) : (
+                        <div style={{position:"relative",minWidth:0}}>
                           <span style={{position:"absolute",left:8,top:"50%",transform:"translateY(-50%)",color:"var(--sc-text-mut)",fontSize:12,pointerEvents:"none"}}>$</span>
                           <input aria-label="Current balance on your statement" type="number" inputMode="decimal" step="0.01" value={ba.current_balance ?? ""}
                             onChange={e=>setBankAccounts(prev=>prev.map(b=>b.id===ba.id?{...b,current_balance:e.target.value}:b))}
                             onBlur={()=>persistBankAccounts && persistBankAccounts()}
-                            placeholder="Balance on your statement" style={{width:"100%",boxSizing:"border-box",background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px 8px 18px",color:"var(--sc-text)",fontSize:12,outline:"none",fontFamily:"'DM Mono',monospace",textAlign:"right"}}/>
+                            placeholder="Balance" style={{width:"100%",minWidth:0,boxSizing:"border-box",background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px 8px 18px",color:"var(--sc-text)",fontSize:12,outline:"none",fontFamily:"'DM Mono',monospace",textAlign:"right"}}/>
                         </div>
+                        )}
                         <button aria-label={`Remove ${ba.name || "this account"}`} title="Remove this account" onClick={async()=>{ const r = await removeBankAccount(ba); if (!r?.ok && r?.error !== "balance") showNotification(`Couldn't remove ${ba.name||"that account"} — nothing was changed.`, "error"); }} style={{background:"transparent",border:"1px solid var(--sc-border-2)",borderRadius:7,padding:"7px 10px",color:"var(--sc-error)",cursor:"pointer",fontSize:13}}>×</button>
                       </div>
                       {/* ★ C713 — an account sharing its category with another can't be checked against its own
@@ -247,8 +258,8 @@ export default function SettingsView() {
                     ))}
                   </div>
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12,paddingTop:10,borderTop:"1px solid var(--sc-surface-2)"}}>
-                    <div style={{fontSize:12,color:"var(--sc-text-2)"}}>In your bank accounts, from the balances you entered{statementBalanceTotals(bankAccounts).owed > 0 && <span> · owed on cards and loans: <span data-owed style={{fontFamily:"'DM Mono',monospace"}}>${statementBalanceTotals(bankAccounts).owed.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}</span></span>}<div style={{fontSize:11,color:"var(--sc-text-mut)",marginTop:2}}>We use these to check your books against what your bank says. The cash figure on Home comes from your books.</div></div>   {/* C462 — §12: a bank's stated balance is the reconciliation target, never the displayed cash on hand */}
-                    <div style={{fontSize:14,fontWeight:700,fontFamily:"'DM Mono',monospace",color:"var(--sc-success)"}}>${statementBalanceTotals(bankAccounts).inBank.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
+                    <div style={{fontSize:12,color:"var(--sc-text-2)"}}>{liveBalances.size ? "In your bank accounts, from your bank and the balances you entered" : "In your bank accounts, from the balances you entered"}{statementBalanceTotals(withBankBalances(bankAccounts, bankConnections)).owed > 0 && <span> · owed on cards and loans: <span data-owed style={{fontFamily:"'DM Mono',monospace"}}>${statementBalanceTotals(withBankBalances(bankAccounts, bankConnections)).owed.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}</span></span>}<div style={{fontSize:11,color:"var(--sc-text-mut)",marginTop:2}}>We use these to check your books against what your bank says. The cash figure on Home comes from your books.</div></div>   {/* C462 — §12: a bank's stated balance is the reconciliation target, never the displayed cash on hand */}
+                    <div style={{fontSize:14,fontWeight:700,fontFamily:"'DM Mono',monospace",color:"var(--sc-success)"}}>${statementBalanceTotals(withBankBalances(bankAccounts, bankConnections)).inBank.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
                   </div>
                   <button onClick={()=>setBankAccounts(prev=>[...prev,{id:Date.now()+Math.random(),name:"",type:"checking",gl_code:getAccountByRole("cash")?.code,institution:"",current_balance:0}])}
                     style={{fontSize:12,background:"transparent",border:"1px dashed var(--sc-border-2)",borderRadius:8,padding:"7px 16px",color:"var(--sc-text-2)",cursor:"pointer"}}>+ Add Bank Account</button>
