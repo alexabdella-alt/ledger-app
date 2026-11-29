@@ -11,6 +11,7 @@ import { downloadCSV } from "../../lib/insights";
 import { sourcePurchaseLive } from "../../lib/depreciation.js";   // C705
 import { vendorGroupKey } from "../../lib/vendorIdentity";
 import { effectiveEstPaid, TAX_PAID_FOUND_COPY } from "../../lib/specialLines";   // C803
+import PlatformPayouts from "../PlatformPayouts";   // C804
 
 export default function TaxView() {
   const { invoices, contacts, currentCompany, setView, showNotification, getAccountByRole, CHART_OF_ACCOUNTS, supabase, setFiledDeadlines, hasAttester, companySettings, saveLegalForm, taxAssets, bankAccounts, filedDeadlinesPrev, cutoffDate, setEstPaidThisYear, estPaidPrevYear, estPaidFound } = useERP();
@@ -287,6 +288,9 @@ export default function TaxView() {
         {assumptions.length > 0 && <div data-tax-assumes style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 12 }}>This assumes {assumptions.join(" and ")} — open “Your tax details” below for a closer figure.</div>}
         {!loadOk && <div style={{ marginTop: 14 }}><LoadFailedNotice what="saved tax figures" table="tax_settings" /></div>}
       </div>
+
+      {/* ★ C804 — platforms that pay net of their fees: add the fees back so income matches their 1099-K (this year, and last year's return) */}
+      <PlatformPayouts years={[year, year - 1]} />
 
       {/* 1099s rise to the top only when something needs filing */}
       {need1099 > 0 && (<>
