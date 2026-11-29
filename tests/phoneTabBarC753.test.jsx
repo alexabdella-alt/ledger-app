@@ -63,8 +63,10 @@ describe("C753 — the owner's tab bar", () => {
   it("★★ the page leaves room above the bar", () => {
     expect(block).toMatch(/body:has\(\.sc-tabbar\) #main-content \.sc-page \{ padding-bottom: calc\(100px \+ env\(safe-area-inset-bottom\)\) !important; \}/);
   });
-  it("★★ Ask is a tab, so the floating bubble steps aside — and the assistant can be closed from inside", () => {
-    expect(block).toMatch(/body:has\(\.sc-tabbar\) \.sc-chat-fab \{ display: none !important; \}/);
+  // C799 — no "Ask" tab any more: the bubble stays on a phone, lifted above the tab bar
+  it("★★ the assistant's bubble sits above the tab bar on a phone — and the assistant can be closed from inside", () => {
+    expect(block).toMatch(/body:has\(\.sc-tabbar\) \.sc-chat-fab \{ bottom: calc\(72px \+ env\(safe-area-inset-bottom\)\) !important; right: 16px !important; \}/);
+    expect(block).not.toMatch(/\.sc-chat-fab \{ display: none/);
     expect(block).toMatch(/\.sc-chat-panel \.sc-chat-close \{ display: flex !important;/);
     expect(app).toMatch(/<button className="sc-chat-close" onClick=\{\(\)=>setChatOpen\(false\)\} aria-label="Close the assistant"/);
     expect(app).toMatch(/<button className="sc-chat-fab"/);

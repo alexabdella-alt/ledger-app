@@ -5,7 +5,7 @@ import {
   ALL_VIEW_IDS, CLIENT_VIEW_IDS, BOOKS_GROUP, SETTINGS_VIEW_IDS,
   namedViews, REVIEW_TOOLS, sectionViewIds, activeNavItem,
   GATED_VIEW_REDIRECT_COPY,
-  MONEY_GROUP, NAV_ACTIONS,
+  MONEY_GROUP,
 } from "../src/lib/nav.js";
 import { heldPayrollCards, matchingCard, PAYROLL_HOLD_PREFIX } from "../src/lib/waitingOnYou.js";
 import { canAttestPeriod } from "../src/lib/signoff.js";
@@ -56,7 +56,7 @@ describe("(2) visibleNav truth table — every view id: an owner, and the Shadow
   it("★ C636 — the owner's menu is four places and Settings (operator, 2026-11-12: brain dead simple)", () => {
     // C313/C314 gave the owner the accountant's eight record rows; C636 folds the lists into ONE
     // row — Money — and adds Ask. The records are still the owner's (next test); only the rows went.
-    expect(navItems(visibleNav(client))).toEqual(["home", "money", "tax", "reports", "ask", "settings"]);   // C729 — Taxes is a main place
+    expect(navItems(visibleNav(client))).toEqual(["home", "money", "reports", "tax", "settings"]);   // C729 — Taxes is a main place
     expect(visibleNav(client).sections.map(s => s.label)).toEqual([null, null]);
   });
 
@@ -133,7 +133,7 @@ describe("(2) visibleNav truth table — every view id: an owner, and the Shadow
     // A nav row the guard then refuses is worse than no row: it teaches you that
     // clicking is how you find out. Both seats, every row.
     for (const opts of [client, reviewer, { ...reviewer, isPlatformAdmin: true }])
-      for (const v of sectionViewIds(visibleNav(opts).sections).filter((x) => !NAV_ACTIONS.includes(x)))   // C636 — "Ask" opens the assistant
+      for (const v of sectionViewIds(visibleNav(opts).sections))   // C636 — "Ask" opens the assistant
         expect([opts.role, v, canSeeView(v, opts)]).toEqual([opts.role, v, true]);
   });
 

@@ -17,7 +17,7 @@ export default function OwnerTabBar({ items = [], activeId = null, onGo, badgeFo
   return createPortal(
     <nav aria-label="Main menu" className="sc-tabbar">
       {items.map(([id, label]) => {
-        const active = id === "ask" ? chatOpen : (activeId === id && !chatOpen);
+        const active = activeId === id && !chatOpen;
         const badge = badgeFor(id);
         return (
           <button key={id} type="button" data-tab={id} aria-current={active ? "page" : undefined}

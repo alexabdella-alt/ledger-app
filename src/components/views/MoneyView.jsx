@@ -1,7 +1,7 @@
 import React from "react";
 import { useERP } from "../ERPContext";
 import { fmtMoney } from "../../lib/format";
-import { glAccountBalance, openPayablesGL, openReceivablesGL } from "../../lib/reports";
+import { glAccountBalance, openPayablesGL, openReceivablesGL, cardBalanceOwed } from "../../lib/reports";
 import { moneySummary, moneyLinks, MONEY_PAGE_COPY } from "../../lib/moneyPage";
 import BooksView from "./BooksView";
 import Icon from "../Icon";
@@ -15,7 +15,8 @@ import Icon from "../Icon";
 // list as its own screen.
 // ═════════════════════════════════════════════════════════════════════════════
 export default function MoneyView() {
-  const { invoices, contacts, docLibrary, getAccountByRole, setView, booksFilter, setBooksFilter, setVendorFilter, setChatOpen, setSendInvoiceDraftState, isViewer } = useERP();
+  const { invoices, contacts, docLibrary, getAccountByRole, setView, booksFilter, setBooksFilter, setVendorFilter, setChatOpen, setSendInvoiceDraftState, isViewer, bankAccounts } = useERP();
+  const hasCard = (bankAccounts || []).some((b) => b && b.type === "credit_card");   // C799 — the card figure only when there is a card
   const apCode = getAccountByRole?.("accounts_payable")?.code;
   const arCode = getAccountByRole?.("accounts_receivable")?.code;
   const summary = moneySummary({
@@ -23,6 +24,7 @@ export default function MoneyView() {
     billsOpen: openPayablesGL(invoices || [], apCode).length,
     owed: arCode ? glAccountBalance(arCode, invoices || []) : 0,
     invoicesOpen: openReceivablesGL(invoices || [], arCode).length,
+    onCards: hasCard ? cardBalanceOwed(invoices || [], bankAccounts || []) : null,
   });
   const links = moneyLinks({ contacts, docs: docLibrary });
   const pick = (filter) => { setVendorFilter && setVendorFilter("all"); setBooksFilter && setBooksFilter(booksFilter === filter ? "all" : filter); };
@@ -31,7 +33,7 @@ export default function MoneyView() {
     <div>
       <div style={{ marginBottom: 18, display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
         <div>
-          <h1 style={{ fontSize: 28, fontWeight: 600, margin: 0, letterSpacing: -0.5 }}>Money</h1>
+          <h1 style={{ fontSize: 28, fontWeight: 600, margin: 0, letterSpacing: -0.5 }}>Transactions</h1>
           <div style={{ fontSize: 13, color: "var(--sc-text-2)", marginTop: 6 }}>{MONEY_PAGE_COPY.intro}</div>
         </div>
         {isViewer ? <div data-view-only style={{ fontSize: 12, color: "var(--sc-text-2)", maxWidth: 260 }}>You have view-only access — you can see everything here; the owner or an admin records payments and sends invoices.</div> : <button data-money-send-invoice onClick={() => setView("send-invoice")}
@@ -58,7 +60,14 @@ export default function MoneyView() {
 
       <div data-money-summary style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12, marginBottom: 18 }}>
         {summary.map((s) => {
-          const on = booksFilter === s.filter;
+          const on = s.filter != null && booksFilter === s.filter;
+          if (s.filter == null) return (   // C799 — the card figure says what's owed; it isn't a filter on this list
+            <div key={s.label} data-money-figure="cards" style={{ background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 14, padding: "14px 18px" }}>
+              <div style={{ fontSize: 12, color: "var(--sc-text-2)" }}>{s.label}</div>
+              <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: "var(--sc-text)", fontFamily: "'DM Mono', monospace" }}>{s.figure}</div>
+              <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 2 }}>{s.sub}</div>
+            </div>
+          );
           return (
             <button key={s.filter} data-money-figure={s.filter} onClick={() => pick(s.filter)} aria-pressed={on}
               style={{ textAlign: "left", background: on ? "var(--sc-gold-soft)" : "var(--sc-surface)", border: `1px solid ${on ? "var(--sc-gold)" : "var(--sc-border)"}`, borderRadius: 14, padding: "14px 18px", cursor: "pointer", fontFamily: "var(--sc-font-ui)" }}>

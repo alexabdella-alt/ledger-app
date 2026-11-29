@@ -7,7 +7,7 @@ import { visibleNav, navRedirect } from "../src/lib/nav.js";
 describe("C758 — who sits in the cockpit", () => {
   it("★★★ an admin teammate gets the owner's menu (Home · Money · Taxes · Reports · Ask)", () => {
     const nav = visibleNav({ role: "admin" });
-    expect(nav.sections.find((s) => s.id === "main").items.map(([id]) => id)).toEqual(["home", "money", "tax", "reports", "ask"]);
+    expect(nav.sections.find((s) => s.id === "main").items.map(([id]) => id)).toEqual(["home", "money", "reports", "tax"]);
   });
   it("★★ and a workbench link sends them Home, like any owner", () => {
     expect(navRedirect("review", { role: "admin" })).toBe("home");
@@ -18,11 +18,11 @@ describe("C758 — who sits in the cockpit", () => {
   it("★★★ no one sits in a separate accountant view — not the accountant role, not the Shadow team", () => {
     // C794 — isReviewerSeat / REVIEWER_SEAT_ROLES are deleted; the menu reports no seat at all.
     for (const opts of [{ role: "accountant" }, { role: "admin" }, { role: "owner", isPlatformAdmin: true }]) expect(Object.keys(visibleNav(opts)).sort()).toEqual(["sections", "viewIds"]);
-    expect(visibleNav({ role: "accountant" }).sections.find((x) => x.id === "main").items.map(([id]) => id)).toEqual(["home", "money", "tax", "reports", "ask"]);
+    expect(visibleNav({ role: "accountant" }).sections.find((x) => x.id === "main").items.map(([id]) => id)).toEqual(["home", "money", "reports", "tax"]);
   });
   it("★★★ the Shadow team: the owner's menu plus 'Team queue' and 'Admin', and any screen opens", () => {
     const nav = visibleNav({ role: "owner", isPlatformAdmin: true });
-    expect(nav.sections.flatMap((x) => x.items.map(([id]) => id))).toEqual(["home", "money", "tax", "reports", "ask", "settings", "review", "admin"]);
+    expect(nav.sections.flatMap((x) => x.items.map(([id]) => id))).toEqual(["home", "money", "reports", "tax", "settings", "review", "admin"]);
     expect(nav.sections.find((x) => x.id === "admin").items).toEqual([["review", "Team queue"], ["admin", "Admin"]]);
     for (const v of ["review", "bank", "recon", "matching", "payroll", "admin", "books"]) expect([v, navRedirect(v, { role: "owner", isPlatformAdmin: true })]).toEqual([v, null]);
     expect(navRedirect("admin", { role: "owner" })).toBe("home");

@@ -10594,7 +10594,6 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
             // tab's rule wins because it is the predictable one: the row says Transactions,
             // you get transactions.
             const go = (id) => {
-              if (id === "ask") { setChatOpen(true); return; }   // C636 — Ask opens the assistant
               setVendorFilter("all");
               if (id === "books:contracts") { setBooksFilter("contracts"); setView("books"); return; }
               if (id === "books") { setBooksFilter("all"); setView("books"); return; }
@@ -10603,7 +10602,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
             // ★ C756 — on an owner's phone the main places are a tab bar rendered into <body>
             // (components/OwnerTabBar.jsx), above the page; a tap on a tab closes the assistant.
             const mainItems = (navSeat.sections.find((sec) => sec.id === "main") || { items: [] }).items;
-            const tabGo = (id) => { if (id === "ask") { setChatOpen((o) => !o); return; } setChatOpen(false); go(id); };
+            const tabGo = (id) => { setChatOpen(false); go(id); };   // C799 — no "Ask" tab: the ✦ button opens the assistant
             return (<>
               <OwnerTabBar items={mainItems} activeId={active} onGo={tabGo} badgeFor={badgeFor} chatOpen={chatOpen} />
               <nav aria-label="Main" className="sc-sidenav sc-owner-nav" style={{ width:212, flexShrink:0, background:"var(--sc-surface)", borderRight:"1px solid var(--sc-border)", overflowY:"auto", padding:"14px 0 24px" }}>

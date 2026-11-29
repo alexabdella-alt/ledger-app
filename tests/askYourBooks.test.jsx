@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { renderViewHtml, VIEW_CONTEXT } from "./helpers/renderView.jsx";
 import { POPULATED } from "./helpers/populatedFixture.js";
 import DashboardView from "../src/components/views/DashboardView.jsx";
-import { visibleNav, NAV_ACTIONS } from "../src/lib/nav.js";
+import { visibleNav } from "../src/lib/nav.js";
 
 const rows = (nav) => nav.sections.flatMap((s) => s.items.map(([id]) => id));
 
@@ -17,10 +17,10 @@ describe("Ask your books", () => {
       expect(html).not.toContain('aria-label="Ask about your books"');
     }
   });
-  it("★ is a menu row for the owner AND the accountant, and it opens the assistant", () => {
-    expect(rows(visibleNav({ role: "owner" }))).toContain("ask");
-    expect(rows(visibleNav({ role: "accountant" }))).toContain("ask");
-    expect(NAV_ACTIONS).toContain("ask");
-    expect(fs.readFileSync("src/App.jsx", "utf8")).toMatch(/if \(id === "ask"\) \{ setChatOpen\(true\); return; \}/);
+  // ★ C799 — operator: "no 'ask' — that is clearly just the bot on any of the pages". Not a menu row; the ✦ button is on every page.
+  it("★ is not a menu row; the ✦ button opens the assistant on every page", () => {
+    expect(rows(visibleNav({ role: "owner" }))).not.toContain("ask");
+    expect(rows(visibleNav({ role: "owner", isPlatformAdmin: true }))).not.toContain("ask");
+    expect(fs.readFileSync("src/App.jsx", "utf8")).toMatch(/<button className="sc-chat-fab" aria-label=\{chatOpen \? "Close the assistant" : "Open the assistant"\}/);
   });
 });

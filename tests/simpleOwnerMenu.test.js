@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { visibleNav, activeNavItem, canSeeView, MONEY_GROUP, NAV_ACTIONS } from "../src/lib/nav.js";
+import { visibleNav, activeNavItem, canSeeView, MONEY_GROUP } from "../src/lib/nav.js";
 import { moneySummary, moneyLinks, OWNER_MONEY_FILTERS, MONEY_PAGE_COPY } from "../src/lib/moneyPage";
 import BooksView from "../src/components/views/BooksView.jsx";
 import { renderViewHtml } from "./helpers/renderView.jsx";
@@ -12,9 +12,9 @@ const rows = (nav) => nav.sections.flatMap((s) => s.items.map(([id]) => id));
 
 describe("the owner's menu", () => {
   it("★ is five places and Settings (C729 — Taxes joined the main menu)", () => {
-    expect(rows(visibleNav(owner))).toEqual(["home", "money", "tax", "reports", "ask", "settings"]);
+    expect(rows(visibleNav(owner))).toEqual(["home", "money", "reports", "tax", "settings"]);
     // standing on Taxes doesn't open the Settings rows
-    expect(rows(visibleNav({ ...owner, inSettings: true, currentView: "tax" }))).toEqual(["home", "money", "tax", "reports", "ask", "settings"]);
+    expect(rows(visibleNav({ ...owner, inSettings: true, currentView: "tax" }))).toEqual(["home", "money", "reports", "tax", "settings"]);
   });
   it("★ every list the old menu had is still openable, and opening it highlights Money", () => {
     for (const v of ["books", "ap", "ar", "customers", "vendors", "docs", "send-invoice"]) {
@@ -23,7 +23,7 @@ describe("the owner's menu", () => {
     }
   });
   it("★ C792 — the accountant role gets the owner's menu (there is no accountant view)", () => {
-    expect(rows(visibleNav({ role: "accountant" }))).toEqual(["home", "money", "tax", "reports", "ask", "settings"]);
+    expect(rows(visibleNav({ role: "accountant" }))).toEqual(["home", "money", "reports", "tax", "settings"]);
   });
   it("★ in Settings, the owner sees four rows (C638; C729 — Taxes moved to the main menu; C771 — Plan & billing) — and every setup page is still openable", () => {
     const r = rows(visibleNav({ ...owner, inSettings: true }));
@@ -39,21 +39,31 @@ describe("the owner's menu", () => {
     expect(r).toContain("settings-more");
     expect(r).not.toContain("coa");
   });
-  it("★ Ask is an action that opens the assistant, not a page", () => {
-    expect(NAV_ACTIONS).toEqual(["ask"]);
+  // ★ C799 — "order the sidebar as home, transactions (instead of money), reports, taxes. no 'ask'"
+  it("★ the menu reads Home · Transactions · Reports · Taxes, and Transactions is the Money page", () => {
+    expect(visibleNav(owner).sections.find((s) => s.id === "main").items).toEqual([["home", "Home"], ["money", "Transactions"], ["reports", "Reports"], ["tax", "Taxes"]]);
     const app = readFileSync("src/App.jsx", "utf8");
-    expect(app).toMatch(/const go = \(id\) => \{\s*\n\s*if \(id === "ask"\) \{ setChatOpen\(true\); return; \}/);
+    expect(app).not.toMatch(/id === "ask"/);
     expect(app).toMatch(/\{view==="money" && <MoneyView \/>\}/);
+    expect(readFileSync("src/components/views/MoneyView.jsx", "utf8")).toContain(">Transactions</h1>");
   });
 });
 
 describe("the Money page is one list (C637)", () => {
-  it("★ two figures that set the list's filter, in plain words", () => {
+  // ★ C799 — "saying I owe $0 might be a tiny bit misleading since we owe on the credit card": each figure says what it counts
+  it("★ the figures in plain words: unpaid bills from vendors, the credit cards (when there is one), owed to you", () => {
     const [owe, owed] = moneySummary({ owe: 4306, billsOpen: 2, owed: 1086.25, invoicesOpen: 1 });
-    expect([owe.filter, owe.label, owe.figure, owe.sub]).toEqual(["unpaid", "You owe", "$4,306.00", "2 bills to pay"]);
+    expect([owe.filter, owe.label, owe.figure, owe.sub]).toEqual(["unpaid", "Unpaid bills", "$4,306.00", "2 bills from vendors to pay"]);
     expect([owed.filter, owed.label, owed.figure, owed.sub]).toEqual(["owed", "Owed to you", "$1,086.25", "1 invoice not paid yet"]);
     const [z1, z2] = moneySummary({});
-    expect([z1.sub, z2.sub]).toEqual(["All paid up", "Nothing outstanding"]);
+    expect([z1.sub, z2.sub]).toEqual(["No bills from vendors waiting", "Nothing outstanding"]);
+    const withCard = moneySummary({ owe: 0, onCards: 410 });
+    expect(withCard.map((x) => x.label)).toEqual(["Unpaid bills", "Credit cards", "Owed to you"]);
+    expect(withCard[1]).toMatchObject({ filter: null, figure: "$410.00", sub: "What you owe the card company" });
+    expect(moneySummary({ onCards: 0 })[1].sub).toBe("Nothing owed on your cards");
+    expect(moneySummary({}).map((x) => x.label)).toEqual(["Unpaid bills", "Owed to you"]);   // no card, no card figure
+    const v = readFileSync("src/components/views/MoneyView.jsx", "utf8");
+    expect(v).toContain("onCards: hasCard ? cardBalanceOwed(invoices || [], bankAccounts || []) : null,");   // the same figure as Home
   });
 
   it("★ the owner's filters are named the way an owner would", () => {

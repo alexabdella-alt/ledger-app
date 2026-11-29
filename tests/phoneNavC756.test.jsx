@@ -11,7 +11,8 @@ const { default: OwnerTabBar } = await import("../src/components/OwnerTabBar.jsx
 
 const app = readFileSync("src/App.jsx", "utf8");
 const css = readFileSync("src/styles.css", "utf8");
-const ITEMS = [["home", "Home"], ["money", "Money"], ["tax", "Taxes"], ["reports", "Reports"], ["ask", "Ask"]];
+import { CLIENT_NAV_SECTIONS } from "../src/lib/nav.js";
+const ITEMS = CLIENT_NAV_SECTIONS.find((x) => x.id === "main").items;   // C799 — the menu itself: Home · Transactions · Reports · Taxes
 const render = (props) => {
   globalThis.document = globalThis.document || { body: {} };
   return renderToString(<OwnerTabBar items={ITEMS} onGo={() => {}} {...props} />).replace(/<!-- -->/g, "");
@@ -25,23 +26,23 @@ describe("C756 — the tab bar is its own layer", () => {
     expect(app).toContain("<OwnerTabBar items={mainItems} activeId={active} onGo={tabGo} badgeFor={badgeFor} chatOpen={chatOpen} />");   // C794 — for everyone
     expect(app).not.toMatch(/isReviewerSeat && <OwnerTabBar/);
   });
-  it("★★ five tabs, icon over name; the page you're on is marked", () => {
+  it("★★ four tabs (C799 — no Ask), icon over name; the page you're on is marked", () => {
     const h = render({ activeId: "money" });
     for (const [id, label] of ITEMS) { expect(h).toContain(`data-tab="${id}"`); expect(h).toContain(`>${label}</span>`); }
-    expect((h.match(/class="sc-navicon"/g) || []).length).toBe(5);
+    expect((h.match(/class="sc-navicon"/g) || []).length).toBe(4);
     expect(h).toMatch(/data-tab="money" aria-current="page" class="sc-tab active"/);
     expect((h.match(/aria-current="page"/g) || []).length).toBe(1);
   });
-  it("★★ with the assistant open, Ask is the marked tab", () => {
+  it("★★ with the assistant open, no tab is marked (the assistant is over the page)", () => {
     const h = render({ activeId: "money", chatOpen: true });
-    expect(h).toMatch(/data-tab="ask" aria-current="page" class="sc-tab active"/);
-    expect(h).not.toMatch(/data-tab="money" aria-current/);
+    expect(h).not.toMatch(/aria-current="page"/);
+    expect(h).not.toContain('data-tab="ask"');
   });
   it("★ a count rides on its tab", () => {
     expect(render({ badgeFor: (id) => (id === "money" ? 4 : null) })).toMatch(/data-tab="money"[^]*?<span class="sc-tabbadge">4<\/span>/);
   });
-  it("★★ Ask opens and closes the assistant; any other tab closes it and goes there", () => {
-    expect(app).toContain('const tabGo = (id) => { if (id === "ask") { setChatOpen((o) => !o); return; } setChatOpen(false); go(id); };');
+  it("★★ a tab closes the assistant and goes there (C799 — the ✦ button opens it)", () => {
+    expect(app).toContain("const tabGo = (id) => { setChatOpen(false); go(id); };");
   });
   it("★★★ at phone width: fixed to the bottom, above the page, and the page leaves room for it", () => {
     expect(css).toMatch(/\.sc-tabbar \{ display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1050; transform: translateZ\(0\);/);

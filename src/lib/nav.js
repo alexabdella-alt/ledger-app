@@ -38,7 +38,9 @@ export const BOOKS_GROUP = [
 // assistant and from links.
 export const CLIENT_NAV_SECTIONS = [
   // C729 — Taxes is one of the owner's main places, not a Settings row (operator: "should taxes be on the main page")
-  { id: "main", label: null, items: [["home", "Home"], ["money", "Money"], ["tax", "Taxes"], ["reports", "Reports"], ["ask", "Ask"]] },
+  // ★ C799 — operator, 2026-11-29: "order the sidebar as home, transactions (instead of money), reports, taxes. no 'ask'
+  // — that is clearly just the bot on any of the pages." The assistant is the ✦ button on every page (phones too).
+  { id: "main", label: null, items: [["home", "Home"], ["money", "Transactions"], ["reports", "Reports"], ["tax", "Taxes"]] },
   { id: "settings-entry", label: null, items: [["settings", "Settings"]] },
 ];
 // ★ C638 — THE OWNER'S SETTINGS: FOUR ROWS, NOT TEN. "Your business", "Team", "Taxes", and one
@@ -47,8 +49,7 @@ export const CLIENT_NAV_SECTIONS = [
 export const OWNER_SETTINGS_ITEMS = [["settings", "Your business"], ["team", "Team"], ["billing", "Plan & billing"], ["settings-more", "More settings"]];   // C771 — Plan & billing   // C729 — Taxes moved to the main menu
 // The pages "More settings" opens — a client standing on any of them sees "More settings" highlighted.
 export const MORE_SETTINGS_GROUP = ["settings-more", "coa", "opening-balances", "rules", "recurring", "audit", "onboard", "legal"];
-// Rows that are ACTIONS, not pages: "Ask" opens the assistant beside whatever you are on.
-export const NAV_ACTIONS = ["ask"];
+// C799 — no menu row is an action any more ("Ask" left the menu; the ✦ button opens the assistant on every page).
 // The lists the Money page opens — a client standing on any of them sees "Money" highlighted.
 export const MONEY_GROUP = ["money", "books", "ap", "ar", "customers", "vendors", "docs", "send-invoice", "detail", "add", "contracts"];
 
@@ -75,7 +76,8 @@ export const NAV_SECTION_SETTINGS = { id: "settings", label: "Settings", items: 
 // a route id ("Opened recon"). Rowless views carry their own name; an unknown id is null.
 const ROWLESS_LABELS = { "settings-more": "More settings", ask: "Ask", dashboard: "Home", "send-invoice": "Send Invoice", detail: "the transaction", legal: "Legal" };
 // The lists Money opens, by the names their pages carry.
-const LIST_LABELS = [["books", "Transactions"], ["ap", "Bills to pay"], ["ar", "Money owed to you"], ["customers", "Customers"], ["vendors", "Vendors"], ["docs", "Documents"]];
+// C799 — the list is "All transactions": "Transactions" is the menu row (the page) now
+const LIST_LABELS = [["books", "All transactions"],["ap", "Bills to pay"], ["ar", "Money owed to you"], ["customers", "Customers"], ["vendors", "Vendors"], ["docs", "Documents"]];
 // Every screen with a name, as [viewId, label] — read by `viewLabel` and by the assistant's "open X" (chatNav).
 export function namedViews() {
   return [...CLIENT_NAV_SECTIONS, NAV_SECTION_ADMIN, NAV_SECTION_SETTINGS].flatMap((s) => s.items).concat(LIST_LABELS, REVIEW_TOOLS);

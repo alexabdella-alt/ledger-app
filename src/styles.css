@@ -341,7 +341,8 @@ button:not(:disabled):active { transform: translateY(1px) scale(0.99); }
   .sc-tabbadge { position: absolute; top: 4px; left: calc(50% + 7px); background: var(--sc-warning); color: var(--sc-on-accent);
     font-size: 10px; font-weight: 700; border-radius: 20px; padding: 1px 6px; line-height: 1.4; }
   body:has(.sc-tabbar) #main-content .sc-page { padding-bottom: calc(100px + env(safe-area-inset-bottom)) !important; }
-  body:has(.sc-tabbar) .sc-chat-fab { display: none !important; }
+  /* C799 — no "Ask" tab any more: the assistant's button stays on a phone, just above the tab bar */
+  body:has(.sc-tabbar) .sc-chat-fab { bottom: calc(72px + env(safe-area-inset-bottom)) !important; right: 16px !important; }
 
   /* Money's Documents · Vendors · Customers: one compact row of three on a phone, not three tall cards */
   .sc-page [data-money-links] { grid-template-columns: repeat(3, 1fr) !important; gap: 8px !important; }

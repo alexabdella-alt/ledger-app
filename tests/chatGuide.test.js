@@ -2,12 +2,12 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "fs";
 import path from "path";
 import { resolveChatView } from "../src/lib/chatNav.js";
-import { namedViews, NAV_SECTION_SETTINGS, NAV_ACTIONS, SETTINGS_VIEW_IDS, visibleNav } from "../src/lib/nav.js";
+import { namedViews, NAV_SECTION_SETTINGS, SETTINGS_VIEW_IDS, visibleNav } from "../src/lib/nav.js";
 import { PROFILES } from "../supabase/functions/ai-proxy/aiProfiles.js";
 
 // C794 — one app for everyone: the owner's menu and the lists Money opens (the accountant's sidebar is gone).
 const ownerIds = visibleNav({ role: "owner", inSettings: true }).viewIds;
-const sidebar = namedViews().filter(([id]) => ownerIds.includes(id) && !NAV_ACTIONS.includes(id) && !SETTINGS_VIEW_IDS.includes(id));   // C731 — "Ask" opens the chat itself; it is not a screen
+const sidebar = namedViews().filter(([id]) => ownerIds.includes(id) && !SETTINGS_VIEW_IDS.includes(id));   // C799 — no "Ask" row any more
 const settings = NAV_SECTION_SETTINGS.items;
 const prompt = PROFILES["chat-brain"].system;
 
@@ -26,7 +26,8 @@ describe("C572 — the chat opens the right screen", () => {
   });
   it("Transactions keeps its filters; contracts open the Contracts screen (C794 — no longer a Transactions filter)", () => {
     expect(resolveChatView("books", "revenue")).toEqual({ target: "books", booksFilter: "revenue" });
-    expect(resolveChatView("transactions")).toEqual({ target: "books", booksFilter: "all" });
+    expect(resolveChatView("transactions").target).toBe("money");   // C799 — the menu row (the page that holds the list)
+    expect(resolveChatView("all transactions")).toEqual({ target: "books", booksFilter: "all" });
     expect(resolveChatView("expenses")).toEqual({ target: "books", booksFilter: "expenses" });
     expect(resolveChatView("contracts").target).toBe("contracts");
   });
