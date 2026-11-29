@@ -54,8 +54,8 @@ export default function BankConnections() {
         </div>
       ))}
       <div style={{ display: "flex", gap: 8, marginTop: conns.length ? 10 : 0, flexWrap: "wrap" }}>
-        {canManage && <button data-bank-connect onClick={() => connectBank()} disabled={bankFeedBusy} style={btn(true)}>{bankFeedBusy ? BANK_FEED_COPY.connecting : BANK_FEED_COPY.connect}</button>}
-        {conns.some((c) => c.status === "active") && <button data-bank-sync onClick={() => syncBankFeeds({ quiet: false })} disabled={bankFeedBusy} style={btn(false)}>{bankFeedBusy ? BANK_FEED_COPY.syncing : BANK_FEED_COPY.syncNow}</button>}
+        {canManage && <button data-bank-connect onClick={() => connectBank()} disabled={bankFeedBusy} style={btn(true)}>{bankFeedBusy === "connect" ? BANK_FEED_COPY.connecting : BANK_FEED_COPY.connect}</button>}
+        {conns.some((c) => c.status === "active") && <button data-bank-sync onClick={() => syncBankFeeds({ quiet: false })} disabled={bankFeedBusy} style={btn(false)}>{bankFeedBusy === "sync" ? BANK_FEED_COPY.syncing : BANK_FEED_COPY.syncNow}</button>}
       </div>
       {!canManage && <div style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 10 }}>{BANK_FEED_COPY.viewOnly}</div>}
     </div>

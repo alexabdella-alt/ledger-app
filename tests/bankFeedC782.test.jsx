@@ -200,6 +200,13 @@ describe("C782 — the Settings section", () => {
     expect(h).toContain("data-bank-reconnect");
     expect(h).not.toContain("data-bank-sync");   // nothing active to sync
   });
+  it("★★ while a sync runs, only Sync says so — Connect stays its own word (both wait)", () => {
+    const h = renderViewHtml(BankConnections, { ...base, bankFeedBusy: "sync", bankConnections: [{ id: "c1", institution_name: "Chase", status: "active", accounts: [] }] }).replace(/&#x27;/g, "'");
+    expect(h).toContain("Syncing…");
+    expect(h).toContain("Connect a bank or card");
+    expect(h).not.toContain("Connecting…");
+    expect((h.match(/disabled=""/g) || []).length).toBeGreaterThanOrEqual(2);
+  });
   it("★ an accountant can sync but not connect or disconnect", () => {
     const h = renderViewHtml(BankConnections, { ...base, isOwner: false, isAdmin: false, bankConnections: [{ id: "c1", institution_name: "Chase", status: "active", accounts: [] }] });
     expect(h).toContain("data-bank-sync");

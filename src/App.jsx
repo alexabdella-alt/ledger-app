@@ -7946,7 +7946,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   const BANK_FEED_URL = AI_PROXY_URL.replace(/\/ai-proxy$/, "/bank-feed");
   const [bankConnections, setBankConnections] = useState([]);
   const [bankFeedConfigured, setBankFeedConfigured] = useState(null);   // null = not asked yet
-  const [bankFeedBusy, setBankFeedBusy] = useState(false);
+  const [bankFeedBusy, setBankFeedBusy] = useState(false);   // false, or what is running: "sync" | "connect" | "reconnect" | "disconnect" — each button names only its own work
   const bankFeedSyncingRef = useRef(false);
   const callBankFeed = async (action, extra = {}) => {
     if (!currentCompany?.id) return { error: "no_company" };
@@ -8025,7 +8025,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
 
   const syncBankFeeds = async ({ quiet = false, extraAccounts = [] } = {}) => {
     if (bankFeedSyncingRef.current || !currentCompany?.id || isViewer || trialLocked) return;
-    bankFeedSyncingRef.current = true; setBankFeedBusy(true);
+    bankFeedSyncingRef.current = true; setBankFeedBusy("sync");
     try {
       const r = await callBankFeed("sync");
       if (r.error) { if (!quiet && r.error !== "not_configured") showNotification(r.message || "Couldn't sync your bank just now — please try again.", "error"); return; }
@@ -8050,7 +8050,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
 
   const connectBank = async () => {
     if (trialLocked) { showNotification(readOnlyCopy(billingNow, "a new bank can't be connected"), "error"); return; }
-    setBankFeedBusy(true);
+    setBankFeedBusy("connect");
     try {
       const t = await callBankFeed("link_token");
       if (!t.linkToken) { showNotification(t.message || "Couldn't start connecting — please try again.", "error"); return; }
@@ -8071,7 +8071,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     } finally { setBankFeedBusy(false); }
   };
   const reconnectBank = async (connectionId) => {
-    setBankFeedBusy(true);
+    setBankFeedBusy("reconnect");
     try {
       const t = await callBankFeed("link_token", { connectionId });
       if (!t.linkToken) { showNotification(t.message || "Couldn't start — please try again.", "error"); return; }
@@ -8087,7 +8087,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   const disconnectBank = async (connectionId) => {
     const c = bankConnections.find((x) => x.id === connectionId);
     if (typeof window !== "undefined" && !window.confirm(BANK_FEED_COPY.disconnectConfirm(c?.institution_name))) return;
-    setBankFeedBusy(true);
+    setBankFeedBusy("disconnect");
     try {
       const r = await callBankFeed("disconnect", { connectionId });
       if (r.error) { showNotification(r.message || "Couldn't disconnect just now — please try again.", "error"); return; }
