@@ -8,36 +8,28 @@
 // (`low_confidence` — never a line it couldn't match to a bill, C641's rule) go to the owner first, as
 // ONE short list on Home, GROUPED BY VENDOR — six McDonald's charges are one answer — with our best
 // guess already picked. Saving books each line under the chosen category against the account it came
-// from and saves a rule for the vendor, so it is never asked again. A line the owner leaves for a
-// week goes to our team (it was always in the team's queue; after the week it is theirs to finish).
-// Pure.
+// from and saves a rule for the vendor, so it is never asked again.
+//
+// ★★ C786 — THE OWNER ALWAYS ANSWERS (operator: "they should always have to answer unless it's a product
+// misunderstanding or accounting question for me specifically"). No hand-off after a week: a line stays
+// the owner's until they answer it — or choose "Not sure — ask our team", which marks it `asked_team`
+// and only then puts it in the team's queue. Pure.
 // ═════════════════════════════════════════════════════════════════════════════
 import { ownerAnswerableLines } from "./statementQuestions.js";
 import { glIsExpense, glIsRevenue } from "./gl.js";
 
-export const OWNER_FIRST_DAYS = 7;
 export const PERSONAL_CHOICE = "personal";   // money the owner took out — Owner's Draw, never spending
-export const LEAVE_CHOICE = "";              // not sure — leave it for our team
+export const LEAVE_CHOICE = "";              // undecided — stays on the owner's list
+export const ASK_TEAM_CHOICE = "team";       // the owner asks our team — the only way a line reaches the team's queue
+export const ASKED_TEAM_REASON = "asked_team";
 
-const DAY = 86400000;
 const vkey = (s) => String(s || "").toLowerCase().replace(/\d+/g, "").replace(/[^a-z]/g, "");
-
-// Still the owner's to answer? Asked less than a week ago (no date → yes: it was just asked).
-export function ownerStillAsked(e, now = Date.now(), days = OWNER_FIRST_DAYS) {
-  const t = Date.parse(e && e.created_at || "");
-  return !Number.isFinite(t) || now - t < days * DAY;
-}
-export function ownerAskedUntil(e, days = OWNER_FIRST_DAYS) {
-  const t = Date.parse(e && e.created_at || "");
-  return Number.isFinite(t) ? new Date(t + days * DAY) : null;
-}
 
 // The lines to ask the owner about, grouped by vendor, money direction and account; newest group first.
 // Each: { key, vendor, moneyIn, accountId, lines, total, count, first, last, guess }.
-export function ownerLineGroups(exceptions = [], { now = Date.now(), chart = [] } = {}) {
+export function ownerLineGroups(exceptions = [], { chart = [] } = {}) {
   const groups = new Map();
   for (const e of ownerAnswerableLines(exceptions)) {
-    if (!ownerStillAsked(e, now)) continue;
     const amt = Number(e.amount) || 0;
     if (!amt) continue;
     const moneyIn = amt > 0;
@@ -68,10 +60,11 @@ export function categoryChoices(chart = [], moneyIn = false) {
 // PERSONAL_CHOICE | LEAVE_CHOICE. Personal needs the Owner's Draw account; without it the group waits.
 export function ownerLinePlan(groups = [], answers = {}, { chart = [], drawAccount = null } = {}) {
   const name = (code) => (chart || []).find((a) => String(a.code) === String(code))?.name || null;
-  const book = [], rules = [];
+  const book = [], rules = [], askTeam = [];
   let left = 0;
   for (const g of groups || []) {
     const a = Object.prototype.hasOwnProperty.call(answers, g.key) ? answers[g.key] : (g.guess || LEAVE_CHOICE);
+    if (a === ASK_TEAM_CHOICE) { askTeam.push(...g.lines); continue; }
     let code = null, nm = null;
     if (a === PERSONAL_CHOICE && !g.moneyIn && drawAccount) { code = String(drawAccount.code); nm = drawAccount.name; }
     else if (a && a !== PERSONAL_CHOICE && name(a)) { code = String(a); nm = name(a); }
@@ -79,17 +72,18 @@ export function ownerLinePlan(groups = [], answers = {}, { chart = [], drawAccou
     for (const l of g.lines) book.push({ line: l, group: g, gl_code: code, gl_name: nm });
     rules.push({ vendor: g.vendor, gl_code: code, gl_name: nm });
   }
-  return { book, rules, booked: book.length, left };
+  return { book, rules, askTeam, booked: book.length, left };
 }
 
 export const OWNER_LINES_COPY = {
   title: (n) => `What ${n === 1 ? "was this" : "were these"} for?`,
   sub: "From your bank. We've picked our best guess for each — change any that are wrong, then save. We'll remember each one, so you're only asked once.",
-  leave: "Not sure — leave it for our team",
+  ask: "Not sure — ask our team",
   personal: "Personal (money I took out)",
   choose: "Choose…",
-  save: (n) => (n ? `Save — add ${n} to your books` : "Save"),
-  after: (date) => `Anything you leave goes to our team${date ? ` after ${date}` : " in a week"}.`,
-  done: (n, left) => `Added ${n} to your books${left ? ` · ${left} left for our team` : ""}. We'll remember these.`,
-  waitingOnOwner: (date) => `Asked the owner — theirs to answer${date ? ` until ${date}` : ""}`,
+  save: (n, t = 0) => (n && t ? `Save — add ${n}, ask our team about ${t}` : n ? `Save — add ${n} to your books` : t ? `Ask our team about ${t}` : "Save"),
+  note: "Only use \"ask our team\" if you really don't know what it was — everything else, your answer is what we need.",
+  done: (n, t, left) => [n ? `Added ${n} to your books` : null, t ? `asked our team about ${t}` : null, left ? `${left} still waiting for your answer` : null].filter(Boolean).join(" · ") + (n ? ". We'll remember these." : "."),
+  waitingSummary: (n) => `${n} bank line${n === 1 ? " is" : "s are"} waiting on the owner's answer — nothing for you unless they ask.`,
+  show: "Show them", hide: "Hide them",
 };

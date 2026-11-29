@@ -102,7 +102,8 @@ export function openingMismatchCopy({ diff = 0, explainedCount = 0, accountName 
 // Statement-exception card copy — what the automatic run could not finish, said so a
 // reader with zero accounting knowledge understands what to DO.
 export const STATEMENT_EXCEPTION_COPY = {
-  low_confidence: "We weren't sure what this payment was for, so we left it for our team to label.",
+  low_confidence: "We weren't sure what this was for — it's waiting on the owner to label it (\"What were these for?\" on Home).",
+  asked_team: "The owner wasn't sure what this was and asked our team to sort it out.",   // C786
   signed_period: "This is dated in a month that's already been closed, so we didn't add it. Our team will decide where it belongs.",
   unmatched: "We couldn't tell which bill this payment was for, so we left it for our team to connect.",
   book_failed: "We couldn't record this one automatically. Nothing was saved for it — our team will add it.",

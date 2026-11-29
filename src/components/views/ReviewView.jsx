@@ -1,5 +1,5 @@
 import React from "react";
-import { ownerStillAsked, ownerAskedUntil, OWNER_LINES_COPY } from "../../lib/bankLineSort";
+import { OWNER_LINES_COPY, ASKED_TEAM_REASON } from "../../lib/bankLineSort";
 import Icon from "../Icon";
 import { plainWriteError } from "../../lib/plainWriteError";
 import { useERP } from "../ERPContext";
@@ -95,7 +95,12 @@ export default function ReviewView() {
   const flagged = flagsForReview ? flagsForReview() : [];
   const accuracyFlags = (controlTotals && controlTotals.flags) || [];   // O59 third net
   const waiting = waitingOnYou({ intakeRows, matchQueue, uploadQueue });
-  const { completeness, needsReview, unknown, accuracy, anomaly, statementException, summary } = buildReviewQueue({ droppedDocs: dropped, flaggedTxns: flagged, unknownDocs, accuracyFlags, anomalies, statementExceptions });
+  // ★ C786 — the owner always answers the lines the app couldn't categorise; they're theirs, so they
+  // fold into one line here (expandable) and only "Not sure — ask our team" puts one in this queue.
+  const [showOwnersLines, setShowOwnersLines] = React.useState(false);
+  const ownersLines = (statementExceptions || []).filter((x) => x && x.kind === "line" && OWNER_ANSWERABLE_REASONS.has(x.reason));
+  const teamExceptions = showOwnersLines ? (statementExceptions || []) : (statementExceptions || []).filter((x) => !ownersLines.includes(x));
+  const { completeness, needsReview, unknown, accuracy, anomaly, statementException, summary } = buildReviewQueue({ droppedDocs: dropped, flaggedTxns: flagged, unknownDocs, accuracyFlags, anomalies, statementExceptions: teamExceptions });
   // O83: attestation is a REVIEWER action (accountant/admin), NOT the client-owner.
   const canSignOff = !!isReviewer;
   const [signingOff, setSigningOff] = React.useState(false);
@@ -256,6 +261,12 @@ export default function ReviewView() {
              (low-confidence categorization, dated in a signed month, unmatched, couldn't book,
              or a statement whose ending balance didn't net). Plain-language; surfaced for the
              CPA to resolve. Counts toward the queue but does NOT change sign-off gating. ── */}
+      {ownersLines.length > 0 && (
+        <div data-owners-lines-summary style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", border: "1px solid var(--sc-border)", background: "var(--sc-surface)", borderRadius: 12, padding: "10px 14px", marginBottom: 12, fontSize: 13, color: "var(--sc-text-2)" }}>
+          <span>{OWNER_LINES_COPY.waitingSummary(ownersLines.length)}</span>
+          <button data-owners-lines-toggle onClick={() => setShowOwnersLines((v) => !v)} style={{ background: "transparent", border: "1px solid var(--sc-border-2)", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "var(--sc-text)", cursor: "pointer" }}>{showOwnersLines ? OWNER_LINES_COPY.hide : OWNER_LINES_COPY.show}</button>
+        </div>
+      )}
       {statementException.length > 0 && (
         <div style={{ border: "1px solid var(--sc-warning)", background: "var(--sc-warning-soft)", borderRadius: 12, padding: "14px 16px", marginBottom: 16 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: "var(--sc-warning)", marginBottom: 10 }}><Icon name="document" size={14} style={{ marginRight: 4 }} />{(() => { const ready = statementException.filter(i => i.state === "ready").length; const stuck = statementException.length - ready;
@@ -269,10 +280,6 @@ export default function ReviewView() {
                       {x.title || "Statement line"}{x.amount != null && x.kind === "line" ? ` · ${fmtSignedMoney(x.amount)}` : ""}{x.date ? ` · ${fmtDate(x.date)}` : ""}
                     </div>
                     <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 3 }}>{x.plain}</div>
-                    {/* ★ C785 — the owner answers these first; for a week they're theirs */}
-                    {x.kind === "line" && OWNER_ANSWERABLE_REASONS.has(x.reason) && ownerStillAsked(x) && (
-                      <div data-owner-asked style={{ fontSize: 11.5, color: "var(--sc-text-mut)", marginTop: 3 }}>{OWNER_LINES_COPY.waitingOnOwner((() => { const d = ownerAskedUntil(x); return d ? d.toLocaleDateString([], { month: "short", day: "numeric" }) : null; })())}</div>
-                    )}
                   </div>
                   {/* C198·1 (k) — a LINE exception is Bank Import's job (categorize + book
                       one line). A STATEMENT-level one is about the whole period's balance,
@@ -283,7 +290,7 @@ export default function ReviewView() {
                       card an owner gets (incl. C655's card / transfer / owner's money / loan treatments).
                       Bank Import works from lines parsed in THIS session, so after a reload it had nothing
                       to show for this line. */}
-                  {x.kind === "line" && OWNER_ANSWERABLE_REASONS.has(x.reason) && (
+                  {x.kind === "line" && (OWNER_ANSWERABLE_REASONS.has(x.reason) || x.reason === ASKED_TEAM_REASON) && (
                     <button data-answer-line={x.id} onClick={() => {
                       const cards = bankLineQuestionCards([x], { bankAccounts: bankAccounts || [], cashCode: getAccountByRole?.("cash")?.code || null, cashName: getAccountByRole?.("cash")?.name || null });
                       setClarificationQueue && setClarificationQueue((prev) => addQuestionCards(prev, cards));

@@ -145,7 +145,7 @@ import BillingView from "./components/views/BillingView";
 import { billingState, isReadOnly, trialReminder, readOnlyCopy, BILLING_OFF_COPY } from "./lib/billing";
 import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, hasLiveBankConnection, feedLineCounts, BANK_FEED_COPY } from "./lib/bankFeed";
 import { openPlaidLink } from "./lib/plaidLink";
-import { ownerLinePlan, OWNER_LINES_COPY } from "./lib/bankLineSort";
+import { ownerLinePlan, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
 import CoaView from "./components/views/CoaView";
 import OpeningBalancesView from "./components/views/OpeningBalancesView";
 import SendInvoiceView from "./components/views/SendInvoiceView";
@@ -8171,10 +8171,17 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       await settleStatementLine({ statementId: b.line.statement_id, lineId, accountId: acct ? acct.id : null, accountCode: offset, jeId, reload: false });
     }
     for (const r of plan.rules) { try { await persistChatRule(r); } catch (e) { console.warn("[bank lines] rule not saved:", r.vendor, e?.message || e); } }
+    // C786 — "Not sure — ask our team": the ONLY way one of these reaches the team's queue
+    let asked = 0;
+    if (plan.askTeam.length) {
+      const w = await checkedIdsUpdate({ supabase, table: "bank_statement_lines", ids: plan.askTeam.map((l) => String(l.id).replace(/^sxl_/, "")), companyId: currentCompany.id, patch: { exception_reason: ASKED_TEAM_REASON }, label: "bank_lines_ask_team" });
+      if (w?.ok) asked = plan.askTeam.length;
+    }
     await loadStatementExceptions(currentCompany.id);
-    logAudit("bank_lines_answered", `Owner answered ${plan.rules.length} vendor(s): ${booked} bank line(s) booked, ${plan.left} left for our team`, null, { booked, left: plan.left, vendors: plan.rules.map((r) => `${r.vendor} → ${r.gl_name}`) });
-    showNotification(OWNER_LINES_COPY.done(booked, plan.left + (plan.booked - booked)));
-    return { booked, left: plan.left };
+    const still = plan.left + (plan.booked - booked) + (plan.askTeam.length - asked);
+    logAudit("bank_lines_answered", `Owner answered ${plan.rules.length} vendor(s): ${booked} bank line(s) booked, ${asked} sent to our team, ${still} still waiting`, null, { booked, asked, still, vendors: plan.rules.map((r) => `${r.vendor} → ${r.gl_name}`) });
+    showNotification(OWNER_LINES_COPY.done(booked, asked, still));
+    return { booked, asked, still };
   };
   const linkStatementLinesAfterBooking = async (stmtId, account) => {
     if (!stmtId || !currentCompany?.id) return;

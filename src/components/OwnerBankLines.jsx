@@ -1,14 +1,13 @@
 import React from "react";
 import { useERP } from "./ERPContext";
 import { fmtMoney, fmtDate } from "../lib/format";
-import { ownerLineGroups, categoryChoices, ownerLinePlan, ownerAskedUntil, PERSONAL_CHOICE, LEAVE_CHOICE, OWNER_LINES_COPY } from "../lib/bankLineSort";
+import { ownerLineGroups, categoryChoices, ownerLinePlan, PERSONAL_CHOICE, LEAVE_CHOICE, ASK_TEAM_CHOICE, OWNER_LINES_COPY } from "../lib/bankLineSort";
 import Icon from "./Icon";
 
 // ═════════════════════════════════════════════════════════════════════════════
 // C785 — "WHAT WERE THESE FOR?", ON HOME. The bank lines the app couldn't categorise, grouped by
 // vendor, each with our best guess already picked; change any that are wrong and save. The owner
-// answers first; whatever they leave goes to our team after a week (lib/bankLineSort.js decides who
-// and what). Not on the accountant's seat (they have Review), nothing for a view-only teammate.
+// always answers (C786); "Not sure — ask our team" is the only way a line reaches the team. Not on the accountant's seat (they have Review), nothing for a view-only teammate.
 // ═════════════════════════════════════════════════════════════════════════════
 export default function OwnerBankLines() {
   const { statementExceptions, CHART_OF_ACCOUNTS, getAccountByRole, answerBankLines, isViewer, navSeat } = useERP();
@@ -20,7 +19,6 @@ export default function OwnerBankLines() {
   const draw = getAccountByRole?.("owners_draw") || null;
   const plan = ownerLinePlan(groups, answers, { chart, drawAccount: draw ? { code: draw.code, name: draw.name } : null });
   const lineCount = groups.reduce((n, g) => n + g.count, 0);
-  const until = groups.flatMap((g) => g.lines).map((l) => ownerAskedUntil(l)).filter(Boolean).sort((a, b) => a - b)[0] || null;
   const save = async () => {
     setBusy(true);
     try { await answerBankLines(groups, answers); setAnswers({}); } finally { setBusy(false); }
@@ -42,19 +40,21 @@ export default function OwnerBankLines() {
                 <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 2 }}>{g.count === 1 ? fmtDate(g.first) : `${g.count} times · ${fmtDate(g.first)} – ${fmtDate(g.last)}`}</div>
               </div>
               <select aria-label={`What ${g.vendor} was for`} value={value} disabled={busy} onChange={(e) => { const v = e.target.value; setAnswers((a) => ({ ...a, [g.key]: v })); }} style={sel}>
-                <option value={LEAVE_CHOICE}>{g.guess ? OWNER_LINES_COPY.leave : OWNER_LINES_COPY.choose}</option>
+                <option value={LEAVE_CHOICE}>{OWNER_LINES_COPY.choose}</option>
                 {!g.moneyIn && draw && <option value={PERSONAL_CHOICE}>{OWNER_LINES_COPY.personal}</option>}
                 {choices.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                <option value={ASK_TEAM_CHOICE}>{OWNER_LINES_COPY.ask}</option>
               </select>
             </div>
           );
         })}
       </div>
-      <button data-owner-lines-save onClick={save} disabled={busy || !plan.booked}
-        style={{ marginTop: 10, padding: "9px 16px", borderRadius: 9, fontSize: 13.5, fontWeight: 600, border: "none", background: busy || !plan.booked ? "var(--sc-border)" : "var(--sc-gold)", color: busy || !plan.booked ? "var(--sc-text-mut)" : "var(--sc-on-accent)", cursor: busy || !plan.booked ? "default" : "pointer" }}>
-        {busy ? "Saving…" : OWNER_LINES_COPY.save(plan.booked)}
-      </button>
-      <div style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 10, lineHeight: 1.5 }}>{OWNER_LINES_COPY.after(until ? until.toLocaleDateString([], { month: "short", day: "numeric" }) : null)}</div>
+      {(() => { const can = !busy && (plan.booked > 0 || plan.askTeam.length > 0); return (
+      <button data-owner-lines-save onClick={save} disabled={!can}
+        style={{ marginTop: 10, padding: "9px 16px", borderRadius: 9, fontSize: 13.5, fontWeight: 600, border: "none", background: can ? "var(--sc-gold)" : "var(--sc-border)", color: can ? "var(--sc-on-accent)" : "var(--sc-text-mut)", cursor: can ? "pointer" : "default" }}>
+        {busy ? "Saving…" : OWNER_LINES_COPY.save(plan.booked, plan.askTeam.length)}
+      </button>); })()}
+      <div style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 10, lineHeight: 1.5 }}>{OWNER_LINES_COPY.note}</div>
     </section>
   );
 }
