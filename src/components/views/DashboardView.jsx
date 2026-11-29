@@ -852,8 +852,9 @@ export default function DashboardView() {
               <AddToHomeScreen />
 
               {/* ── CLARIFICATION QUEUE (conversational flow) ── */}
-              <ClarificationStepper />
-              <ClarificationFlow />
+              {/* C790 — on the owner's Home these questions are in the stack up top (no pop-up); the accountant keeps both */}
+              {cockpit && <ClarificationStepper />}
+              {cockpit && <ClarificationFlow />}
 
 
 
@@ -1027,7 +1028,7 @@ export function HomeWaitingList({ navTo }) {
   const est = waiting ? waiting.estimate : null;
   const taxEstimateText = dl && dl.est && est && est.quarterly > 0 ? ` — estimated amount ${fmtApprox(est.quarterly)}` : "";   // C698 — never "~$0"
   const items = homeWaitingList({
-    openCards: (clarificationQueue || []).filter(c => !c.resolved),
+    openCards: cockpit ? (clarificationQueue || []).filter(c => !c.resolved) : [],   // C790 — the owner answers them in the stack right above
     heldQuestions: heldQuestions || [], heldUnreadable: heldUnreadable || [], heldPartial: heldPartial || [],
     heldInbound: Array.isArray(heldInbound) ? heldInbound : [], canDecideMail: !!(isAdmin || isOwner),
     bankMatch, taxDeadline: dl, taxEstimateText, overdueBills, overdueTotal, dueSoonBills, lateInvoices,
@@ -1039,7 +1040,7 @@ export function HomeWaitingList({ navTo }) {
     cashBelowZero: companyDataLoaded && Number(glCash) < -0.005 ? Number(glCash) : null,
     statementNeeds: cockpit ? [] : statementNeedsFrom(booksState),   // C760
     trial: cockpit ? null : trialReminder(billingStateNow),   // C771
-    bankReauth: (Array.isArray(bankConnections) ? bankConnections : []).filter((c) => c && c.status === "needs_reauth").map((c) => c.institution_name || "bank"),   // C782
+    bankReauth: cockpit ? (Array.isArray(bankConnections) ? bankConnections : []).filter((c) => c && c.status === "needs_reauth").map((c) => c.institution_name || "bank") : [],   // C782; C790 — the owner's bank card says it, with the button
     onboarding: onboardingChecklistVisible({ companyDataLoaded, onboardingComplete: companySettings?.onboardingComplete }),   // C733
     monthReady: companyDataLoaded ? monthReadyToSign({ canSign: !cockpit && !!canSoloAttest, months: (invoices || []).map(i => String(i && i.date || "").slice(0, 7)), signoffs: signoffs || [], currentMonth: today.slice(0, 7),
       isReady: (p) => { const r = signOffReadinessFor ? signOffReadinessFor(p) : null; return !!(r && r.ok); }, label: ownerMonthLabel, firstUnsigned: firstUnsignedMonth }) : null,   // C735   // C731 — was a line in the health block both Homes dropped

@@ -159,7 +159,9 @@ describe("C782 — wired in", () => {
   });
   it("★★ Settings shows the section; Home gets the sign-in-again line", () => {
     expect(readFileSync("src/components/views/SettingsView.jsx", "utf8")).toContain("<BankConnections />");
-    expect(readFileSync("src/components/views/DashboardView.jsx", "utf8")).toContain('bankReauth: (Array.isArray(bankConnections) ? bankConnections : []).filter((c) => c && c.status === "needs_reauth")');
+    // C790 — on the accountant's Home it is a line on the waiting list; the owner's bank card says it, with the button
+    expect(readFileSync("src/components/views/DashboardView.jsx", "utf8")).toContain('bankReauth: cockpit ? (Array.isArray(bankConnections) ? bankConnections : []).filter((c) => c && c.status === "needs_reauth")');
+    expect(readFileSync("src/components/HomeBankSync.jsx", "utf8")).toContain("BANK_FEED_COPY.needsReauth(c.institution_name)");
   });
   it("★★★ the token never reaches the browser: its table has RLS and no grants; the app may change only which account a line feeds and a line's status", () => {
     const m = readFileSync("supabase/migrations/104_bank_connections.sql", "utf8");

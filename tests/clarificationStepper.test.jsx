@@ -62,9 +62,10 @@ describe("the open/close rules (source)", () => {
   it("closing remembers the set; a new card is a new set", () => {
     expect(body).toMatch(/const close = \(\) => \{ setDismissedKey\(setKey\); setVisible\(false\); \}/);
   });
-  it("it is mounted on Home beside the list, not instead of it", () => {
+  // C790 — on the accountant's Home; the owner's Home answers the same questions in its stack (no pop-up)
+  it("it is mounted on the accountant's Home beside the list, not instead of it", () => {
     const home = fs.readFileSync(path.join(process.cwd(), "src/components/views/DashboardView.jsx"), "utf8");
-    expect(home).toMatch(/<ClarificationStepper \/>\s*<ClarificationFlow \/>/);
+    expect(home).toMatch(/\{cockpit && <ClarificationStepper \/>\}\s*\{cockpit && <ClarificationFlow \/>\}/);
   });
 });
 

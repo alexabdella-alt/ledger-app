@@ -11,6 +11,7 @@
 // the back; it never blocks. Pure here: the order, the meter, the "synced … ago" line, the words.
 // ═════════════════════════════════════════════════════════════════════════════
 import { fmtMoney } from "./format.js";
+import { sortByUrgency } from "./cardUrgency.js";
 
 // Open groups in the order they are shown: as they came, except skipped ones go to the back (in the
 // order they were skipped). Groups already answered (`doneKeys`) are not shown.
@@ -21,6 +22,18 @@ export function stackOrder(groups = [], { skipped = [], doneKeys = [] } = {}) {
   const fresh = open.filter((g) => !skipAt.has(String(g.key)));
   const later = open.filter((g) => skipAt.has(String(g.key))).sort((a, b) => skipAt.get(String(a.key)) - skipAt.get(String(b.key)));
   return [...fresh, ...later];
+}
+
+// ★ C790 (the upload follow-ups too, operator: "put the upload follow-up questions in the stack too") — ONE
+// stack for every question the owner is asked on Home: the questions about uploaded documents first (each
+// holds a booking until it is answered; the dangerous ones first, C264's urgency order), then the bank
+// lines grouped by vendor. A document question is open while it is unresolved — so a booking that is
+// refused and puts its card back (C728) shows again; a bank group is open until the owner answers it.
+export function homeQuestionItems(clarificationQueue = [], bankGroups = []) {
+  const docs = sortByUrgency((clarificationQueue || []).filter((c) => c && !c.resolved))
+    .map((c) => ({ key: `doc:${c.id}`, type: "doc", item: c, total: Math.abs(Number(c.invoice && c.invoice.amount) || 0), count: 1 }));
+  const bank = (bankGroups || []).filter(Boolean).map((g) => ({ key: `bank:${g.key}`, type: "bank", g, total: g.total, count: g.count || 1 }));
+  return [...docs, ...bank];
 }
 
 // What the meter shows: how many are sorted of all there were this visit, and the dollars filed.
@@ -59,13 +72,15 @@ export function lastSyncedAt(connections = []) {
 
 export const STACK_COPY = {
   title: (n) => (n === 1 ? "What was this for?" : "What were these for?"),
+  titleMixed: (n) => (n === 1 ? "One quick question" : "A few quick questions"),   // when a document question is in the stack
   sub: "Just tell us in your own words — a few words is plenty. We'll file it and remember it for next time.",
   meter: ({ answered, total }) => `${answered} of ${total} sorted`,
   filed: ({ dollars, lines }) => (lines ? `${fmtMoney(dollars)} filed · ${lines} transaction${lines === 1 ? "" : "s"}` : ""),
   skip: "Skip for now",
   more: (n) => (n > 0 ? `${n} more after this` : "Last one"),
   doneTitle: "You're all caught up",
-  doneSub: ({ lines, dollars }) => `Every bank transaction is sorted — ${lines} filed (${fmtMoney(dollars)}) just now. Your numbers below are up to date.`,
+  doneSub: ({ answered, dollars }) => `${answered === 1 ? "That one's" : `All ${answered} are`} answered — ${fmtMoney(dollars)} sorted just now. Your numbers below are up to date.`,
+  docTitle: (inv = {}) => `${inv.vendor || "A document"}${Number(inv.amount) ? ` · ${fmtMoney(Math.abs(Number(inv.amount)))}` : ""}`,
   doneDismiss: "Done",
 };
 

@@ -178,7 +178,9 @@ function deriveSession(item) {
   return { kind: "gl", questions };
 }
 
-function ClarificationCard({ item }) {
+// C790 — `onSettled(text, tone)` / `onSkip()` / `bare`: the owner's Home shows this card inside its stack of
+// questions; the stack slides it away with the receipt, owns "Skip for now", and draws the card's frame.
+export function ClarificationCard({ item, onSettled, onSkip, bare = false }) {
   const {
     setClarificationQueue, setInvoices, bookToDb, createOrUpdateContact,
     logAudit, showNotification, applyGaapAnswer, settleClarification, settleStatementLine,
@@ -280,6 +282,7 @@ function ClarificationCard({ item }) {
   const finishWithSuccess = (text, tone = "success") => {
     setDone({ text, tone });
     setClarificationQueue(prev => prev.map(c => c.id === item.id ? { ...c, resolved: true } : c));
+    onSettled?.(text, tone);   // C790
     removeTimer.current = setTimeout(() => removeFromQueue(), 1900);
   };
   // ★ C367 — WRITE FIRST, THEN THE SUCCESS STATE, THEN TELL THE INTAKE ROW. Every booking
@@ -345,6 +348,7 @@ function ClarificationCard({ item }) {
       } else {
         applyGaapAnswer(item, { ...sel, ...(answers.date ? { date: answers.date } : {}) });   // C728
       }
+      onSettled?.("Got it — recorded.", "success");   // C790 — a refused booking puts the card back (C728), and the stack shows it again
       return;
     }
   };
@@ -665,7 +669,7 @@ function ClarificationCard({ item }) {
   const q = questions[step];
 
   return (
-    <div style={{ background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 14, padding: 20, marginBottom: 12, display: "flex", gap: 16 }} className="sc-card">
+    <div style={bare ? { display: "flex", gap: 16 } : { background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 14, padding: 20, marginBottom: 12, display: "flex", gap: 16 }} className={bare ? undefined : "sc-card"}>
       {/* Thumbnail */}
       <div style={{ width: 72, height: 88, borderRadius: 10, background: "var(--sc-surface-2)", border: "1px solid var(--sc-border)", overflow: "clip", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
         {thumb()}
@@ -794,7 +798,7 @@ function ClarificationCard({ item }) {
               {step > 0 && (
                 <button onClick={() => setStep(s => s - 1)} style={{ fontSize: 13, color: "var(--sc-text-2)", background: "none", border: "none", cursor: "pointer", padding: 0 }}>← Back</button>
               )}
-              <button onClick={() => setSkipped(true)} style={{ fontSize: 13, color: "var(--sc-text-mut)", background: "none", border: "none", cursor: "pointer", padding: 0 }}>Skip for now</button>
+              <button data-card-skip onClick={() => (onSkip ? onSkip() : setSkipped(true))} style={{ fontSize: 13, color: "var(--sc-text-mut)", background: "none", border: "none", cursor: "pointer", padding: 0 }}>Skip for now</button>
             </div>
           </>
         ) : (
@@ -829,7 +833,7 @@ function ClarificationCard({ item }) {
             <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
               <button onClick={finalize} style={{ height: 40, padding: "0 20px", borderRadius: 8, fontSize: 14, fontWeight: 600, color: "var(--sc-on-accent)", background: "var(--sc-success)", border: "none", cursor: "pointer" }}>Confirm & Book</button>
               <button onClick={() => setStep(0)} style={{ fontSize: 13, fontWeight: 500, color: "var(--sc-gold)", background: "none", border: "none", cursor: "pointer", padding: 0 }}>Edit</button>
-              <button onClick={() => setSkipped(true)} style={{ fontSize: 13, color: "var(--sc-text-mut)", background: "none", border: "none", cursor: "pointer", padding: 0 }}>Skip for now</button>
+              <button data-card-skip onClick={() => (onSkip ? onSkip() : setSkipped(true))} style={{ fontSize: 13, color: "var(--sc-text-mut)", background: "none", border: "none", cursor: "pointer", padding: 0 }}>Skip for now</button>
             </div>
           </>
         )}

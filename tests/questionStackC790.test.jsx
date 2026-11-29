@@ -83,7 +83,7 @@ describe("C790 — the stack on Home", () => {
     expect(src).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[\s\S]*\.sc-qcard-in,\.sc-qcheck\{animation:none\}/);
     expect(src).not.toMatch(/confetti/i);
     // a settled card waits for its slide-away before it is counted as done — and the timer is cleared on unmount
-    expect(src).toMatch(/setTimeout\(\(\) => \{ setDone\(\(d\) => \[\.\.\.d, \{ key: g\.key, text, total: g\.total, count: g\.count \}\]\); setLeaving\(null\); \}, 420\)/);
+    expect(src).toMatch(/timer\.current = setTimeout\(\(\) => \{\s*setDone\(\(d\) => \[\.\.\.d\.filter\(\(x\) => x\.key !== it\.key\), \{ key: it\.key, text, total: it\.total, count: it\.count \}\]\);\s*setLeaving\(null\);/);
     expect(src).toContain("React.useEffect(() => () => clearTimeout(timer.current), []);");
   });
   it("★ still nothing on the accountant's seat, for a view-only teammate, or with nothing to ask", () => {
@@ -139,5 +139,51 @@ describe("C790 — the bank sync, first on Home", () => {
     const notConnected = renderViewHtml(DashboardView, { ...ctx, bankConnections: [] });
     expect(notConnected).not.toContain("data-dropzone-compact");
     expect(notConnected).toContain("Drop anything here");
+  });
+});
+
+// ★ C790 (cont.) — operator: "put the upload follow-up questions in the stack too".
+import { homeQuestionItems } from "../src/lib/questionStack.js";
+describe("C790 — the upload follow-up questions ride the same stack", () => {
+  const recent = new Date(Date.now() - 3600000).toISOString();
+  const bankLine = { kind: "line", id: "sxl_9", statement_id: "st1", bank_account_id: "ba1", vendor: "Tectra Inc", description: "Tectra Inc", amount: -500, date: "2026-11-10", reason: "low_confidence", ai_gl_code: null, created_at: recent };
+  const doc = (id, extra = {}) => ({ id, invoice: { vendor: "Roma Foods", amount: 812.5, date: "2026-11-02", type: "expense", gl_code: "6600", gl_name: "Office Supplies", questions: [] }, question: "What was this for?", ...extra });
+  it("★★★ documents first (each holds a booking), dangerous first; then the bank groups; a resolved one is not open", () => {
+    const items = homeQuestionItems([doc("d1"), doc("d2", { resolved: true }), doc("d3", { isLifecycle: true, arrival: { reason: "amount_differs" } })], [{ key: "g1", total: -500, count: 1 }]);
+    expect(items.map((x) => x.key)).toEqual(["doc:d3", "doc:d1", "bank:g1"]);
+    expect(items[1]).toMatchObject({ type: "doc", total: 812.5, count: 1 });
+  });
+  it("★★★ on Home: the document's question is the top card, framed by the stack, the bank lines behind it", () => {
+    const ctx = { statementExceptions: [bankLine], CHART_OF_ACCOUNTS: CHART, interpretBankLineAnswer: async () => ({}), settleBankLineGroup: async () => ({}), isViewer: false, navSeat: { isReviewerSeat: false },
+      clarificationQueue: [doc("d1")], setClarificationQueue: () => {}, uploadQueue: [], invoices: [] };
+    const h = renderViewHtml(OwnerBankLines, ctx).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
+    expect(h).toContain('data-stack-card="doc"');
+    expect(h).not.toContain('class="sc-card"');   // the stack draws the frame — no card inside a card
+    expect(h).toContain("A few quick questions");
+    expect(h).toContain("0 of 2 sorted");
+    expect(h).toContain("1 more after this");
+    expect(h).toContain("Roma Foods");
+    expect(h).not.toContain("What were the"); // the bank card waits behind
+    expect(h).toContain('id="clarification-section"');   // the old anchor still lands here
+  });
+  it("★★ the card the stack uses is the same card everywhere — it reports its outcome and hands Skip to the stack", () => {
+    const cf = readFileSync("src/components/ClarificationFlow.jsx", "utf8");
+    expect(cf).toContain("export function ClarificationCard({ item, onSettled, onSkip, bare = false }) {");
+    expect(cf).toMatch(/setClarificationQueue\(prev => prev\.map\(c => c\.id === item\.id \? \{ \.\.\.c, resolved: true \} : c\)\);\s*onSettled\?\.\(text, tone\);/);
+    expect((cf.match(/onClick=\{\(\) => \(onSkip \? onSkip\(\) : setSkipped\(true\)\)\}/g) || []).length).toBe(2);
+    expect(cf).toMatch(/applyGaapAnswer\(item, \{ \.\.\.sel, \.\.\.\(answers\.date \? \{ date: answers\.date \} : \{\}\) \}\);   \/\/ C728\s*\}\s*onSettled\?\.\(/);
+  });
+  it("★★ no pop-up and no duplicate line on the owner's Home; the accountant keeps both", () => {
+    const dash = readFileSync("src/components/views/DashboardView.jsx", "utf8");
+    expect(dash).toContain("openCards: cockpit ? (clarificationQueue || []).filter(c => !c.resolved) : [],");
+    expect(dash).toContain("{cockpit && <ClarificationStepper />}");
+    const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
+    expect(src).toContain('window.addEventListener("sc:open-stepper", onOpen);');   // "Answer these" brings the stack into view
+    // an answered document question is dropped from the queue when its card leaves (its own timer went with it)
+    expect(src).toContain('if (it.type === "doc" && setClarificationQueue) setClarificationQueue((prev) => (prev || []).filter((c) => !(String(c.id) === String(it.item.id) && c.resolved)));');
+  });
+  it("★ a document question put back after a refused booking is open again, not counted as sorted", () => {
+    const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
+    expect(src).toContain('const counted = done.filter((d) => d.key.startsWith("bank:") || !openNow.has(d.key));');
   });
 });
