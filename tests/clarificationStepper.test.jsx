@@ -8,64 +8,31 @@
 // as structure.
 // ─────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect } from "vitest";
-import React from "react";
 import fs from "node:fs";
 import path from "node:path";
-import { renderToString } from "react-dom/server";
-import { ERPContext } from "../src/components/ERPContext";
-import { emptyERPContext } from "./helpers/renderView.jsx";
-import { POPULATED } from "./helpers/populatedFixture.js";
-import { StepperPanel } from "../src/components/ClarificationFlow.jsx";
-import { sortByUrgency } from "../src/lib/cardUrgency.js";
-import { containsOwnerJargon } from "../src/lib/clarify.js";
+import { homeQuestionItems } from "../src/lib/questionStack.js";
 
+// C794 — the pop-up stepper (ClarificationStepper / StepperPanel) went with the accountant view; the
+// owner's Home stack (OwnerBankLines) asks the same questions, so what still holds is pinned there.
 const inv = { id: "i1", vendor: "Hill Country Milling", amount: 468.5, date: "2026-08-06", gl_code: "5010", gl_name: "Food Cost", description: "flour", confidence: 55 };
 const lifecycle = { id: "c1", invoice: inv, isLifecycle: true, arrival: { reason: "amount_differs" }, candidateEntry: { amount: 486.5, date: "2026-08-04", description: "Hill Country – ACH DEBIT", vendor: "Hill Country Milling" } };
 const gl = { id: "c7", invoice: { ...inv, questions: [{ field: "business_purpose", question: "What was this for?", options: ["Office/Operations", "A specific project"] }] } };
-const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-const render = (el) => renderToString(React.createElement(ERPContext.Provider, { value: emptyERPContext({ ...POPULATED, clarificationQueue: [gl, lifecycle] }) }, el));
 
-describe("the panel", () => {
-  it("shows one card, its position, Skip and Later, and says nothing is lost", () => {
-    const open = sortByUrgency([gl, lifecycle]);
-    const html = render(React.createElement(StepperPanel, { current: open[0], open }));
-    const t = text(html);
-    expect(html).toMatch(/role="dialog"/);
-    expect(t).toContain("Question 1 of 2");
-    expect(t).toContain("Next question");
-    expect(t).toContain("Later");
-    expect(t).toContain("nothing is lost");
-    expect(t).not.toMatch(/undefined|\bNaN\b|\[object Object\]/);
-    expect(t.split(/(?<=[.?!])\s+/).filter((s) => containsOwnerJargon(s))).toEqual([]);
-  });
+describe("the Home stack keeps C374's rules", () => {
+  const src = fs.readFileSync(path.join(process.cwd(), "src/components/OwnerBankLines.jsx"), "utf8").replace(/\/\/[^\n]*/g, "");
   it("the dangerous card comes first (C264's order is kept, not replaced)", () => {
-    const open = sortByUrgency([gl, lifecycle]);
-    expect(open[0].id).toBe("c1");
-    const t = text(render(React.createElement(StepperPanel, { current: open[0], open })));
-    expect(t).toMatch(/same purchase|already recorded|payment/i);
+    expect(homeQuestionItems([gl, lifecycle], []).map((x) => x.item.id)).toEqual(["c1", "c7"]);
   });
-  it("the last open card offers no Next — there is nowhere to go (the card's own Skip stays)", () => {
-    const t = text(render(React.createElement(StepperPanel, { current: gl, open: [gl] })));
-    expect(t).toContain("Question 1 of 1");
-    expect(t).not.toContain("Next question");
+  it("new questions come forward only when the upload queue is idle", () => {
+    expect(src).toMatch(/const queueIdle = !\(uploadQueue \|\| \[\]\)\.some\(\(q\) => q && \(q\.status === "pending" \|\| q\.status === "classifying" \|\| q\.status === "processing"\)\)/);
+    expect(src).toMatch(/if \(prev === null \|\| !queueIdle\)/);
   });
-});
-
-describe("the open/close rules (source)", () => {
-  const src = fs.readFileSync(path.join(process.cwd(), "src/components/ClarificationFlow.jsx"), "utf8").replace(/\/\/[^\n]*/g, "");
-  const body = src.slice(src.indexOf("export function ClarificationStepper()"), src.indexOf("export function StepperPanel("));
-  it("opens only when the upload queue is idle and this SET of cards was not closed", () => {
-    expect(body).toMatch(/const queueIdle = !\(uploadQueue \|\| \[\]\)\.some\(q => q && \(q\.status === "pending" \|\| q\.status === "classifying" \|\| q\.status === "processing"\)\)/);
-    expect(body).toMatch(/if \(queueIdle && dismissedKey !== setKey\) setVisible\(true\)/);
-    expect(body).toMatch(/const setKey = open\.map\(c => String\(c\.id\)\)\.sort\(\)\.join\("\|"\)/);
-  });
-  it("closing remembers the set; a new card is a new set", () => {
-    expect(body).toMatch(/const close = \(\) => \{ setDismissedKey\(setKey\); setVisible\(false\); \}/);
-  });
-  // C790 — on the accountant's Home; the owner's Home answers the same questions in its stack (no pop-up)
-  it("it is mounted on the accountant's Home beside the list, not instead of it", () => {
+  it("'Answer these' (sc:open-stepper) brings the stack into view, and it is mounted on Home", () => {
+    expect(src).toMatch(/window\.addEventListener\("sc:open-stepper", onOpen\)/);
+    expect(src).toMatch(/window\.removeEventListener\("sc:open-stepper", onOpen\)/);
     const home = fs.readFileSync(path.join(process.cwd(), "src/components/views/DashboardView.jsx"), "utf8");
-    expect(home).toMatch(/\{cockpit && <ClarificationStepper \/>\}\s*\{cockpit && <ClarificationFlow \/>\}/);
+    expect(home).toContain("<OwnerBankLines />");
+    expect(home).not.toMatch(/ClarificationStepper|StepperPanel/);
   });
 });
 

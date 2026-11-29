@@ -95,7 +95,8 @@ describe("★★ it reaches both surfaces", () => {
   });
 
   it("★ and the cards themselves are ordered", () => {
-    const flow = fs.readFileSync(path.join(process.cwd(), "src/components/ClarificationFlow.jsx"), "utf8");
-    expect(flow).toMatch(/sortByUrgency\(clarificationQueue\)\.map/);
+    // C794 — the list in ClarificationFlow went with the accountant view; Home's question stack orders them now
+    const stack = fs.readFileSync(path.join(process.cwd(), "src/lib/questionStack.js"), "utf8");
+    expect(stack).toMatch(/const docs = sortByUrgency\(\(clarificationQueue \|\| \[\]\)\.filter/);
   });
 });

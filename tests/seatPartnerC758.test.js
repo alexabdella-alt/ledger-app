@@ -2,12 +2,11 @@
 // the accountant's workbench; and the operator's owner preview is remembered on the device.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { isReviewerSeat, visibleNav, navRedirect, REVIEWER_SEAT_ROLES } from "../src/lib/nav.js";
+import { visibleNav, navRedirect } from "../src/lib/nav.js";
 
 describe("C758 — who sits in the cockpit", () => {
   it("★★★ an admin teammate gets the owner's menu (Home · Money · Taxes · Reports · Ask)", () => {
     const nav = visibleNav({ role: "admin" });
-    expect(nav.seat).toBe("client");
     expect(nav.sections.find((s) => s.id === "main").items.map(([id]) => id)).toEqual(["home", "money", "tax", "reports", "ask"]);
   });
   it("★★ and a workbench link sends them Home, like any owner", () => {
@@ -17,14 +16,12 @@ describe("C758 — who sits in the cockpit", () => {
   // ★★★ C792 — operator, 2026-11-29: "Let's scrap the 'accountant view' for anything. It's too confusing." No one sits
   // in a cockpit: the accountant role and the Shadow team get the owner's app; the team adds "Team queue" and "Admin".
   it("★★★ no one sits in a separate accountant view — not the accountant role, not the Shadow team", () => {
-    expect(REVIEWER_SEAT_ROLES).toEqual([]);
-    expect(isReviewerSeat({ role: "accountant" })).toBe(false);
-    expect(isReviewerSeat({ role: "owner", isPlatformAdmin: true })).toBe(false);
+    // C794 — isReviewerSeat / REVIEWER_SEAT_ROLES are deleted; the menu reports no seat at all.
+    for (const opts of [{ role: "accountant" }, { role: "admin" }, { role: "owner", isPlatformAdmin: true }]) expect(Object.keys(visibleNav(opts)).sort()).toEqual(["sections", "viewIds"]);
     expect(visibleNav({ role: "accountant" }).sections.find((x) => x.id === "main").items.map(([id]) => id)).toEqual(["home", "money", "tax", "reports", "ask"]);
   });
   it("★★★ the Shadow team: the owner's menu plus 'Team queue' and 'Admin', and any screen opens", () => {
     const nav = visibleNav({ role: "owner", isPlatformAdmin: true });
-    expect(nav.seat).toBe("client");
     expect(nav.sections.flatMap((x) => x.items.map(([id]) => id))).toEqual(["home", "money", "tax", "reports", "ask", "settings", "review", "admin"]);
     expect(nav.sections.find((x) => x.id === "admin").items).toEqual([["review", "Team queue"], ["admin", "Admin"]]);
     for (const v of ["review", "bank", "recon", "matching", "payroll", "admin", "books"]) expect([v, navRedirect(v, { role: "owner", isPlatformAdmin: true })]).toEqual([v, null]);

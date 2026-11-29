@@ -76,9 +76,9 @@ describe("★★ every audit sentence an owner can read on the Audit trail passe
     expect(app).not.toMatch(/`Created account \$\{/);
     for (const m of app.matchAll(/logAudit\("account_materialized", `[^`]*`, null, \{([^}]*)\}/g)) expect(m[1]).toMatch(/\bcode\b/);
   });
-  it("the owner's Audit trail scrubs the trailing notation older rows carry; the reviewer's seat keeps it raw", () => {
+  it("the Audit trail scrubs the trailing notation older rows carry; only the platform admin reads it raw (C794)", () => {
     const v = fs.readFileSync("src/components/views/AuditView.jsx", "utf8");
-    expect(v).toMatch(/const detailFor = \(entry\) => navSeat\?\.isReviewerSeat \? entry\.detail : scrubOwnerActivity\(entry\.detail\);/);
+    expect(v).toMatch(/const detailFor = \(entry\) => isPlatformAdmin \? entry\.detail : scrubOwnerActivity\(entry\.detail\);/);
     expect(v).toMatch(/\{detailFor\(entry\)\}/);
     expect(v).not.toMatch(/\{entry\.detail\}/);
     expect(scrubOwnerActivity("paid Franklin Ave Properties LP · $2,400.00 via ACH · GL Dr AP/Cr Cash posted")).toBe("paid Franklin Ave Properties LP · $2,400.00 via ACH");

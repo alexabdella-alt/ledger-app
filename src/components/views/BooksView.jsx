@@ -30,7 +30,7 @@ export default function BooksView({ embedded = false } = {}) {
     booksFilter, setBooksFilter, softDeleteInvoices, signoffs, setDeleteConfirm, isViewer,
     navSeat,
     contracts, setSelectedContract, setContractView, postAllContractEntries, CONTRACT_TYPES, showNotification,
-    reconciliations, docLibrary, storeDocument, fileToBase64, contacts,
+    docLibrary, storeDocument, fileToBase64, contacts,
     vendorFilter, setVendorFilter, filteredInvoices, companyDataLoaded,
   } = useERP();
   // ★ C347 — THE VENDOR DOOR. DetailView's "View all transactions for X" sets `vendorFilter`
@@ -46,19 +46,13 @@ export default function BooksView({ embedded = false } = {}) {
   // C750 — which rows have their receipt saved (paperclip), by the rule the detail panel uses.
   const receiptIds = React.useMemo(() => linkedDocIds(docLibrary), [docLibrary]);
   const settled = React.useMemo(() => settledBases(invoices), [invoices]);   // C528 — bills a live payment links get no Mark as Paid
-  // ★★ C315 — THIS SCREEN BECAME CLIENT-FACING ON 2026-09-10 (C313) AND WAS WRITTEN FOR
-  // A CPA. `cockpit` gates the three things on it that are the CPA's job rather than the
-  // owner's record: hand-entering a transaction, the reconciliation history, and the
-  // ASC 842 contract detail. Two of those were also DEAD CONTROLS for a client — the
-  // route guard bounces them Home — which is O124's rule in navigation form: an action
-  // that refuses on click teaches you that clicking is how you find out.
-  const cockpit = navSeat ? navSeat.isReviewerSeat : true;
-  const [showReconHistory, setShowReconHistory] = React.useState(false);
+  // C794 — the accountant's extras on this screen (hand entry, the reconciliation history, the contracts list and
+  // detail) are gone with the accountant view; the Shadow team opens New entry, Reconcile and Contracts from the
+  // Team queue.
 
   const [search, setSearch] = React.useState("");
   const [selId, setSelId] = React.useState(null);
   const [picked, setPicked] = React.useState(() => new Set());   // bulk-removal selection
-  const [selContract, setSelContract] = React.useState(null);
   const [payRowId, setPayRowId] = React.useState(null);
   const [payMethod, setPayMethod] = React.useState("ach");
   const [payFromKey, setPayFromKey] = React.useState(null);   // C674
@@ -69,10 +63,8 @@ export default function BooksView({ embedded = false } = {}) {
   const [sort, setSort] = React.useState({ col: null, dir: null }); // col=null → default (Date desc)
 
   const fmt = fmtMoney;
-  // C574 — the contracts list is the reviewer's (ASC 842 workbench). An owner who reached
-  // that filter — the pill, or the chat asking for "contracts" — got an EMPTY PAGE: its table
-  // is cockpit-only and the main table hides itself under that filter. Owners see everything.
-  const filter = (!cockpit && booksFilter === "contracts") ? "all" : (booksFilter || "all");
+  // C574 — "contracts" is not a filter here (a stale one from before shows everything).
+  const filter = booksFilter === "contracts" ? "all" : (booksFilter || "all");
   // A selection is about the rows you were LOOKING at. Carrying it across a filter change is
   // how "3 selected" ends up sitting over a list those three rows are not in.
   //
@@ -147,10 +139,10 @@ export default function BooksView({ embedded = false } = {}) {
     (i.invoice_number||"").toLowerCase().includes(q)
   );
 
-  // ★ C744 — the owner sees each purchase once: no separate correction row for a removed entry,
-  // no separate payment row for a paid bill (its row says "Paid · DATE"). The accountant sees all.
-  const ownerView = cockpit ? null : ownerListView(filtered, invoices || []);
-  const shown = ownerView ? ownerView.rows : filtered;
+  // ★ C744 — each purchase once: no separate correction row for a removed entry, no separate
+  // payment row for a paid bill (its row says "Paid · DATE").
+  const ownerView = ownerListView(filtered, invoices || []);
+  const shown = ownerView.rows;
 
   // ── Sortable columns ──────────────────────────────────────────────
   const statusKey = i => i.status==="voided" ? "1voided" : needsReview(i) ? "2review" : i.payment_status==="paid" ? "3paid" : i.payment_status==="collected" ? "4collected" : "5booked";
@@ -213,12 +205,6 @@ export default function BooksView({ embedded = false } = {}) {
           <h1 style={{ fontSize:28, fontWeight:600, margin:0, letterSpacing:-0.5 }}>All transactions</h1>
           <div style={{ fontSize:13, color:"var(--sc-text-2)", marginTop:6 }}>Every entry in one place. Click a row for full detail, AI reasoning, and actions.</div>
         </div>
-        {/* C195(4) — MANUAL ENTRY IS REACHABLE. AddView was orphaned: hand-entering a transaction
-            (e.g. a check written outside any statement) required direct SQL. This is its entry point. */}
-        {cockpit && <button onClick={()=>setView && setView("add")}
-          style={{ flexShrink:0, padding:"10px 18px", borderRadius:9, background:"var(--sc-gold)", border:"none", color:"var(--sc-on-accent)", fontSize:13, fontWeight:600, cursor:"pointer" }}>
-          + Add entry
-        </button>}
       </div>}
 
       {/* Search + filters */}
@@ -226,10 +212,8 @@ export default function BooksView({ embedded = false } = {}) {
         <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search vendor, amount, date, invoice number…"
           style={{ flex:"1 1 280px", minWidth:0, background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", borderRadius:10, padding:"10px 14px", fontSize:14, color:"var(--sc-text)", outline:"none" }} />
         <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
-          {cockpit
-            ? <>{fpill("all","All")}{fpill("revenue","Revenue")}{fpill("expenses","Expenses")}{fpill("contracts","Contracts")}{fpill("unpaid","Unpaid")}{fpill("review","Needs Review")}</>
-            /* C637 — the owner's words: what they owe, what they're owed, what came in and went out. */
-            : OWNER_MONEY_FILTERS.map(([id, label]) => fpill(id, label))}
+          {/* C637 — the owner's words: what they owe, what they're owed, what came in and went out. */}
+          {OWNER_MONEY_FILTERS.map(([id, label]) => fpill(id, label))}
         </div>
       </div>
       {filter==="review" && (
@@ -247,42 +231,8 @@ export default function BooksView({ embedded = false } = {}) {
         </div>
       )}
 
-      {/* ── CONTRACTS TABLE (filter = contracts) ── */}
-      {/* Contracts (ASC 842) — cockpit only. A client cannot reach this filter today (there
-          is no client nav row for it), but `booksFilter` is shared state and "unreachable by
-          accident of the nav" is not a guarantee. Stated, so the guard can check it. */}
-      {cockpit && filter==="contracts" && (
-        <div className="sc-card" style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:14, overflow:"clip" }}>
-        <table style={{ width:"100%", borderCollapse:"collapse" }}>
-            <thead><tr style={{ background:"var(--sc-surface-2)" }}>
-              {["Counterparty","Type","Monthly","Term","Status",""].map((h,i)=>(
-                <th key={i} style={{ padding:"11px 16px", textAlign:h==="Monthly"?"right":"left", fontSize:11, color:"var(--sc-text-2)", letterSpacing:1, fontWeight:600, borderBottom:"1px solid var(--sc-border)", whiteSpace:"nowrap" }}>{h.toUpperCase()}</th>
-              ))}
-            </tr></thead>
-            <tbody>
-              {(contracts||[]).length===0 ? (
-                <tr><td colSpan={6} style={{ padding:"44px", textAlign:"center", color:"var(--sc-text-2)", fontSize:13 }}>No contracts yet. Drop a lease or contract on Home — AI extracts the ASC 842 schedule automatically.</td></tr>
-              ) : (contracts||[]).filter(c => !q || (c.counterparty||"").toLowerCase().includes(q) || (c.contract_type||"").toLowerCase().includes(q) || (c.description||"").toLowerCase().includes(q)).map((c,idx)=>{
-                const posted = (c.posted_entries?.length||0) >= (c.journal_entries?.length||0) && (c.journal_entries?.length||0)>0;
-                const ct = (CONTRACT_TYPES && CONTRACT_TYPES[c.contract_type]) || { label:c.contract_type||"Contract", color:"var(--sc-gold)", icon:"document" };
-                return (
-                  <tr key={c.id||idx} onClick={()=>setSelContract(c)} style={{ cursor:"pointer", background:idx%2?"var(--sc-bg)":"var(--sc-surface)", borderBottom:"1px solid var(--sc-surface-2)" }}
-                    onMouseEnter={e=>e.currentTarget.style.background="var(--sc-surface-2)"} onMouseLeave={e=>e.currentTarget.style.background=idx%2?"var(--sc-bg)":"var(--sc-surface)"}>
-                    <td style={{ padding:"12px 16px", fontSize:13, fontWeight:500, color:"var(--sc-text)" }}>{c.counterparty||"—"}</td>
-                    <td style={{ padding:"12px 16px" }}><span style={{ fontSize:11, fontWeight:600, color:ct.color, background:ct.color+"14", border:`1px solid ${ct.color}33`, borderRadius:20, padding:"2px 9px", display:"inline-flex", alignItems:"center", gap:5 }}><Icon name={ct.icon} size={12} />{ct.label}</span></td>
-                    <td style={{ padding:"12px 16px", textAlign:"right", fontSize:13, fontFamily:"'DM Mono',monospace", color:"var(--sc-error)" }}>{c.payment_amount?fmt(c.payment_amount):"—"}</td>
-                    <td style={{ padding:"12px 16px", fontSize:12, color:"var(--sc-text-2)" }}>{c.lease_term_months?`${c.lease_term_months} mo`:"—"}</td>
-                    <td style={{ padding:"12px 16px" }}><span style={pill(posted?"var(--sc-success)":"var(--sc-warning)")}>{posted?"Posted":"Draft"}</span></td>
-                    <td style={{ padding:"12px 16px", textAlign:"right", color:"var(--sc-text-mut)" }}>›</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
 
-      {filter!=="contracts" && (<>
+      <>
       {/* ★★★ C318 — THIS BAR WAS INSIDE THE `filter==="contracts"` BRANCH AND THE CHECKBOXES
           THAT FILL IT ARE IN THE MAIN TRANSACTIONS TABLE. So you could tick transactions and
           there was NO BUTTON, while the button rendered only where there are no checkboxes.
@@ -377,8 +327,8 @@ export default function BooksView({ embedded = false } = {}) {
                     </td>
                     <td className="sc-c-date" style={{ padding:"0 16px", fontSize:13, color:"var(--sc-text-mut)", whiteSpace:"nowrap" }}>{inv.date?fmtDate(inv.date):"—"}</td>
                     <td className="sc-c-party" style={{ padding:"0 16px" }}><div style={{ display:"flex", alignItems:"center", gap:10 }}><VendorAvatar vendor={contactByName.get(String(party||"").trim().toLowerCase()) || { name: party }} size={28} radius={8} fontSize={10} /><span style={{ fontSize:13, fontWeight:500, color:"var(--sc-text)" }}>{party||"—"}</span>{hasSourceDoc(inv, receiptIds) && <span data-receipt-mark title={RECEIPT_MARK_LABEL} aria-label={RECEIPT_MARK_LABEL} role="img" style={{ flexShrink:0, color:"var(--sc-text-2)", display:"inline-flex" }}><Icon name={RECEIPT_MARK} size={14} /></span>}</div></td>
-                    <td className="sc-c-desc" style={{ padding:"0 16px", fontSize:13, color:"var(--sc-text-2)", maxWidth:240, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{readableDates(cockpit ? inv.description : descAfterParty(inv.description, party))||"—"}</td>
-                    <td className="sc-c-cat" style={{ padding:"0 16px", fontSize:13, color:"var(--sc-text-2)", maxWidth:180, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{cockpit && <span style={{ fontFamily:"'DM Mono',monospace", color:"var(--sc-text-mut)", marginRight:6 }}>{cls.account.code}</span>}{cockpit ? cls.account.name : ownerAccountName(cls.account.name)}{inv._lineCount > 1 && <span style={{ color:"var(--sc-text-mut)", marginLeft:6, fontSize:11 }}>· {inv._lineCount} lines</span>}</td>
+                    <td className="sc-c-desc" style={{ padding:"0 16px", fontSize:13, color:"var(--sc-text-2)", maxWidth:240, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{readableDates(descAfterParty(inv.description, party))||"—"}</td>
+                    <td className="sc-c-cat" style={{ padding:"0 16px", fontSize:13, color:"var(--sc-text-2)", maxWidth:180, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{ownerAccountName(cls.account.name)}{inv._lineCount > 1 && <span style={{ color:"var(--sc-text-mut)", marginLeft:6, fontSize:11 }}>· {inv._lineCount} lines</span>}</td>
                     <td className="sc-c-amt" style={{ padding:"0 16px", textAlign:"right", fontSize:13, fontWeight:600, fontFamily:"'DM Mono',monospace", color: cls.inflow?"var(--sc-success)":"var(--sc-error)", whiteSpace:"nowrap" }}>{cls.inflow?"+":"−"}{fmt(listAmount(inv))}</td>
                     <td className="sc-c-status" style={{ padding:"0 16px" }}>{statusBadge(inv)}</td>
                     <td className="sc-c-act" style={{ padding:"0 16px", textAlign:"right", whiteSpace:"nowrap" }}>
@@ -419,94 +369,9 @@ export default function BooksView({ embedded = false } = {}) {
         </table>
       </div>
       <div style={{ fontSize:12, color:"var(--sc-text-2)", marginTop:10 }}>{rows.length} transaction{rows.length!==1?"s":""}{filter!=="all"?` · ${filter}`:""}</div>
-      </>)}
+      </>
 
-      {/* ── RECONCILIATION HISTORY — COCKPIT ONLY (C315) ──
-          It was gated on nothing but "are there any", so an owner opening Transactions saw
-          a bank-reconciliation panel: the one workflow the North Star is most explicit about
-          keeping away from a client, sitting on their own records screen. */}
-      {cockpit && (reconciliations||[]).length>0 && (
-        <div className="sc-card" style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:14, marginTop:16, overflow:"hidden" }}>
-          <div onClick={()=>setShowReconHistory(s=>!s)} style={{ padding:"14px 18px", display:"flex", justifyContent:"space-between", alignItems:"center", cursor:"pointer" }}>
-            <div style={{ fontSize:13, fontWeight:600, display:"flex", alignItems:"center", gap:6 }}><Icon name="bank" size={15} />Bank reconciliation history</div>
-            <span style={{ fontSize:12, color:"var(--sc-gold)", fontWeight:600 }}>{showReconHistory?"Hide ▲":"Show ▼"}</span>
-          </div>
-          {showReconHistory && (
-            <div style={{ borderTop:"1px solid var(--sc-surface-2)" }}>
-              {[...(reconciliations||[])].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).map(r=>{
-                const od = r.status==="complete" && r.completed_at && (Date.now()-new Date(r.completed_at).getTime())/86400000>35;
-                const color = r.status==="in_progress"?"var(--sc-warning)":od?"var(--sc-error)":"var(--sc-success)";
-                const label = r.status==="in_progress"?"In Progress":od?"Overdue":"Complete";
-                return (
-                  <div key={r.id} onMouseEnter={e=>e.currentTarget.style.background="var(--sc-surface-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}
-                    style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"12px 18px", borderTop:"1px solid var(--sc-surface-2)" }}>
-                    <div><div style={{ fontSize:13, fontWeight:500 }}>{r.account_name} · {fmtDate(r.period_start)} → {fmtDate(r.period_end)}</div><div style={{ fontSize:11, color:"var(--sc-text-2)" }}>{fmt(r.statement_balance)}{r.completed_at?` · ${fmtDate(r.completed_at)}`:""}</div></div>
-                    <span style={{ fontSize:11, fontWeight:600, color, background:color+"14", border:`1px solid ${color}33`, borderRadius:20, padding:"3px 10px" }}>{label}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
 
-      {/* ── CONTRACT SLIDE-IN ── */}
-      {cockpit && selContract && (() => {
-        const c = selContract;
-        const ct = (CONTRACT_TYPES && CONTRACT_TYPES[c.contract_type]) || { label:c.contract_type||"Contract", color:"var(--sc-gold)", icon:"document" };
-        const entries = c.journal_entries || [];
-        const postedCount = c.posted_entries?.length || 0;
-        return createPortal((
-          <div onClick={()=>setSelContract(null)} style={{ position:"fixed", inset:0, zIndex:10001, background:"rgba(17,24,39,0.35)", display:"flex", justifyContent:"flex-end" }}>
-            <style>{`@keyframes booksIn2{from{transform:translateX(100%)}to{transform:translateX(0)}}`}</style>
-            <div onClick={e=>e.stopPropagation()} style={{ width:520, maxWidth:"94vw", height:"100%", background:"var(--sc-surface)", borderLeft:"1px solid var(--sc-border)", boxShadow:"-12px 0 40px rgba(17,24,39,0.12)", display:"flex", flexDirection:"column", animation:"booksIn2 .25s cubic-bezier(.22,1,.36,1)" }}>
-              <div style={{ padding:"20px 24px", borderBottom:"1px solid var(--sc-surface-2)", display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:12 }}>
-                <div style={{ minWidth:0 }}>
-                  <span style={{ fontSize:11, fontWeight:600, color:ct.color, background:ct.color+"14", border:`1px solid ${ct.color}33`, borderRadius:20, padding:"2px 9px", display:"inline-flex", alignItems:"center", gap:5 }}><Icon name={ct.icon} size={12} />{ct.label}</span>
-                  <div style={{ fontSize:18, fontWeight:600, marginTop:8, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{c.counterparty||"Contract"}</div>
-                </div>
-                <button onClick={()=>setSelContract(null)} style={{ background:"none", border:"none", color:"var(--sc-text-2)", fontSize:24, cursor:"pointer", lineHeight:1 }}>×</button>
-              </div>
-              <div style={{ flex:1, overflowY:"auto", padding:"20px 24px" }}>
-                {c.description && <div style={{ fontSize:13, color:"var(--sc-text-2)", lineHeight:1.6, marginBottom:16 }}>{c.description}</div>}
-                {[
-                  ["Monthly payment", c.payment_amount?fmt(c.payment_amount):"—"],
-                  ["Frequency", c.payment_frequency||"monthly"],
-                  ["Term", c.lease_term_months?`${c.lease_term_months} months`:"—"],
-                  ["Start / End", `${c.start_date||"—"} → ${c.end_date||"—"}`],
-                  ["Total value", c.total_value?fmt(c.total_value):"—"],
-                  ["ROU asset (ASC 842)", c.rou_asset_value?fmt(c.rou_asset_value):"—"],
-                  ["Lease liability — current", c.lease_liability_current?fmt(c.lease_liability_current):"—"],
-                  ["Lease liability — non-current", c.lease_liability_noncurrent?fmt(c.lease_liability_noncurrent):"—"],
-                  ["Discount rate", c.discount_rate_used?`${(c.discount_rate_used*100).toFixed(2)}%`:"—"],
-                  ["Treatment", c.accounting_treatment||"—"],
-                ].map(([k,v])=>(
-                  <div key={k} style={{ display:"flex", justifyContent:"space-between", gap:14, padding:"10px 0", borderBottom:"1px solid var(--sc-surface-2)", fontSize:13 }}>
-                    <span style={{ color:"var(--sc-text-2)", flexShrink:0 }}>{k}</span>
-                    <span style={{ color:"var(--sc-text)", textAlign:"right", wordBreak:"break-word", fontFamily:/payment|value|asset|liability/i.test(k)?"'DM Mono',monospace":"inherit" }}>{v}</span>
-                  </div>
-                ))}
-                {/* Journal entry schedule */}
-                <div style={{ marginTop:18 }}>
-                  <div style={{ fontSize:11, letterSpacing:1, color:"var(--sc-text-2)", marginBottom:8, fontWeight:600 }}>JOURNAL ENTRY SCHEDULE ({postedCount}/{entries.length} posted)</div>
-                  {entries.length===0 ? <div style={{ fontSize:13, color:"var(--sc-text-2)" }}>No entries generated.</div> :
-                    entries.map((e,i)=>(
-                      <div key={i} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"9px 0", borderBottom:"1px solid var(--sc-surface-2)", fontSize:12 }}>
-                        <span style={{ color:"var(--sc-text-2)" }}>{e.description||e.memo||`Entry ${i+1}`}{e.date?` · ${fmtDate(e.date)}`:""}</span>
-                        <span style={{ fontFamily:"'DM Mono',monospace", color:"var(--sc-text)" }}>{e.amount!=null?fmt(e.amount):""}{(c.posted_entries||[]).includes(i)?" ✓":""}</span>
-                      </div>
-                    ))
-                  }
-                </div>
-              </div>
-              <div style={{ padding:"16px 24px", borderTop:"1px solid var(--sc-surface-2)", display:"flex", gap:10 }}>
-                <button onClick={()=>{ postAllContractEntries && postAllContractEntries(c); showNotification && showNotification("Posting contract entries…"); setSelContract(null); }} style={{ flex:1, padding:"11px", borderRadius:10, fontSize:13, fontWeight:600, background:"var(--sc-gold)", border:"none", color:"var(--sc-on-accent)", cursor:"pointer" }}>Post entries</button>
-                <button onClick={()=>{ setSelectedContract(c); setContractView && setContractView("detail"); setView("contracts"); setSelContract(null); }} style={{ padding:"11px 16px", borderRadius:10, fontSize:13, background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", color:"var(--sc-text-2)", cursor:"pointer" }}>Full ASC 842 view →</button>
-              </div>
-            </div>
-          </div>
-        ), document.body);
-      })()}
 
       {/* Transaction detail slide-in (shared component) */}
       <TransactionDetailPanel invoiceId={selId} onClose={()=>setSelId(null)} onNavigate={setSelId} returnContext={{ view:"books", label:"Transactions" }} />

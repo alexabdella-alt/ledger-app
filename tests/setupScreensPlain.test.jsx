@@ -6,7 +6,6 @@ import CoaView from "../src/components/views/CoaView.jsx";
 import OpeningBalancesView from "../src/components/views/OpeningBalancesView.jsx";
 
 const text = (h) => h.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-const OWNER = { isReviewerSeat: false };
 const CHART = [
   { code: "1000", name: "Cash", category: "Assets" }, { code: "2000", name: "Accounts Payable", category: "Liabilities" },
   { code: "6000", name: "Salaries", category: "Expenses" }, { code: "6010", name: "Payroll Tax", category: "Expenses" },
@@ -27,7 +26,7 @@ describe("C578 — the setup screens speak an owner's language", () => {
     expect(readFileSync("src/components/views/CoaView.jsx", "utf8")).toMatch(/const code = codeForNewCategory\(addDraft, CHART_OF_ACCOUNTS\);/);
   });
   it("Categories: an owner adds a category by name and type — no number to invent", () => {
-    const t = text(renderViewHtml(CoaView, { navSeat: OWNER, accountsLoadOk: true, CHART_OF_ACCOUNTS: CHART, coaShowAdd: true, coaAddDraft: { code: "", name: "", category: "Expenses" } }));
+    const t = text(renderViewHtml(CoaView, { accountsLoadOk: true, CHART_OF_ACCOUNTS: CHART, coaShowAdd: true, coaAddDraft: { code: "", name: "", category: "Expenses" } }));
     expect(t).toMatch(/\+ Add category/);
     expect(t).toMatch(/NEW CATEGORY/);
     expect(t).not.toMatch(/\bCODE\b/);
@@ -35,13 +34,9 @@ describe("C578 — the setup screens speak an owner's language", () => {
     expect(t).toMatch(/COSTS — 2 categories/);
     expect(t).not.toMatch(/\b6000\b/);
   });
-  it("Categories: the accountant keeps the number field, which may be left blank", () => {
-    const t = text(renderViewHtml(CoaView, { navSeat: { isReviewerSeat: true }, accountsLoadOk: true, CHART_OF_ACCOUNTS: CHART, coaShowAdd: true, coaAddDraft: { code: "", name: "", category: "Expenses" } }));
-    expect(t).toMatch(/CODE \(blank = next free\)/);
-    expect(t).toMatch(/\b6000\b/);
-  });
+  // C794 — "the accountant keeps the number field" went with the accountant view (no CODE field for anyone).
   it("Starting balances: plain sections, no account numbers, 'Save starting balances'", () => {
-    const t = text(renderViewHtml(OpeningBalancesView, { navSeat: OWNER, BOOKABLE_ACCOUNTS: CHART, CHART_OF_ACCOUNTS: CHART, cutoffDate: "2026-01-01", openingPosted: false, bankAccounts: [], openingBalBalances: {}, openingBalances: [] }));
+    const t = text(renderViewHtml(OpeningBalancesView, { BOOKABLE_ACCOUNTS: CHART, CHART_OF_ACCOUNTS: CHART, cutoffDate: "2026-01-01", openingPosted: false, bankAccounts: [], openingBalBalances: {}, openingBalances: [] }));
     expect(t).toMatch(/Start date:/);
     expect(t).toMatch(/WHAT THE BUSINESS HAS/);
     expect(t).toMatch(/WHAT THE BUSINESS OWES/);

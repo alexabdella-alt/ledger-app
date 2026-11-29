@@ -72,7 +72,8 @@ describe("the month list on Reports", () => {
   });
   it("★ the owner's Reports shows the months, not the sign-off panel", () => {
     const rv = readFileSync("src/components/views/ReportsView.jsx", "utf8");
-    expect(rv).toMatch(/\{ownerSeat && !drill && !plDrill && <MonthStatus \/>\}/);
+    expect(rv).toMatch(/\{!drill && !plDrill && <MonthStatus \/>\}/);   // C794 — always (no ownerSeat)
+    expect(rv).not.toMatch(/data-attestation/);
     expect(rv).not.toMatch(/<TrustPanel/);
   });
 });

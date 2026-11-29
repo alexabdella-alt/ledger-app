@@ -1,5 +1,5 @@
 import React from "react";
-import { showCodesFor, ownerAccountName, codeForNewCategory, CATEGORY_KIND_LABEL, CATEGORY_KIND_OPTION } from "../../lib/categoryLabel";
+import { ownerAccountName, codeForNewCategory, CATEGORY_KIND_LABEL, CATEGORY_KIND_OPTION } from "../../lib/categoryLabel";
 import { plural } from "../../lib/format";
 import { useERP } from "../ERPContext";
 import LoadFailedNotice from "../LoadFailedNotice";
@@ -10,7 +10,7 @@ export default function CoaView() {
     coaEditingCode, setCoaEditingCode, coaEditDraft, setCoaEditDraft,
     coaAddDraft, setCoaAddDraft, coaShowAdd, setCoaShowAdd, showNotification, setDeleteConfirm, accountsLoadOk, navSeat, isViewer,
   } = useERP();
-  const showCodes = showCodesFor(navSeat);   // C578 — numbers are the accountant's; an owner names and picks a type
+  // C578 — a category is named and given a type; its number is chosen for the person (C794: no number column)
 
   const editingId = coaEditingCode; const setEditingId = setCoaEditingCode;
   const editDraft = coaEditDraft; const setEditDraft = setCoaEditDraft;
@@ -92,12 +92,7 @@ export default function CoaView() {
       {showAdd && (
         <div style={{ background: "var(--sc-surface)", border: "1px solid var(--sc-gold-soft)", borderRadius: 12, padding: 20, marginBottom: 20 }}>
           <div style={{ fontSize: 12, color: "var(--sc-gold)", fontWeight: 600, marginBottom: 14, letterSpacing: 0.5 }}>NEW CATEGORY</div>
-          <div style={{ display: "grid", gridTemplateColumns: showCodes ? "1fr 2fr 1fr auto" : "2fr 1.4fr auto", gap: 12, alignItems: "flex-end" }}>
-            {showCodes && <div>
-              <div style={{ fontSize: 11, color: "var(--sc-text-2)", marginBottom: 4 }}>CODE <span style={{ color: "var(--sc-text-mut)" }}>(blank = next free)</span></div>
-              <input value={addDraft.code} onChange={e => setAddDraft(d => ({ ...d, code: e.target.value }))} placeholder="e.g. 6550"
-                style={{ width: "100%", boxSizing: "border-box", background: "var(--sc-surface-2)", border: "1px solid var(--sc-border-2)", borderRadius: 8, padding: "8px 10px", color: "var(--sc-text)", fontSize: 13, outline: "none", fontFamily: "'DM Mono',monospace" }} />
-            </div>}
+          <div style={{ display: "grid", gridTemplateColumns: "2fr 1.4fr auto", gap: 12, alignItems: "flex-end" }}>
             <div>
               <div style={{ fontSize: 11, color: "var(--sc-text-2)", marginBottom: 4 }}>NAME</div>
               <input value={addDraft.name} onChange={e => setAddDraft(d => ({ ...d, name: e.target.value }))} placeholder="e.g. Research & Development"
@@ -107,7 +102,7 @@ export default function CoaView() {
               <div style={{ fontSize: 11, color: "var(--sc-text-2)", marginBottom: 4 }}>TYPE</div>
               <select value={addDraft.category} onChange={e => setAddDraft(d => ({ ...d, category: e.target.value }))}
                 style={{ width: "100%", background: "var(--sc-surface-2)", border: "1px solid var(--sc-border-2)", borderRadius: 8, padding: "8px 10px", color: "var(--sc-text)", fontSize: 13, outline: "none" }}>
-                {categories.map(c => <option key={c} value={c}>{showCodes ? c : CATEGORY_KIND_OPTION[c]}</option>)}
+                {categories.map(c => <option key={c} value={c}>{CATEGORY_KIND_OPTION[c]}</option>)}
               </select>
             </div>
             <button onClick={addAccount} disabled={busy === "add"} style={{ padding: "9px 20px", borderRadius: 8, fontSize: 13, fontWeight: 600, background: busy === "add" ? "var(--sc-gold)" : "linear-gradient(135deg,var(--sc-gold),var(--sc-gold))", border: "none", color: "var(--sc-on-accent)", cursor: busy === "add" ? "default" : "pointer" }}>{busy === "add" ? "Adding…" : "Add"}</button>
@@ -117,7 +112,7 @@ export default function CoaView() {
 
       {grouped.map(({ cat, accounts }) => (
         <div key={cat} style={{ marginBottom: 20 }}>
-          <div style={{ fontSize: 11, color: "var(--sc-text-2)", letterSpacing: 2, marginBottom: 10, paddingLeft: 4 }}>{showCodes ? cat.toUpperCase() : CATEGORY_KIND_LABEL[cat]} — {plural(accounts.length, "category", "categories")}</div>
+          <div style={{ fontSize: 11, color: "var(--sc-text-2)", letterSpacing: 2, marginBottom: 10, paddingLeft: 4 }}>{CATEGORY_KIND_LABEL[cat]} — {plural(accounts.length, "category", "categories")}</div>
           <div style={{ background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 12, overflow: "hidden" }}>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <tbody>
@@ -132,14 +127,14 @@ export default function CoaView() {
                         {isEditing
                           ? <input value={editDraft.code} onChange={e => setEditDraft(d => ({ ...d, code: e.target.value }))}
                               style={{ width: 64, background: "var(--sc-surface-2)", border: "1px solid var(--sc-gold)", borderRadius: 6, padding: "4px 8px", color: "var(--sc-text)", fontSize: 12, outline: "none", fontFamily: "'DM Mono',monospace" }} />
-                          : showCodes ? <span style={{ fontFamily: "'DM Mono',monospace", fontSize: 12, color: "var(--sc-text-2)" }}>{acct.code}</span> : null}
+                          : null}
                       </td>
                       <td style={{ padding: "11px 16px" }}>
                         {isEditing
                           ? <input value={editDraft.name} onChange={e => setEditDraft(d => ({ ...d, name: e.target.value }))}
                               style={{ width: "100%", background: "var(--sc-surface-2)", border: "1px solid var(--sc-gold)", borderRadius: 6, padding: "4px 8px", color: "var(--sc-text)", fontSize: 13, outline: "none" }} />
                           : <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 500, color: isInactive ? "var(--sc-text-2)" : "var(--sc-text)" }}>
-                              {showCodes ? acct.name : ownerAccountName(acct.name)}
+                              {ownerAccountName(acct.name)}
                               {isSystem && <span title="Built-in category — rename it freely; it can't be deleted" style={{ color: "var(--sc-text-mut)", display: "inline-flex" }}>{lockIcon}</span>}
                             </span>}
                       </td>
@@ -147,7 +142,7 @@ export default function CoaView() {
                         {isEditing
                           ? <select value={editDraft.category} onChange={e => setEditDraft(d => ({ ...d, category: e.target.value }))}
                               style={{ background: "var(--sc-surface-2)", border: "1px solid var(--sc-gold)", borderRadius: 6, padding: "4px 6px", color: "var(--sc-text)", fontSize: 12, outline: "none" }}>
-                              {categories.map(c => <option key={c} value={c}>{showCodes ? c : CATEGORY_KIND_OPTION[c]}</option>)}
+                              {categories.map(c => <option key={c} value={c}>{CATEGORY_KIND_OPTION[c]}</option>)}
                             </select>
                           : <span style={{ fontSize: 11, background: "var(--sc-border)", color: "var(--sc-text-2)", borderRadius: 20, padding: "2px 9px" }}>{acct.category}</span>}
                       </td>

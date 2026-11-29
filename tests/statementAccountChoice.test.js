@@ -58,8 +58,8 @@ describe("C587 — with more than one account, Home asks which one a statement i
   });
 
   const app = readFileSync("src/App.jsx", "utf8");
-  it("the app: owners are asked (the accountant keeps Bank Import), the file is kept for the answer, and the statement is stored first", () => {
-    expect(app).toMatch(/const accountChoices = navSeat\.isReviewerSeat \? \[\] : cardHint \? \[[^\n]*\] : statementAccountChoices\(bankAccounts\);/);   // C708 — or the card question
+  it("the app: everyone is asked (C794 — no accountant seat), the file is kept for the answer, and the statement is stored first", () => {
+    expect(app).toMatch(/const accountChoices = cardHint \? \[[^\n]*\] : statementAccountChoices\(bankAccounts\);/);   // C708 — or the card question
     const stash = app.indexOf("markIntake(item.intake_id, INTAKE_STATUS.HELD, { detail: buildStashDetail(");
     const ask = app.indexOf("statementChoiceFilesRef.current[item.id] = file;");
     expect(stash).toBeGreaterThan(0);
@@ -103,10 +103,7 @@ describe("C588 — a held statement is asked about again, from the record", () =
     expect(heldStatementQuestions({ intakeRows: [recorded, inReview, noFile], bankAccounts: [checking, card] })).toEqual([]);
     expect(heldStatementQuestions({ intakeRows: [held(1, "feb.pdf")], bankAccounts: [{ id: "default", name: "Primary Checking" }] })).toEqual([]);
   });
-  it("the accountant's seat is not asked on Home — they pick it up in Bank Import", () => {
-    const qs = heldStatementQuestions({ intakeRows: [held(1, "feb.pdf")], bankAccounts: [checking, card] });
-    expect(homeWaitingList({ heldStatements: qs, cockpit: true })).toEqual([]);
-  });
+  // C794 — 'the accountant's seat is not asked on Home' went with the accountant view (homeWaitingList has no cockpit)
   it("Clear × keeps a tile that is still waiting for its answer, and nothing else", () => {
     const q = [{ id: "a", status: "done", result: { to: "pipeline" } }, { id: "b", status: "done", result: { to: "choose", accounts: [] } }, { id: "c", status: "error" }];
     expect(keepUnanswered(q).map((x) => x.id)).toEqual(["b"]);
@@ -122,6 +119,6 @@ describe("C588 — a held statement is asked about again, from the record", () =
     expect(fn).toMatch(/finally \{ heldStatementRuns\.current\.delete\(String\(intakeId\)\); \}/);
     const home = readFileSync("src/components/views/DashboardView.jsx", "utf8");
     expect(home).toMatch(/a\.kind === "statement_held"\) await fileHeldStatementTo\(a\.intakeId, a\.accountId\)/);
-    expect(home).toMatch(/heldStatements: cockpit \? \[\] : heldStatementQuestions\(/);
+    expect(home).toMatch(/heldStatements: heldStatementQuestions\(/);   // C794 — always (no cockpit)
   });
 });

@@ -201,9 +201,13 @@ describe("C755 — Receipts to add", () => {
     expect(renderViewHtml(ReceiptsToAdd, { ...ctx, invoices: [] })).toBe("");
     expect(renderViewHtml(ReceiptsToAdd, { ...ctx, isViewer: true })).toBe("");
     const dash = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    expect(dash).toMatch(/\{cockpit && <HomeWaitingList navTo=\{navTo\} \/>\}\s*\n\s*\{\/\*[^}]*\*\/\}\s*\n\s*\{\/\*[^}]*\*\/\}\s*\n\s*<ReceiptsToAdd \/>/);
+    // C794 — one Home for everyone: the bank questions and the waiting list up top, the receipts below
+    expect((dash.match(/<ReceiptsToAdd \/>/g) || []).length).toBe(1);
+    expect(dash).not.toMatch(/cockpit/);
     // C785 → C790 — the owner's bank questions come first: up top, under the bank sync
-    expect(dash.indexOf("{!cockpit && <OwnerBankLines />}")).toBeLessThan(dash.indexOf("<ReceiptsToAdd />"));
+    expect(dash.indexOf("<OwnerBankLines />")).toBeGreaterThan(-1);
+    expect(dash.indexOf("<OwnerBankLines />")).toBeLessThan(dash.indexOf("<ReceiptsToAdd />"));
+    expect(dash.indexOf("<HomeWaitingList navTo={navTo} />")).toBeLessThan(dash.indexOf("<ReceiptsToAdd />"));
   });
 });
 

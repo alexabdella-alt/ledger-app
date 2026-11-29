@@ -36,24 +36,14 @@ const extent = (pred) => {
 const lineOf = (needle) => SRC.findIndex((l) => l.includes(needle));
 
 describe("a selection you can make is a selection you can act on", () => {
-  const contracts = extent((l) => l.includes('cockpit && filter==="contracts"'));
-  const main = extent((l) => l.trim() === '{filter!=="contracts" && (<>');
-
-  it("★★ the bulk-removal bar sits in the SAME branch as the checkboxes", () => {
+  // C794 — the contracts branch went with the accountant view: the transactions table is the only branch,
+  // so the bar and the checkboxes that fill it are in the one list.
+  it("★★ the bulk-removal bar and the checkboxes are in the one list — there is no contracts branch to strand it in", () => {
     const bar = lineOf("picked.size > 0 &&");
     const boxes = SRC.map((l, i) => (l.includes('type="checkbox"') ? i : -1)).filter((i) => i >= 0);
+    expect(bar).toBeGreaterThan(-1);
     expect(boxes.length).toBeGreaterThanOrEqual(2);          // header "select all" + per row
-    const inMain = (i) => i > main[0] && i < main[1];
-    expect([bar, inMain(bar)]).toEqual([bar, true]);
-    for (const b of boxes) expect([b, inMain(b)]).toEqual([b, true]);
-  });
-
-  it("★ and NOT in the contracts branch, which has no checkboxes to fill it", () => {
-    const bar = lineOf("picked.size > 0 &&");
-    expect(bar > contracts[0] && bar < contracts[1]).toBe(false);
-    const contractsSrc = SRC.slice(contracts[0], contracts[1]).join("\n");
-    expect(contractsSrc).not.toMatch(/type="checkbox"/);
-    expect(contractsSrc).not.toMatch(/softDeleteInvoices/);
+    expect(SRC.join("\n")).not.toMatch(/filter\s*===\s*"contracts"\s*&&/);
   });
 
   it("★★ a selection does not outlive the list it was made in", () => {

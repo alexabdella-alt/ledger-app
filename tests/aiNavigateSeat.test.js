@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
-import { viewLabel, ALL_VIEW_IDS, CLIENT_VIEW_IDS, NAV_SECTIONS } from "../src/lib/nav.js";
+import { viewLabel, ALL_VIEW_IDS, CLIENT_VIEW_IDS, CLIENT_NAV_SECTIONS, NAV_SECTION_ADMIN, REVIEW_TOOLS } from "../src/lib/nav.js";
 
 // ═════════════════════════════════════════════════════════════════════════════
 // C382 — THE CHAT'S "NAVIGATE" ACTION ASKS THE SEAT BEFORE IT OPENS A SCREEN.
@@ -37,9 +37,10 @@ describe("★★ the navigate action is seat-gated (structure)", () => {
 
 describe("viewLabel reads the sidebar's own rows", () => {
   it("every nav row and every reviewer tool has a label; ids never leak", () => {
-    for (const [id, label] of NAV_SECTIONS.flatMap((s) => s.items)) expect(viewLabel(id)).toBe(label);
+    // C794 — the sidebar is the owner menu (+ the platform admin's rows); NAV_SECTIONS went with the accountant view
+    for (const [id, label] of [...CLIENT_NAV_SECTIONS, NAV_SECTION_ADMIN].flatMap((s) => s.items).concat(REVIEW_TOOLS)) expect(viewLabel(id)).toBe(label);
     expect(viewLabel("recon")).toBe("Reconcile");
-    expect(viewLabel("review")).toBe("Review");
+    expect(viewLabel("review")).toBe("Team queue");
     expect(viewLabel("coa")).toBe("Categories");
     expect(viewLabel("send-invoice")).toBe("Send Invoice");
     expect(viewLabel("nope")).toBeNull();

@@ -737,9 +737,14 @@ export default function ReviewView() {
   return (
             <div>
               <div style={{ marginBottom:24 }}>
-                <div style={{ fontSize:10, letterSpacing:3, color:"var(--sc-text-2)", marginBottom:8 }}>CPA REVIEW</div>
-                <h1 style={{ fontSize:28, fontWeight:600, margin:0, letterSpacing:-0.5 }}>Review</h1>
+                <div style={{ fontSize:10, letterSpacing:3, color:"var(--sc-text-2)", marginBottom:8 }}>SHADOW TEAM</div>
+                <h1 style={{ fontSize:28, fontWeight:600, margin:0, letterSpacing:-0.5 }}>Team queue</h1>
                 <div style={{ fontSize:13, color:"var(--sc-text-2)", marginTop:6 }}>Everything the trust layer flagged for a human: documents that didn't fully record, and transactions the AI wasn't sure about. Approve, override, or resolve — an empty screen means the books are clean.</div>
+                {/* ★ C794 — HAND-WRITTEN ENTRIES (a correction). Its only door was the accountant's Transactions screen, gone
+                    with the accountant view. One button, not a tool strip (C322: the tools are linked from the issues). Contracts
+                    open from inside New entry ("Contract / Agreement"). */}
+                <button data-review-new-entry onClick={() => setView && setView("add")}
+                  style={{ marginTop:14, padding:"7px 13px", borderRadius:9, fontSize:12.5, fontWeight:600, background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", color:"var(--sc-text)", cursor:"pointer" }}>+ New entry</button>
               </div>
               {/* Sign-off card is ALWAYS present once loaded — reachable when all-clear (enabled)
                   AND when there's work (disabled + the specific blockers). This is the fix for the

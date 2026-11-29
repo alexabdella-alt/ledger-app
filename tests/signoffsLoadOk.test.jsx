@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import { ownerTrustState } from "../src/lib/ownerTrust.js";
-import { reportAttestationLine } from "../src/lib/signoff.js";
 import { renderViewHtml } from "./helpers/renderView.jsx";
 import { POPULATED } from "./helpers/populatedFixture.js";
 import ReportsView from "../src/components/views/ReportsView.jsx";
@@ -35,11 +34,7 @@ describe("C410 — a sign-off read that did not run", () => {
     // and a read that RAN with nothing signed keeps the honest "awaiting" sentence
     expect(ownerTrustState({ ...base, signoffsChecked: true, reviewedThrough: null, hasAttester: true }).lines.reviewed.text).toMatch(/not signed off yet/);   // C739
   });
-  it("the Reports line says it could not check rather than 'nobody has reviewed'", () => {
-    expect(reportAttestationLine({ checked: false })).toMatch(/couldn't check which months have been signed off/);
-    expect(reportAttestationLine({ checked: false })).not.toMatch(/haven't been reviewed by anyone/);
-    expect(reportAttestationLine({ checked: true })).toMatch(/haven't been reviewed by anyone/);
-  });
+  // C794 — the Reports attestation line (reportAttestationLine) went with the accountant view
   it("is wired: the effect records the verdict, the memo passes it, the context exports it", () => {
     const app = fs.readFileSync("src/App.jsx", "utf8");
     const i = app.indexOf("setSignoffsLoadOk(!!so.ok);");
@@ -87,12 +82,11 @@ describe("C411 — Reports tells a self-signed month from an accountant's review
     expect(ownerTrustState({ ...base, reviewedThrough: "2026-07", selfSigned: false, hasAttester: true }).selfSigned).toBe(false);
     expect(ownerTrustState({ ...base, reviewedThrough: null, selfSigned: true }).selfSigned).toBe(false);   // nothing signed → nothing self-signed
   });
-  it("rendered: a solo owner's Reports line says 'by you', an accountant's says 'Reviewed'", () => {
+  // C794 — the Reports line this pinned went with the accountant view; Reports carries no sign-off sentence now
+  it("rendered: Reports says nothing about sign-off, signed or not", () => {
     const ctx = (over) => ({ ...POPULATED, reviewedThrough: "2026-07", signoffsLoadOk: true, ownerTrust: ownerTrustState({ ...base, reviewedThrough: "2026-07", ...over }) });
-    expect(renderViewHtml(ReportsView, ctx({ selfSigned: true, hasAttester: false }))).toMatch(/Signed off through July 2026 by you/);
-    expect(renderViewHtml(ReportsView, ctx({ selfSigned: false, hasAttester: true }))).toMatch(/Reviewed and signed off through July 2026\./);
-    const failed = renderViewHtml(ReportsView, { ...POPULATED, reviewedThrough: null, signoffsLoadOk: false, ownerTrust: ownerTrustState({ ...base, signoffsChecked: false }) });
-    expect(failed).toMatch(/couldn(&#x27;|')t check which months have been signed off/);
+    for (const h of [renderViewHtml(ReportsView, ctx({ selfSigned: true, hasAttester: false })), renderViewHtml(ReportsView, ctx({ selfSigned: false, hasAttester: true }))])
+      expect(h).not.toMatch(/signed off|data-attestation/i);
   });
 });
 
@@ -108,13 +102,13 @@ describe("C429 — Reports during the load", () => {
     const i = src.indexOf("const resetCompanyState = () => {");
     expect(src.slice(i, src.indexOf("\n  };", i))).toMatch(/setSignoffsLoadOk\(null\)/);
   });
-  it("rendered: checking… and loading… during the load; the real sentences after", () => {
+  // C794 — the "Checking which months have been signed off" half went with the attestation line
+  it("rendered: loading… during the load; the real sentences after", () => {
     const loading = renderViewHtml(ReportsView, { ...POPULATED, reviewedThrough: null, signoffsLoadOk: null, companyDataLoaded: false, ownerTrust: ownerTrustState({ ...base }) });
-    expect(loading).toMatch(/Checking which months have been signed off/);
     expect(loading).toMatch(/Loading your figures/);
-    expect(loading).not.toMatch(/No month has been signed off yet|brought in/);
+    expect(loading).not.toMatch(/brought in/);
     const loaded = renderViewHtml(ReportsView, { ...POPULATED, reviewedThrough: null, signoffsLoadOk: true, companyDataLoaded: true, ownerTrust: ownerTrustState({ ...base }) });
-    expect(loaded).toMatch(/No month has been signed off yet/);
-    expect(loaded).not.toMatch(/Checking which months|Loading your figures/);
+    expect(loaded).toMatch(/brought in/);
+    expect(loaded).not.toMatch(/Loading your figures/);
   });
 });

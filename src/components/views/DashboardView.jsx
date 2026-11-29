@@ -3,22 +3,18 @@ import { VIEW_ONLY_UPLOAD_COPY } from "../../lib/constants";
 import { heldStatementQuestions } from "../../lib/statementLifecycle";
 import { keepUnanswered } from "../../lib/uploadQueueTile";
 import { CHECKLIST_COPY, BUSINESS_MODAL_INTRO, BUSINESS_SAVE_HINT, DROPZONE_COPY } from "../../lib/firstRun";
-import { categoryLabel, showCodesFor } from "../../lib/categoryLabel";
+import { categoryLabel } from "../../lib/categoryLabel";
 import { plainWriteError } from "../../lib/plainWriteError";
-import { homeWaitingList, waitingHeadline, ownerNeedHeadline, WAIT, monthReadyToSign } from "../../lib/homeWaiting";
+import { homeWaitingList, ownerNeedHeadline, WAIT } from "../../lib/homeWaiting";
 import { useCompletenessState, statementNeedsFrom } from "./MonthStatus";
 import { trialReminder } from "../../lib/billing";
 import ReceiptsToAdd from "../ReceiptsToAdd";
 import PersonalSort from "../PersonalSort";   // C779
 import AddToHomeScreen from "../AddToHomeScreen";
 import Icon from "../Icon";
-import { firstUnsignedMonth } from "../../lib/workbench";
-import { monthLabel as ownerMonthLabel } from "../../lib/ownerTrust";
-import { markNewSince, sinceLastLookedHeader } from "../../lib/sinceLastLooked";
 import { createPortal } from "react-dom";
 import { useERP } from "../ERPContext";
 import { invoiceOutcomeCopy } from "../../lib/uploadOutcome";
-import { ownerActivityText } from "../../lib/activityFeed";
 import { collapseExpandedRows, listAmount, classifyTxn, displayParty } from "../../lib/txnPresent";
 import { glIsRevenue, glIsExpense, glIsBalSheet, glPLType } from "../../lib/gl";
 import { addDaysYMD, fmtSignedMoney, initials, vendorColor, fmtDate, fmtMoney, fmtApprox, todayLocal, ymdLocal, plural, monthsLeftYMD } from "../../lib/format";
@@ -36,20 +32,17 @@ import PayFromSelect, { usePayFromOptions } from "../PayFromSelect";   // C710
 import { payFromByKey, payFromForMethod } from "../../lib/payFrom";
 import { reminderMailto, customerEmail } from "../../lib/invoiceReminder";   // C702
 import { currentPeriodRange, signedPL, businessHealth, cardBalanceOwed, computeNetIncome, computeRevenue, computeExpenses, computeBurnRate, burnRateDetail, computeRunway, computeAR, computeAP, glAccountBalance, owedAmount, openReceivablesGL, openPayablesGL } from "../../lib/reports";
-import { hasLiveBankConnection, bankSaysLines, BANK_FEED_COPY } from "../../lib/bankFeed";
+import { hasLiveBankConnection } from "../../lib/bankFeed";
 import OwnerBankLines from "../OwnerBankLines";
 import HomeBankSync from "../HomeBankSync";
 import { onboardingSteps, onboardingChecklistVisible, ONBOARDING_STEP_ORDER, ONBOARDING_OPTIONAL_STEPS, ONBOARDING_STEP_COPY, onboardingProgressCopy } from "../../lib/onboarding";
 import { statementSummaryCopy } from "../../lib/workbench";
 import { dropZoneOutcomeCopy } from "../../lib/statementLifecycle";
 // (C729 — ownerAnomalyLine moved off Home with the books panel)
-import ClarificationFlow, { ClarificationStepper } from "../ClarificationFlow";
-import TrustPanel from "./TrustPanel";
 import { t } from "../../lib/theme";
 import { useDrillStack } from "../../lib/useDrillStack";
 import DrillNav from "../ui/DrillNav";
 import TransactionDetailPanel from "../TransactionDetailPanel";
-import { sortByUrgency } from "../../lib/cardUrgency";
 import { QUEUE_TONE, queueIsSettled, queueItemChip, queueItemIcon, queueItemTone, queueCensus, queueSummaryCopy, queueItemStatusCopy, NOT_DOCUMENT_ACTION } from "../../lib/uploadQueueTile";
 import { budgetCopy } from "../../lib/aiBudget";
 
@@ -64,33 +57,13 @@ const drillLabel = (l) => {
 
 // C543 — drill subtitles count entries, not flattened lines.
 const entryCount = (rows) => new Set((rows || []).map((r) => String(r.db_entry_id != null ? r.db_entry_id : String(r.id ?? "").split("_")[0]))).size;
-// C639 — how many recent items an owner's Home lists before pointing at Money.
-export const HOME_OWNER_ACTIVITY_COUNT = 5;
-// C731 — the accountant's "what's changed" list shows this many, then "Show more".
-export const HOME_CHANGES_COUNT = 10;
 
 export default function DashboardView() {
   const { CHART_OF_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, glCash, chatBottomRef, chatHistory, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, getAccountByRole, handleBankFile, handleBookInvoice, handleChatSend, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, persistContact, persistContract, persistJournalEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, bankMatch, recurring, recurringNewRec, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, anomalies, dismissAnomaly, onboardingUploadDone, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, completeOnboarding, companyDataLoaded, reportDateFrom, reportDateTo, reportRange, reportType, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setReturnTo, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, aiBudget, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, view, navSeat, heldQuestions, heldUnreadable, reloadHeldIntake, setChatPrefill, filedDeadlines, filedDeadlinesPrev, cutoffDate, estPaidThisYear, estPaidPrevYear , bankConnections } = useERP();
-  // C197 — CPA cockpit vs client seat. Home is the ONE surface both seats share, so
-  // every link out of it that lands in the workbench must become plain status text for
-  // a client: a button that bounces you straight back is worse than no button at all.
-  const cockpit = navSeat ? navSeat.isReviewerSeat : true;
-  // ★★★ THE ONE DOOR OUT OF HOME. Every destination goes through it, and it refuses
-  // anything THIS SEAT MAY NOT OPEN — so a gated link can never fire from the client
-  // experience even if a future edit forgets to hide the button. Enforced by grep
-  // (tests/iaCollapse.test.js): no direct setView("bank"|"matching"|…) in this file.
-  //
-  // ★★ IT ASKS THE SEAT'S VIEW LIST, NOT `cockpit` (C313). It used to refuse a client
-  // outright, which was right while a client could open exactly two screens — and
-  // became WRONG the moment Transactions, Customers, Vendors and Documents became
-  // theirs: the fallback at the anomaly cards is `setView("books")`, so a flat refusal
-  // would have left a client clicking a row on their own home page and getting nothing.
-  // Consulting `viewIds` means the door widens exactly as the seat does, with no second
-  // list to keep in step — which is the same reason the sidebar reads it too.
-  //
-  // ★ AND IT IS `navTo`, NOT `goCockpit`, BECAUSE THE NAME WAS THE DOCUMENTATION. A
-  // function still called "go to the cockpit" that now opens a client's own records is
-  // a comment that lies in the one place nobody re-reads.
+  // ★★★ THE ONE DOOR OUT OF HOME. Every destination goes through it, and it refuses anything this
+  // person may not open (the menu's view list) — so a gated link can never fire even if a future edit
+  // forgets to hide the button. Enforced by grep (tests/iaCollapse.test.js): no direct
+  // setView("bank"|"matching"|…) in this file.
   const navTo = (viewId, before) => {
     if (navSeat && !navSeat.viewIds.includes(viewId)) return;
     if (before) before();
@@ -104,7 +77,6 @@ export default function DashboardView() {
   // as a thin push/reset shim so every existing "drill here" call site works unchanged.
   const drill = useDrillStack({ rootLabel: "Dashboard", labelOf: drillLabel });
   const setDashDrill = (layer) => { if (layer == null) drill.reset(); else drill.push(layer); };
-  const [anomExpanded, setAnomExpanded] = React.useState(false); // anomaly card expand/collapse
   const [bizType, setBizType] = React.useState(""); // business-type modal draft
   const [bizFye, setBizFye] = React.useState("12-31");
   const [bizForm, setBizForm] = React.useState(null);
@@ -131,20 +103,6 @@ export default function DashboardView() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [obAllDone, companySettings.onboardingComplete]);
-  // C731 — the accountant's "what's changed" list: the latest few, then "Show more".
-  const [feedCount, setFeedCount] = React.useState(HOME_CHANGES_COUNT);
-  // ★ C731 — when this person last opened this company's Home (per browser; may be missing).
-  // Read once per company, then stamped with now — so the marks show what's new since the
-  // previous visit, and stay put while they look around.
-  const seenKey = cockpit && currentCompany?.id ? `sc.homeSeen.${currentCompany.id}` : null;
-  const [lastSeen, setLastSeen] = React.useState(null);
-  React.useEffect(() => {
-    if (!seenKey) return;
-    let prev = null;
-    try { prev = window.localStorage.getItem(seenKey); } catch { prev = null; }
-    setLastSeen(prev);
-    try { window.localStorage.setItem(seenKey, new Date().toISOString()); } catch { /* storage blocked: nothing marked, header says "Latest changes" */ }
-  }, [seenKey]);
   const [apPayId, setApPayId] = React.useState(null); // inline "mark paid" row in the AP drill
   const [apPayMethod, setApPayMethod] = React.useState("ach");
   // ★ C710 — "Paid from" here too: Home's bills panel took every payment from Cash, so a bill paid
@@ -204,7 +162,7 @@ export default function DashboardView() {
               </div>
             </div>
             <div style={{ display:"flex", alignItems:"center", gap:12, flexShrink:0 }}>
-              <span style={{ fontSize:10, color:"var(--sc-text-2)", fontFamily: cockpit ? "monospace" : undefined, background:"var(--sc-surface-2)", padding:"1px 6px", borderRadius:4 }}>{cockpit ? inv.gl_code : categoryLabel(inv.gl_code, inv.gl_name)}</span>
+              <span style={{ fontSize:10, color:"var(--sc-text-2)", background:"var(--sc-surface-2)", padding:"1px 6px", borderRadius:4 }}>{categoryLabel(inv.gl_code, inv.gl_name)}</span>
               <span style={{ fontSize:13, fontFamily:"'DM Mono',monospace", color, width:104, textAlign:"right" }}>{fmt(amountOf(inv))}</span>
             </div>
           </div>
@@ -351,7 +309,7 @@ export default function DashboardView() {
                   <span style={{ width:28, height:28, borderRadius:8, background:vendorColor(inv.vendor), display:"flex", alignItems:"center", justifyContent:"center", fontSize:10, fontWeight:700, color:"var(--sc-on-accent)", flexShrink:0 }}>{initials(inv.vendor)}</span>
                   <div style={{ minWidth:0 }}>
                     <div style={{ fontSize:13, fontWeight:500, color:"var(--sc-text)", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{inv.vendor||"—"}</div>
-                    <div style={{ fontSize:11, color:"var(--sc-text-2)" }}>{categoryLabel(inv.gl_code, inv.gl_name, { withCode: cockpit, sep: " " })}</div>
+                    <div style={{ fontSize:11, color:"var(--sc-text-2)" }}>{categoryLabel(inv.gl_code, inv.gl_name, { withCode: false, sep: " " })}</div>
                   </div>
                 </div>
                 <div style={{ display:"flex", alignItems:"center", gap:12, flexShrink:0 }}>
@@ -405,7 +363,7 @@ export default function DashboardView() {
   // ── HOW YOUR BUSINESS IS DOING — the three numbers (cash, profit, set aside for taxes). C790: built once,
   // shown up top on the owner's Home (under the bank sync and the questions) and lower on the accountant's.
   // C790 — once a bank is connected the bank brings the transactions; the drop box shrinks to a receipts row.
-  const compactDrop = !cockpit && hasLiveBankConnection(bankConnections);
+  const compactDrop = hasLiveBankConnection(bankConnections);
   const numbersBlock = invoices.length > 0 && (() => {
                 // U5 (C377) — the owner's four numbers; the two balances are GL-derived (§12)
                 const bh = businessHealth(invoices, { cash: glCash,
@@ -451,17 +409,7 @@ export default function DashboardView() {
                           );
                         })}
                       </div>
-                      {/* ★ C784 — what the bank itself says for each connected account, refreshed on every sync */}
-                      {cockpit && (() => { const says = bankSaysLines(bankConnections, bankAccounts); return says.length ? (
-                        <div data-bank-says style={{ marginTop:14, borderTop:"1px solid var(--sc-surface-2)", paddingTop:12 }}>
-                          <div style={{ fontSize:12, color:"var(--sc-text-2)", fontWeight:600, marginBottom:6 }}>{BANK_FEED_COPY.bankSays}</div>
-                          {says.map(b => (
-                            <div key={b.key} data-bank-says-row style={{ display:"flex", justifyContent:"space-between", gap:12, fontSize:13, color:"var(--sc-text)", padding:"2px 0" }}>
-                              <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{b.name}{b.needsReauth ? " — sign in again to update" : ""}</span>
-                              <span style={{ fontFamily:"'DM Mono',monospace", flexShrink:0 }}>{fmtMoney(b.amount)}{b.owed ? " owed" : ""}</span>
-                            </div>
-                          ))}
-                        </div>) : null; })()}
+                      {/* C784 → C790 — what the bank itself says is in the bank card at the top of Home */}
                       {lastYearLine && <div data-last-year-tax style={{ marginTop:14, borderTop:"1px solid var(--sc-surface-2)", paddingTop:12, fontSize:13, color:"var(--sc-text)" }}>{lastYearLine.text}</div>}
                     </div>
                   );
@@ -602,15 +550,14 @@ export default function DashboardView() {
               {/* ★ C639 — ON THE OWNER'S HOME, WHAT NEEDS THEM COMES FIRST. The list of things waiting on
                   the owner sat below the drop zone and the Ask box — the one part of the page that is
                   their job was the fourth thing they saw. The accountant's layout is unchanged. */}
-              {/* ★ C790 — THE OWNER'S HOME, IN ORDER (operator, 2026-11-29: "the sync should be prominent and on the
-                  main screen along with these cards … this should really simplify the landing page"): the bank sync,
-                  the questions as a stack of cards, the list of what's waiting, the three numbers — then the drop box
-                  (smaller once a bank is connected: the bank brings the transactions; the box is for receipts). The
-                  accountant's Home keeps its shape (drop box, the list, the numbers, the books panel). */}
-              {!cockpit && <HomeBankSync />}
-              {!cockpit && <OwnerBankLines />}
-              {!cockpit && <HomeWaitingList navTo={navTo} />}
-              {!cockpit && numbersBlock}
+              {/* ★ C790 — HOME, IN ORDER (operator, 2026-11-29: "the sync should be prominent and on the main screen
+                  along with these cards … this should really simplify the landing page"): the bank sync, the questions
+                  as a stack of cards, the list of what's waiting, the three numbers — then the drop box (smaller once a
+                  bank is connected: the bank brings the transactions; the box is for receipts). */}
+              <HomeBankSync />
+              <OwnerBankLines />
+              <HomeWaitingList navTo={navTo} />
+              {numbersBlock}
               {/* ── UNIVERSAL UPLOAD ZONE ── */}
               <style>{`
                 .sc-dropzone{ transition: border-color .18s ease, background .18s ease, box-shadow .18s ease; }
@@ -737,7 +684,7 @@ export default function DashboardView() {
                           <div style={{ flex:1, minWidth:0 }}>
                             <div style={{ fontSize:13, fontWeight:500, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{item.name}</div>
                             <div style={{ fontSize:11, marginTop:3, color:toneColor }}>
-                              {(item.status==="classifying" || item.status==="processing") && !(item.status==="processing" && item.type==="bank_statement" && item.result?.to==="pipeline") && queueItemStatusCopy(item, { cockpit, hasAccountant })}
+                              {(item.status==="classifying" || item.status==="processing") && !(item.status==="processing" && item.type==="bank_statement" && item.result?.to==="pipeline") && queueItemStatusCopy(item, { hasAccountant })}
                               {item.status==="error" && item.error}
                               {item.status==="done" && item.type==="invoice" && item.result &&
                                 // §9 — the sentence is a pure function of the recorded outcome
@@ -756,15 +703,7 @@ export default function DashboardView() {
                                 // the routed-to-Bank-Import fallback below. That fallback is now
                                 // unreachable for to:"pipeline".
                                 item.result.to === "pipeline" ? (
-                                  cockpit ? (
-                                    (item.result.exceptions || 0) > 0 ? (
-                                      <span onClick={()=>navTo("bank")} style={{ cursor:"pointer", textDecoration:"underline", textUnderlineOffset:2 }} title="Open Bank Import">
-                                        {statementSummaryCopy({ total:item.result.total||0, handled:(item.result.total||0)-(item.result.exceptions||0), needInput:item.result.exceptions||0 })} →
-                                      </span>
-                                    ) : (
-                                      <span>{statementSummaryCopy({ total:item.result.total||0, handled:(item.result.total||0)-(item.result.exceptions||0), needInput:item.result.exceptions||0 })}</span>
-                                    )
-                                  ) : (
+                                  (
                                     <span>{dropZoneOutcomeCopy({ total:item.result.total||0, booked:item.result.booked||0, exceptions:item.result.exceptions||0, reconciled:!!item.result.reconciled, alreadyReconciled:!!item.result.alreadyReconciled, hasAccountant })}</span>
                                   )
                                 ) :
@@ -778,27 +717,19 @@ export default function DashboardView() {
                                   // fabricate a "Matched 0 of 0" summary; tell the truth + link there.
                                   // C197: a client can't open Bank Import, so they get the same truth
                                   // as status — what happened to their file and who has it next.
-                                  cockpit ? (
-                                    <span onClick={()=>navTo("bank")} style={{ cursor:"pointer", textDecoration:"underline", textUnderlineOffset:2 }} title="Open Bank Import">
-                                      Ready in Bank Import — review &amp; book your transactions there →
-                                    </span>
-                                  ) : (
+                                  (
                                     <span>{hasAccountant ? "We've got your statement — our team will add these to your books." : "We've got your statement — our team will add these to your books."}</span>
                                   )
                                 ) : (
-                                  cockpit ? (
-                                    <span onClick={()=>navTo("matching")} style={{ cursor:"pointer", textDecoration:"underline", textUnderlineOffset:2 }} title="Open matching detail">
-                                      ✓ Matched {item.result.matchedCount||0} of {item.result.txnCount||0} transactions — ${ (item.result.stillOpenTotal||0).toLocaleString("en-US",{minimumFractionDigits:2}) } in open items still unmatched{item.result.newBooked>0?` · ${item.result.newBooked} new booked`:""}{item.result.needsReview>0?` · ${item.result.needsReview} match${item.result.needsReview!==1?"es":""} to review`:""}
-                                    </span>
-                                  ) : (
+                                  (
                                     <span>{statementSummaryCopy({ total:item.result.txnCount||0, handled:(item.result.matchedCount||0)+(item.result.newBooked||0), needInput:item.result.needsReview||0 })}</span>
                                   )
                                 )
                               )}
                               {item.status==="done" && item.type==="contract" && item.result && `✓ ${tc.label} · ${item.result.counterparty} · ${item.result.entries} record${item.result.entries===1?"":"s"} created`}
-                              {item.status==="done" && item.type==="unknown" && item.result && queueItemStatusCopy(item, { cockpit, hasAccountant })}
+                              {item.status==="done" && item.type==="unknown" && item.result && queueItemStatusCopy(item, { hasAccountant })}
                               {/* ★ C763 — not a business document: one tap to tell the assistant it was a purchase */}
-                              {item.status==="done" && item.type==="unknown" && item.result?.not_document && !cockpit && (
+                              {item.status==="done" && item.type==="unknown" && item.result?.not_document && (
                                 <div style={{ marginTop:6 }}>
                                   <button data-not-document-purchase onClick={()=>{ setChatPrefill && setChatPrefill({ at: Date.now(), text: NOT_DOCUMENT_ACTION.prefill(item.result.what) }); setChatOpen(true); }}
                                     style={{ padding:"5px 12px", borderRadius:8, fontSize:12, fontWeight:600, background:"transparent", border:"1px solid var(--sc-border-2)", color:"var(--sc-text)", cursor:"pointer" }}>{NOT_DOCUMENT_ACTION.label} →</button>
@@ -837,12 +768,8 @@ export default function DashboardView() {
               })()}
 
 
-              {/* U6 (C380) — the Ask box left Home for both seats (C729 owner, C731 accountant): Ask is in the menu. */}
+              {/* U6 (C380) — the Ask box left Home: Ask is in the menu. */}
 
-              {/* ── U1 (C375) — ONE LIST OF THINGS WAITING ON YOU. Replaces nine banners; see lib/homeWaiting.js.
-                  C729 — for the owner too, right under the drop box (it renders nothing when nothing waits). ── */}
-              {cockpit && <HomeWaitingList navTo={navTo} />}
-              {/* ★ C785 → C790 — "What were these for?" moved up, as a stack of cards, under the bank sync */}
               {/* ★ C755 — receipts still to add: purchases told to the assistant, and recent spending of $75+ */}
               <ReceiptsToAdd />
               {/* ★ C779 — "Were these personal?": a mixed account sorted in one tap a week */}
@@ -851,130 +778,6 @@ export default function DashboardView() {
               {/* ★ C770 — on a phone, until it's installed or dismissed: how to put Shadow on the home screen */}
               <AddToHomeScreen />
 
-              {/* ── CLARIFICATION QUEUE (conversational flow) ── */}
-              {/* C790 — on the owner's Home these questions are in the stack up top (no pop-up); the accountant keeps both */}
-              {cockpit && <ClarificationStepper />}
-              {cockpit && <ClarificationFlow />}
-
-
-
-              {/* C790 — the numbers, built once above; the owner sees them up top, the accountant here */}
-              {cockpit && numbersBlock}
-
-              {/* ★ C731 — the accountant's books panel: what needs review, which months are signed off. */}
-              {cockpit && <TrustPanel loading={!companyDataLoaded} />}
-
-              {/* C729 — the owner's one-line anomaly note moved with the books panel to Reports. */}
-
-              {/* ── ANOMALY DETECTION (Item 32) — below the metric cards. CPA-only (C198·3b d). ── */}
-              {cockpit && Array.isArray(anomalies) && anomalies.length > 0 && (() => {
-                const SEV = { high:{ c:"var(--sc-error)", bg:"var(--sc-error-soft)", b:"var(--sc-error-soft)" }, medium:{ c:"var(--sc-warning)", bg:"var(--sc-warning-soft)", b:"var(--sc-warning-soft)" }, low:{ c:"var(--sc-info)", bg:"var(--sc-info-soft)", b:"var(--sc-info-soft)" } };
-                // C197: the transaction itself stays open to both seats (it's the client's own
-                // entry, reached from their own home page). The BOOKS fallback is cockpit-only —
-                // a client never gets bounced into the workbench because a lookup missed.
-                const openTxn = (a) => { const want=String((a.invoice_ids||[])[0]); const inv=(invoices||[]).find(i=>String(i.id)===want || String(i.db_entry_id)===want); if(inv){   /* C508 — a stored ref is the entry's db id; an expanded entry's rows carry it on db_entry_id */ setReturnTo && setReturnTo({view:"home"}); setSelectedInvoice(inv); setView("detail"); } else { navTo("books"); } };
-                return (
-                  <div style={{ background:"var(--sc-warning-soft)", border:"1px solid var(--sc-warning-soft)", borderRadius:14, marginBottom:24, overflow:"hidden" }}>
-                    <div onClick={()=>setAnomExpanded(v=>!v)} style={{ padding:"14px 18px", display:"flex", justifyContent:"space-between", alignItems:"center", cursor:"pointer" }}>
-                      <div style={{ fontSize: 13, fontWeight:600, color:"var(--sc-warning)", display:"flex", alignItems:"center", gap:6 }}><Icon name="alert" size={15} /> {anomalies.length} unusual {anomalies.length===1?"pattern":"patterns"} detected</div>
-                      <span style={{ fontSize:12, color:"var(--sc-warning)", fontWeight:600 }}>{anomExpanded?"Hide ▲":"Review ▼"}</span>
-                    </div>
-                    {anomExpanded && (
-                      <div style={{ borderTop:"1px solid var(--sc-warning-soft)", background:"var(--sc-surface)" }}>
-                        {anomalies.map(a => {
-                          const sev = SEV[a.severity] || SEV.low;
-                          return (
-                            <div key={a.id} style={{ display:"flex", gap:12, padding:"13px 18px", borderBottom:"1px solid var(--sc-surface-2)" }}>
-                              <div style={{ width:4, borderRadius:3, background:sev.c, flexShrink:0 }} />
-                              <div style={{ flex:1, minWidth:0 }}>
-                                <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
-                                  <span style={{ fontSize:10, fontWeight:700, letterSpacing:0.5, color:sev.c, background:sev.bg, border:`1px solid ${sev.b}`, borderRadius:6, padding:"1px 7px", textTransform:"uppercase" }}>{a.severity}</span>
-                                  <span style={{ fontSize:13, fontWeight:600, color:"var(--sc-text)" }}>{a.title}</span>
-                                </div>
-                                <div style={{ fontSize:12, color:"var(--sc-text-2)", marginTop:4, lineHeight:1.5 }}>{a.description}</div>
-                                <div style={{ display:"flex", gap:14, marginTop:7, alignItems:"center" }}>
-                                  {(a.invoice_ids||[]).length>0 && <button onClick={()=>openTxn(a)} style={{ fontSize:12, fontWeight:600, color:"var(--sc-gold)", background:"none", border:"none", cursor:"pointer", padding:0 }}>View transaction →</button>}
-                                  {/* Dismissal (with a required reason) is a reviewer action in the CPA Review
-                                      queue — not a one-click here. These clear themselves once the underlying
-                                      cause is fixed (auto-resolve). */}
-                                  {cockpit
-                                    ? <button onClick={()=>navTo("review")} style={{ fontSize:12, fontWeight:600, color:"var(--sc-warning)", background:"none", border:"none", cursor:"pointer", padding:0 }}>Review →</button>
-                                    : <span style={{ fontSize:12, color:"var(--sc-text-2)" }}>{hasAccountant ? "Our team is taking a look at this." : "Our team is taking a look at this."}</span>}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* C731 — upcoming contract payments left Home for both seats: they're on Contracts. */}
-
-              {/* ── WHAT'S CHANGED (C731) — the accountant's activity feed, marked from their last visit.
-                  The owner's lists are on Money. ── */}
-              {cockpit && (() => {
-                const items = [];
-                const apCode = getAccountByRole?.("accounts_payable")?.code, arCode = getAccountByRole?.("accounts_receivable")?.code;
-                // C527 — one line per ENTRY at the entry's amount: a two-line bill listed as three
-                // lines here, the third of them "Sysco — Accounts Payable −$520" (the offset leg,
-                // an accounting word on the owner's first screen). Found the day the render
-                // fixture started coming out of the real flatten.
-                // C538 — a settlement is described as what it did, not by its own leg: a payment
-                // read "Payment — Accounts Payable" (the A/P leg, an accounting word on the owner's
-                // first screen) and a collection would have read as money OUT of "Cash". The
-                // classifier the Transactions list uses decides the direction and the account.
-                collapseExpandedRows(invoices).forEach(inv => {
-                  const cls = classifyTxn(inv, { apCode, arCode });
-                  const party = displayParty(inv, invoices);   // C539 — a settlement's own vendor is the word "Payment"
-                  // C540 — a correction (C470) is not income from the supplier: it read 💰 "Bluebonnet — Linen & Laundry +$145".
-                  const label = cls.opening ? "Starting balances recorded" : cls.correction ? `Corrected: ${party || "an entry"}` : cls.settle === "ap_payment" ? `Paid ${party || "a bill"}` : cls.settle === "ar_collection" ? `Received from ${party || "a customer"}` : `${inv.vendor||"Entry"} — ${cls.account?.name || inv.gl_name || "Booked"}`;
-                  items.push({ ts: inv.booked_at||inv.date||"", inv, icon: cls.opening ? "flag" : cls.correction ? "return" : cls.inflow?"coins":"receipt", text:`${label}${inv._lineCount > 1 ? ` · ${inv._lineCount} lines` : ""}`, amount: listAmount(inv), rev: cls.inflow });
-                });
-                (auditLog||[]).forEach(a => { if (/paid|approv|reject|recode|void|flag|info_requested/i.test(a.action||"")) {
-                  // ★ SCRUBBED, not rendered raw. The audit log is written for the CPA and
-                  // carries bookkeeping notation on purpose; this is the owner's screen.
-                  // `ownerActivityText` returns null for rows that are machinery rather
-                  // than an event a person did — a half-readable line about a control
-                  // total is worse than no line.
-                  const text = ownerActivityText(a, { viewerEmail: session?.user?.email || "" });   // C747
-                  if (!text) return;
-                  items.push({ ts:a.ts||a.created_at||"", icon: /paid/i.test(a.action)?"check":/reject|void/i.test(a.action)?"ban":/flag|info/i.test(a.action)?"alert":"sparkle", text });
-                } });
-                items.sort((x,y)=>String(y.ts).localeCompare(String(x.ts)));
-                const ago = ts => { if(!ts) return ""; const s=(Date.now()-new Date(ts).getTime())/1000; if(s<60)return "just now"; if(s<3600)return Math.floor(s/60)+"m ago"; if(s<86400)return Math.floor(s/3600)+"h ago"; if(s<604800)return Math.floor(s/86400)+"d ago"; return fmtDate(ts); };
-                const since = markNewSince(items, lastSeen);
-                const shown = since.items.slice(0, Math.max(feedCount, since.newCount));   // every new row shows
-                return (
-                  <div className="sc-card" style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:12, overflow:"hidden" }}>
-                    <div data-changes-header style={{ padding:"16px 24px", borderBottom:"1px solid var(--sc-border)", display:"flex", alignItems:"baseline", gap:10, flexWrap:"wrap" }}>
-                      <span style={{ fontSize:14, fontWeight:600, color:"var(--sc-text)" }}>What's changed</span>
-                      <span style={{ fontSize:12, color: since.newCount ? "var(--sc-gold)" : "var(--sc-text-2)", fontWeight: since.newCount ? 600 : 400 }}>{sinceLastLookedHeader(since)}</span>
-                    </div>
-                    {shown.length===0 ? <div style={{ padding:"44px", textAlign:"center", color:"var(--sc-text-mut)", fontSize:13 }}>{companyDataLoaded ? "Nothing yet — drop a document above to get started." : "Loading your activity…"}</div> :
-                      shown.map((it,idx)=>(
-                        <div key={idx} onClick={()=>{ if(it.inv){ setReturnTo({view:"home",label:"Home"}); setSelectedInvoice(it.inv); setView("detail"); } }}
-                          onMouseEnter={e=>{ if(it.inv) e.currentTarget.style.background="var(--sc-surface-2)"; }} onMouseLeave={e=>e.currentTarget.style.background="transparent"}
-                          style={{ display:"flex", alignItems:"center", gap:14, padding:"14px 24px", borderTop: idx?"1px solid var(--sc-surface-2)":"none", cursor: it.inv?"pointer":"default", transition:"background 0.1s" }}>
-                          <div style={{ width:36, height:36, borderRadius:10, background: it.amount!=null?(it.rev?"var(--sc-success-soft)":"var(--sc-error-soft)"):"var(--sc-surface-2)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:16, flexShrink:0, color: it.amount!=null?(it.rev?"var(--sc-success)":"var(--sc-error)"):"var(--sc-text-2)" }}><Icon name={it.icon} size={17} /></div>
-                          <div style={{ flex:1, minWidth:0 }}>
-                            <div style={{ fontSize: 13, fontWeight:500, color:"var(--sc-text)", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{it.text}</div>
-                            <div style={{ fontSize:12, color:"var(--sc-text-mut)", marginTop:2 }}>{it.isNew && <span data-change-new style={{ color:"var(--sc-gold)", fontWeight:700, marginRight:6 }}>New</span>}{ago(it.ts)}</div>
-                          </div>
-                          {it.amount!=null && <div style={{ fontSize: 13, fontWeight:600, fontFamily:"'DM Mono',monospace", color: it.rev?"var(--sc-success)":"var(--sc-error)", flexShrink:0 }}>{it.rev?"+":"−"}${Math.abs(it.amount).toLocaleString("en-US",{minimumFractionDigits:2})}</div>}
-                        </div>
-                      ))
-                    }
-                    {items.length > shown.length && (
-                      <div style={{ padding:"14px", textAlign:"center", borderTop:"1px solid var(--sc-border)" }}>
-                        <button onClick={()=>setFeedCount(c=>Math.max(c, shown.length)+HOME_CHANGES_COUNT)} style={{ background:"none", border:"none", color:"var(--sc-gold)", fontSize:13, fontWeight:600, cursor:"pointer" }}>Show more</button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
             </div>
   );
 }
@@ -994,12 +797,11 @@ export function HomeWaitingList({ navTo }) {
     canSoloAttest, signoffs, signOffReadinessFor, billingStateNow, bankConnections } = useERP();
   const [busy, setBusy] = React.useState(null);
   // C641 — for an owner with no accountant: the bank lines they can answer, as question cards.
-  const soloOwner = !(navSeat ? navSeat.isReviewerSeat : true) && hasAttester === false;
+  const soloOwner = hasAttester === false;
   const bankQuestionCards = soloOwner ? bankLineQuestionCards(Array.isArray(statementExceptions) ? statementExceptions : [], {
     bankAccounts: Array.isArray(bankAccounts) ? bankAccounts : [], cashCode: getAccountByRole?.("cash")?.code || null, cashName: getAccountByRole?.("cash")?.name || null,
   }) : [];
-  const cockpit = !!navSeat?.isReviewerSeat;
-  const booksState = useCompletenessState(!cockpit);   // C760 — the specific statements we need (owner seat)
+  const booksState = useCompletenessState(true);   // C760 — the specific statements we need
   const today = todayLocal();
   const apCode = getAccountByRole?.("accounts_payable")?.code;
   const unpaid = openPayablesGL(invoices || [], apCode);
@@ -1028,22 +830,21 @@ export function HomeWaitingList({ navTo }) {
   const est = waiting ? waiting.estimate : null;
   const taxEstimateText = dl && dl.est && est && est.quarterly > 0 ? ` — estimated amount ${fmtApprox(est.quarterly)}` : "";   // C698 — never "~$0"
   const items = homeWaitingList({
-    openCards: cockpit ? (clarificationQueue || []).filter(c => !c.resolved) : [],   // C790 — the owner answers them in the stack right above
+    openCards: [],   // C790 — answered in the stack of questions right above
     heldQuestions: heldQuestions || [], heldUnreadable: heldUnreadable || [], heldPartial: heldPartial || [],
     heldInbound: Array.isArray(heldInbound) ? heldInbound : [], canDecideMail: !!(isAdmin || isOwner),
     bankMatch, taxDeadline: dl, taxEstimateText, overdueBills, overdueTotal, dueSoonBills, lateInvoices,
     recurringSuggestions: Array.isArray(recurringSuggestions) ? recurringSuggestions : [],
-    heldStatements: cockpit ? [] : heldStatementQuestions({ intakeRows: Array.isArray(intakeRows) ? intakeRows : [], bankAccounts: Array.isArray(bankAccounts) ? bankAccounts : [], uploadQueue: uploadQueue || [] }),   // C588
-    uploadQueue: uploadQueue || [], cockpit, hasAccountant: hasAttester !== false,   // C574 — defaults to "has one" while unknown
+    heldStatements: heldStatementQuestions({ intakeRows: Array.isArray(intakeRows) ? intakeRows : [], bankAccounts: Array.isArray(bankAccounts) ? bankAccounts : [], uploadQueue: uploadQueue || [] }),   // C588
+    uploadQueue: uploadQueue || [], hasAccountant: hasAttester !== false,   // C574 — defaults to "has one" while unknown
     ownerBankLines: bankQuestionCards.length,   // C641
     canInvite: !!(isOwner || isAdmin),   // C706 — a view-only teammate isn't offered an invite they can't send
     cashBelowZero: companyDataLoaded && Number(glCash) < -0.005 ? Number(glCash) : null,
-    statementNeeds: cockpit ? [] : statementNeedsFrom(booksState),   // C760
-    trial: cockpit ? null : trialReminder(billingStateNow),   // C771
-    bankReauth: cockpit ? (Array.isArray(bankConnections) ? bankConnections : []).filter((c) => c && c.status === "needs_reauth").map((c) => c.institution_name || "bank") : [],   // C782; C790 — the owner's bank card says it, with the button
+    statementNeeds: statementNeedsFrom(booksState),   // C760
+    trial: trialReminder(billingStateNow),   // C771
+    bankReauth: [],   // C782 → C790 — the bank card at the top of Home says it, with the button
     onboarding: onboardingChecklistVisible({ companyDataLoaded, onboardingComplete: companySettings?.onboardingComplete }),   // C733
-    monthReady: companyDataLoaded ? monthReadyToSign({ canSign: !cockpit && !!canSoloAttest, months: (invoices || []).map(i => String(i && i.date || "").slice(0, 7)), signoffs: signoffs || [], currentMonth: today.slice(0, 7),
-      isReady: (p) => { const r = signOffReadinessFor ? signOffReadinessFor(p) : null; return !!(r && r.ok); }, label: ownerMonthLabel, firstUnsigned: firstUnsignedMonth }) : null,   // C735   // C731 — was a line in the health block both Homes dropped
+    monthReady: null,   // C794 — owners never sign off (C740); the solo sign-off card went with the books panel, so "Review and sign off" led nowhere
   });
   if (!items.length) return null;
   // Every door goes through `navTo` — the seat-aware one — never a bare setView (C313).
@@ -1072,7 +873,7 @@ export function HomeWaitingList({ navTo }) {
   const tone = (u) => u === WAIT.STOPS ? "var(--sc-warning)" : u === WAIT.NOW ? "var(--sc-warning)" : u === WAIT.SOON ? "var(--sc-gold)" : "var(--sc-text-2)";
   return (
     <div id="waiting-on-you" style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:14, padding:"14px 18px", marginBottom:24 }}>
-      <div style={{ fontSize:13, fontWeight:700, color:"var(--sc-text)", marginBottom:6 }}>{cockpit ? waitingHeadline(items) : ownerNeedHeadline(items)}</div>
+      <div style={{ fontSize:13, fontWeight:700, color:"var(--sc-text)", marginBottom:6 }}>{ownerNeedHeadline(items)}</div>
       {items.map(item => (
         <div key={item.id} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12, flexWrap:"wrap", padding:"10px 0", borderTop:"1px solid var(--sc-border)" }}>
           <div style={{ flex:"1 1 320px", minWidth:0, display:"flex", gap:10, alignItems:"flex-start" }}>

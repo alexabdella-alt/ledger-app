@@ -46,7 +46,5 @@ describe("C747 — an already-paid click logs that nothing happened", () => {
     expect(app.slice(i, j)).toMatch(/nothing new was recorded`[\s\S]*return "already";\s*\}/);
     expect(/paid|approv|reject|recode|void|flag|info_requested/i.test("payment_already_recorded")).toBe(false);   // Home's feed admits by these words
   });
-  it("Home passes the reader's address", () => {
-    expect(readFileSync("src/components/views/DashboardView.jsx", "utf8")).toContain('ownerActivityText(a, { viewerEmail: session?.user?.email || "" })');
-  });
+  // C794 — the Home's activity feed went with the accountant view (the Activity page still scrubs).
 });

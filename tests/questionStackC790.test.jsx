@@ -61,7 +61,7 @@ describe("C790 — the stack on Home", () => {
   const recent = new Date(Date.now() - 3600000).toISOString();
   const line = (id, vendor, amount, extra = {}) => ({ kind: "line", id: `sxl_${id}`, statement_id: "st1", bank_account_id: "ba1", vendor, description: vendor, amount, date: "2026-11-10", reason: "low_confidence", ai_gl_code: null, created_at: recent, ...extra });
   const exc = [line(1, "Tectra Inc", -500), line(2, "Tectra Inc", -500, { date: "2026-10-10" }), line(3, "SparkFun Electronics", -89.4, { ai_gl_code: "6500" }), line(4, "Joe's Gym", -40)];
-  const base = { statementExceptions: exc, CHART_OF_ACCOUNTS: CHART, interpretBankLineAnswer: async () => ({ kind: "question", text: "?" }), settleBankLineGroup: async () => ({ booked: 1 }), isViewer: false, navSeat: { isReviewerSeat: false } };
+  const base = { statementExceptions: exc, CHART_OF_ACCOUNTS: CHART, interpretBankLineAnswer: async () => ({ kind: "question", text: "?" }), settleBankLineGroup: async () => ({ booked: 1 }), isViewer: false };
   it("★★★ one card, the next ones peeking behind, the meter at zero, skip offered", () => {
     const h = renderViewHtml(OwnerBankLines, base).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
     expect((h.match(/data-cfo-question/g) || []).length).toBe(1);
@@ -86,8 +86,7 @@ describe("C790 — the stack on Home", () => {
     expect(src).toContain("const OUT_MS = 260;");
     expect(src).toContain("React.useEffect(() => () => clearTimeout(outTimer.current), []);");
   });
-  it("★ still nothing on the accountant's seat, for a view-only teammate, or with nothing to ask", () => {
-    expect(renderViewHtml(OwnerBankLines, { ...base, navSeat: { isReviewerSeat: true } })).toBe("");
+  it("★ still nothing for a view-only teammate, or with nothing to ask", () => {   // C794 — the accountant's seat went with the accountant view
     expect(renderViewHtml(OwnerBankLines, { ...base, isViewer: true })).toBe("");
     expect(renderViewHtml(OwnerBankLines, { ...base, statementExceptions: [] })).toBe("");
   });
@@ -130,7 +129,7 @@ describe("C790 — the bank sync, first on Home", () => {
     expect(renderViewHtml(HomeBankSync, { ...base, bankFeedConfigured: false })).toBe("");
   });
   it("★★ on the owner's Home the balances live in the sync card, not twice in the numbers; the drop box shrinks once connected", () => {
-    const ctx = { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], ...base, navSeat: { seat: "client", isReviewerSeat: false, sections: [], viewIds: [] }, companyDataLoaded: true };
+    const ctx = { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], ...base, navSeat: { sections: [], viewIds: [] }, companyDataLoaded: true };
     const o = renderViewHtml(DashboardView, ctx);
     expect(o).toContain("data-home-bank-sync");
     expect(o).not.toContain("data-bank-says");
@@ -154,7 +153,7 @@ describe("C790 — the upload follow-up questions ride the same stack", () => {
     expect(items[1]).toMatchObject({ type: "doc", total: 812.5, count: 1 });
   });
   it("★★★ on Home: the document's question is the top card, framed by the stack, the bank lines behind it", () => {
-    const ctx = { statementExceptions: [bankLine], CHART_OF_ACCOUNTS: CHART, interpretBankLineAnswer: async () => ({}), settleBankLineGroup: async () => ({}), isViewer: false, navSeat: { isReviewerSeat: false },
+    const ctx = { statementExceptions: [bankLine], CHART_OF_ACCOUNTS: CHART, interpretBankLineAnswer: async () => ({}), settleBankLineGroup: async () => ({}), isViewer: false,
       clarificationQueue: [doc("d1")], setClarificationQueue: () => {}, uploadQueue: [], invoices: [] };
     const h = renderViewHtml(OwnerBankLines, ctx).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
     expect(h).toContain('data-stack-card="doc"');
@@ -173,10 +172,10 @@ describe("C790 — the upload follow-up questions ride the same stack", () => {
     expect((cf.match(/onClick=\{\(\) => \(onSkip \? onSkip\(\) : setSkipped\(true\)\)\}/g) || []).length).toBe(2);
     expect(cf).toMatch(/applyGaapAnswer\(item, \{ \.\.\.sel, \.\.\.\(answers\.date \? \{ date: answers\.date \} : \{\}\) \}\);   \/\/ C728\s*\}\s*onSettled\?\.\(/);
   });
-  it("★★ no pop-up and no duplicate line on the owner's Home; the accountant keeps both", () => {
+  it("★★ no pop-up and no duplicate line on Home (C794 — the accountant's pop-up stepper is deleted)", () => {
     const dash = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    expect(dash).toContain("openCards: cockpit ? (clarificationQueue || []).filter(c => !c.resolved) : [],");
-    expect(dash).toContain("{cockpit && <ClarificationStepper />}");
+    expect(dash).toContain("openCards: [],");
+    expect(dash).not.toMatch(/ClarificationStepper/);
     const src = readFileSync("src/components/OwnerBankLines.jsx", "utf8");
     expect(src).toContain('window.addEventListener("sc:open-stepper", onOpen);');   // "Answer these" brings the stack into view
     // an answered document question is dropped from the queue when its card leaves (its own timer went with it)

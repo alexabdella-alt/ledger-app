@@ -3,13 +3,13 @@
 //
 // Nine banners, each its own colour and button, became one ranked list built purely from
 // the same inputs. Nothing that was on Home is gone: every old source is asserted to
-// produce a row, the dangerous ones sort first, the informational ones last, and the seat
-// decides whose action it is.
+// produce a row, the dangerous ones sort first, the informational ones last. (C794 — no seat any
+// more: one app for everyone, the owner's wording.)
 // ─────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { homeWaitingList, waitingHeadline, WAIT } from "../src/lib/homeWaiting.js";
+import { homeWaitingList, ownerNeedHeadline, WAIT } from "../src/lib/homeWaiting.js";
 import { containsOwnerJargon } from "../src/lib/clarify.js";
 import { renderViewHtml, VIEW_CONTEXT } from "./helpers/renderView.jsx";
 import { POPULATED } from "./helpers/populatedFixture.js";
@@ -39,19 +39,20 @@ describe("every old banner is a row, and the order is urgency", () => {
     expect([...urg].sort((a, b) => a - b)).toEqual(urg);   // non-decreasing
     expect(items.at(-1).urgency).toBe(WAIT.INFO);
   });
-  it("the owner is told, not sent, about the accountant's items; the reviewer gets the door", () => {
+  it("the owner is told, not sent, about the team's items", () => {
+    // C794 — the reviewer's door on these rows went with the accountant view
     const owner = homeWaitingList(everything);
-    const cpa = homeWaitingList({ ...everything, cockpit: true });
     const get = (list, id) => list.find((i) => i.id === id);
     expect(get(owner, "contract_ready").actions).toEqual([]);
-    expect(get(cpa, "contract_ready").actions[0]).toMatchObject({ kind: "nav", view: "contracts" });
-    expect(get(cpa, "bank_review").urgency).toBe(WAIT.NOW);
     expect(get(owner, "bank_review").urgency).toBe(WAIT.INFO);
-    // and the SORT is load-bearing: the reviewer's bank-review row is built last but is NOW,
-    // so it must come before every SOON row (a mutation removing the sort leaves it last)
-    const cpaIds = cpa.map((i) => i.id);
-    expect(cpaIds.indexOf("bank_review")).toBeLessThan(cpaIds.indexOf("overdue_bills"));
-    expect(cpaIds.indexOf("bank_review")).toBeLessThan(cpaIds.indexOf("tax_deadline"));
+    expect(get(owner, "bank_review").actions).toEqual([]);
+    // and the SORT is load-bearing: a solo owner's bank-answer row is built late but is NOW,
+    // so it must come before every SOON row (a mutation removing the sort leaves it late)
+    const solo = homeWaitingList({ ...everything, hasAccountant: false, ownerBankLines: 3 });
+    const ids = solo.map((i) => i.id);
+    expect(get(solo, "bank_answer").urgency).toBe(WAIT.NOW);
+    expect(ids.indexOf("bank_answer")).toBeLessThan(ids.indexOf("overdue_bills"));
+    expect(ids.indexOf("bank_answer")).toBeLessThan(ids.indexOf("tax_deadline"));
   });
   it("a member cannot decide held mail — no buttons, and it says who can", () => {
     const [m] = homeWaitingList({ heldInbound: everything.heldInbound, canDecideMail: false });
@@ -62,13 +63,14 @@ describe("every old banner is a row, and the order is urgency", () => {
     for (const it of homeWaitingList(everything)) expect([it.text, containsOwnerJargon(it.text)]).toEqual([it.text, false]);
   });
   it("the headline reads the list", () => {
-    expect(waitingHeadline(homeWaitingList(everything))).toMatch(/things need an answer from you/);
-    expect(waitingHeadline(homeWaitingList({ overdueBills: [{ amount: 1 }], overdueTotal: 1 }))).toBe("1 thing worth a look");
-    expect(waitingHeadline([])).toBeNull();
-    // C642 — every row is accounted for: one urgent and one to look at
-    expect(waitingHeadline([{ urgency: WAIT.NOW }, { urgency: WAIT.INFO }])).toBe("1 thing is waiting on you · 1 more worth a look");
-    expect(waitingHeadline([{ urgency: WAIT.STOPS }, { urgency: WAIT.INFO }, { urgency: WAIT.SOON }])).toBe("1 thing needs an answer from you · 2 more worth a look");
-    expect(waitingHeadline([{ urgency: WAIT.NOW }, { urgency: WAIT.NOW }])).toBe("2 things are waiting on you");
+    // C794 — waitingHeadline (the accountant's wording) is gone; the owner's headline is the only one
+    expect(ownerNeedHeadline(homeWaitingList(everything))).toMatch(/^We need \d+ things from you · \d+ more for your information$/);
+    expect(ownerNeedHeadline(homeWaitingList({ overdueBills: [{ amount: 1 }], overdueTotal: 1 }))).toBe("We need one thing from you");
+    expect(ownerNeedHeadline([])).toBeNull();
+    // every row is accounted for: one we need and one for information
+    expect(ownerNeedHeadline([{ urgency: WAIT.NOW }, { urgency: WAIT.INFO }])).toBe("We need one thing from you · 1 more for your information");
+    expect(ownerNeedHeadline([{ urgency: WAIT.STOPS }, { urgency: WAIT.INFO }, { urgency: WAIT.SOON }])).toBe("We need 2 things from you · 1 more for your information");
+    expect(ownerNeedHeadline([{ urgency: WAIT.NOW }, { urgency: WAIT.NOW }])).toBe("We need 2 things from you");
   });
   it("money goes through the canonical formatter", () => {
     const b = homeWaitingList({ overdueBills: [{ amount: 1 }, { amount: 2 }], overdueTotal: 1234.5 }).find((i) => i.id === "overdue_bills");
@@ -97,7 +99,8 @@ describe("Home renders the list and none of the old banners", () => {
     expect(body).toMatch(/const go = navTo \|\| \(\(\) => \{\}\);/);
   });
   it("the stepper opens from the list's button", () => {
-    const flow = fs.readFileSync(path.join(process.cwd(), "src/components/ClarificationFlow.jsx"), "utf8");
+    // C794 — the pop-up stepper is gone; Home's stack of cards (OwnerBankLines) listens and scrolls into view
+    const flow = fs.readFileSync(path.join(process.cwd(), "src/components/OwnerBankLines.jsx"), "utf8");
     expect(flow).toMatch(/window\.addEventListener\("sc:open-stepper", onOpen\)/);
     const src = fs.readFileSync(path.join(process.cwd(), "src/components/views/DashboardView.jsx"), "utf8");
     expect(src).toMatch(/if \(a\.kind === "stepper"\) \{ window\.dispatchEvent\(new CustomEvent\("sc:open-stepper"\)\)/);

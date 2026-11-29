@@ -11,9 +11,7 @@ describe("C763 — what the tile says", () => {
     expect(queueItemStatusCopy(item)).toBe("This doesn't look like a receipt or bill — it looks like a cup of coffee. We kept the photo in Documents; nothing was added to your books.");
     expect(queueItemStatusCopy(item)).not.toMatch(/couldn't tell|our team/);
   });
-  it("★★ the accountant: the short form", () => {
-    expect(queueItemStatusCopy(item, { cockpit: true })).toBe("Not a business document (a cup of coffee) — kept in Documents, nothing recorded");
-  });
+  // C794 — the accountant's short form went with the accountant view; everyone reads the owner sentence
   it("★ an ordinary unknown file is unchanged", () => {
     expect(queueItemStatusCopy({ status: "done", type: "unknown", result: { document_type: "W-9" } }, { hasAccountant: false })).toBe("We couldn't tell what this is — it's saved in Documents.");
   });
@@ -21,7 +19,7 @@ describe("C763 — what the tile says", () => {
     expect(NOT_DOCUMENT_ACTION.label).toBe("It was a business purchase");
     expect(NOT_DOCUMENT_ACTION.prefill("a cup of coffee")).toBe("I bought a cup of coffee for the business. I paid $");
     const d = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    expect(d).toContain('item.result?.not_document && !cockpit');
+    expect(d).toContain('{item.status==="done" && item.type==="unknown" && item.result?.not_document && (');   // C794 — always offered
     expect(d).toContain("setChatPrefill({ at: Date.now(), text: NOT_DOCUMENT_ACTION.prefill(item.result.what) }); setChatOpen(true);");
   });
 });

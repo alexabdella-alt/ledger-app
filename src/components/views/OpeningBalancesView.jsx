@@ -2,7 +2,7 @@ import { OBE_CODE, OBE_ROLE } from "../../lib/openingBalances";
 import Icon from "../Icon";
 import { openingGridValues, openingGridToPost } from "../../lib/openingGrid";
 import React from "react";
-import { showCodesFor, ownerAccountName } from "../../lib/categoryLabel";
+import { ownerAccountName } from "../../lib/categoryLabel";
 import { useERP } from "../ERPContext";
 import { glIsRevenue, glIsExpense, glIsBalSheet, glPLType } from "../../lib/gl";
 import { initials, vendorColor , fmtMoney, fmtSignedMoney, fmtDate } from "../../lib/format";
@@ -28,12 +28,11 @@ export default function OpeningBalancesView() {
     return () => { cancelled = true; };
   }, [currentCompany?.id, openingPosted]);
   const offer = openingPosted ? null : (pendingOpeningProposal && pendingOpeningProposal.periodStart ? pendingOpeningProposal : statementOpeningOffer({ statements: savedStatements, bankAccounts }));
-  const showCodes = showCodesFor(navSeat);   // C578
-  // C578 — the three groups in an owner's words; the accounting name stays for the accountant.
+  // C578 — the three groups in an owner's words.
   const SECTION_LABEL = {
-    Assets:      { title: "WHAT THE BUSINESS HAS",  hint: showCodes ? "assets — bank, cash, money owed to you" : "bank accounts, cash, money customers owe you" },
-    Liabilities: { title: "WHAT THE BUSINESS OWES", hint: showCodes ? "liabilities — cards, loans, unpaid bills" : "credit cards, loans, bills you haven't paid" },
-    Equity:      { title: "WHAT'S LEFT OVER",       hint: showCodes ? "equity" : "the owner's share — usually you can leave this to balance itself" },
+    Assets:      { title: "WHAT THE BUSINESS HAS",  hint: "bank accounts, cash, money customers owe you" },
+    Liabilities: { title: "WHAT THE BUSINESS OWES", hint: "credit cards, loans, bills you haven't paid" },
+    Equity:      { title: "WHAT'S LEFT OVER",       hint: "the owner's share — usually you can leave this to balance itself" },
   };
             const fmt = fmtMoney;
             // C472 — a disabled account is not offered a starting balance… ★ C722 — unless it already HAS one: dropped
@@ -145,8 +144,7 @@ export default function OpeningBalancesView() {
                     {accts.map((acct,i)=>(
                       <div key={acct.code} style={{display:"flex",alignItems:"center",padding:"10px 20px",borderTop:i>0?"1px solid var(--sc-border)":"none"}}>
                         <div style={{flex:1}}>
-                          {showCodes && <span style={{fontFamily:"'DM Mono',monospace",fontSize:11,color:"var(--sc-text-2)",marginRight:10}}>{acct.code}</span>}
-                          <span style={{fontSize:13}}>{showCodes ? acct.name : ownerAccountName(acct.name)}</span>
+                          <span style={{fontSize:13}}>{ownerAccountName(acct.name)}</span>
                         </div>
                         {fromBank.has(acct.code) && <span style={{fontSize:10,color:"var(--sc-gold)",marginRight:8}} title="Pre-filled from the linked bank account — editable">from bank</span>}
                         <input type="number" value={balances[acct.code]||""}
@@ -159,8 +157,7 @@ export default function OpeningBalancesView() {
                     {cat==="Equity" && (
                       <div style={{display:"flex",alignItems:"center",padding:"10px 20px",borderTop:accts.length?"1px solid var(--sc-border)":"none",background:"var(--sc-gold-soft)"}}>
                         <div style={{flex:1}}>
-                          {showCodes && <span style={{fontFamily:"'DM Mono',monospace",fontSize:11,color:"var(--sc-text-2)",marginRight:10}}>{OBE}</span>}
-                          <span style={{fontSize:13}}>{showCodes ? "Opening Balance Equity" : "Starting equity"}</span>
+                          <span style={{fontSize:13}}>Starting equity</span>
                           <span style={{fontSize:11,color:"var(--sc-gold)",marginLeft:8}}>balances itself</span>
                         </div>
                         <div style={{width:140,textAlign:"right",fontFamily:"'DM Mono',monospace",fontSize:13,color:"var(--sc-text)",paddingRight:12}} title="The app posts this balancing figure for you — no manual entry needed">{fmt(obePlug)}</div>

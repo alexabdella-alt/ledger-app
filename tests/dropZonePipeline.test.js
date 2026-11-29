@@ -181,11 +181,10 @@ describe("C198·2b — the queue line tells the pipeline's truth", () => {
     expect(app2).toMatch(/return \{ ran: true, total: pipelineTotal, booked: pipelineBooked, exceptions: pipelineRemaining, reconciled: pipelineAutoReconciled, alreadyReconciled: pipelineAlreadyReconciled \};/);
   });
 
-  it("a to:'pipeline' result renders the OUTCOME — owner copy vs cockpit copy", () => {
+  it("a to:'pipeline' result renders the OUTCOME in the owner's words", () => {
     expect(dash).toMatch(/item\.result\.to === "pipeline" \? \(/);
-    expect(dash).toMatch(/dropZoneOutcomeCopy\(\{ total:item\.result\.total\|\|0/);      // owner seat
-    expect(dash).toMatch(/statementSummaryCopy\(\{ total:item\.result\.total\|\|0/);     // cockpit
-    expect(dash).toMatch(/\(item\.result\.exceptions \|\| 0\) > 0 \? \([\s\S]{0,200}navTo\("bank"\)/);  // link only when there IS work
+    expect(dash).toMatch(/dropZoneOutcomeCopy\(\{ total:item\.result\.total\|\|0/);
+    // C794 — the cockpit's statementSummaryCopy line and its Bank Import link went with the accountant view
   });
 
   it("★ the stale stash sentence is UNREACHABLE for a pipeline result", () => {

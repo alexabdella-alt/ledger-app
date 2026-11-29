@@ -1,24 +1,16 @@
 // ════════════════════════════════════════════════════════════════════════════
-// C197 / C312 / C320 — IA COLLAPSE (★ NORTH STAR Phase 2). WHO SEES WHICH WALLS,
-// AND HOW THE ONES THEY DO SEE ARE ARRANGED — one sidebar, plus a review layer.
+// THE MENU AND THE ROUTE GUARD — one app for everyone (C792, C794).
 //
-// Shadow's client persona has no bookkeeper role, so the workbench surfaces
-// (Bank Import, Reconcile, Matching, Payables, Payroll, Vendors, Documents…)
-// are the CPA's cockpit — not tabs a business owner operates. This module is
-// the single pure source of truth for that boundary: which top-level tabs a
-// seat gets, which Books sub-tabs exist at all, and whether a given view id
-// may be opened. The chrome renders from it and the route guard enforces it,
-// so a stale link can never land a client on a surface that isn't theirs.
+// The owner's app IS the app: Home · Money · Taxes · Reports · Ask, and Settings. Every
+// list (transactions, bills, money owed, customers, vendors, documents) opens from Money.
+// The platform admin (the Shadow team) gets two more rows at the foot of the same menu —
+// "Team queue" (the Review screen and its tools) and "Admin" — and may open any screen.
+// There is no separate accountant view (operator, 2026-11-29: "Let's scrap the
+// 'accountant view' for anything. It's too confusing."); C794 deleted its code.
 //
-// The SEAT was derived from the SAME predicate as attestation (`canAttestPeriod`
-// = the DB's `is_company_reviewer`, migration 051), so the separation-of-duties
-// boundary and the IA boundary were one. ★ C758 split them on purpose: since C741
-// `admin` is a full-access PARTNER OR ASSISTANT, who belongs in the owner's app;
-// the cockpit is the `accountant` role and the Shadow team. Who may sign is
-// unchanged (still `canAttestPeriod`, enforced by the database).
-//
-// This module moves WALLS, not machinery: nothing here books, matches,
-// reconciles, or attests. It only decides what is on screen.
+// This module moves WALLS, not machinery: nothing here books, matches, reconciles or
+// attests (who may SIGN is `canAttestPeriod`, enforced by the database). It only decides
+// what is on screen, and a stale link to a screen you may not open lands Home.
 // ════════════════════════════════════════════════════════════════════════════
 
 
@@ -36,47 +28,6 @@ export const BOOKS_GROUP = [
   "detail", "contracts",
 ];
 
-// ── ONE SIDEBAR (C320) ────────────────────────────────────────────────────────
-//
-// ★★★ THE TWO SEATS ARE NOT TWO PRODUCTS. Operator, 2026-09-11: *"I don't think the
-// two views should really be too different. The owner needs to see all the info they
-// need — we're pretty much there. We don't need all these tabs in the other view. The
-// full view for the CPA is more just an over-the-top review."*
-//
-// C312 gave the CPA a fourteen-row grouped cockpit (Ledger · Money in · Money out ·
-// Bank · Records) and C313/C314 gave the owner eight plain rows. That was two navs
-// for one company's books. The owner's eight rows ARE the product; the CPA's extra
-// is a REVIEW LAYER — the queue, the sign-off, the exception tools — not a parallel
-// set of destinations.
-//
-// ★★ SO: EVERYONE GETS THE SAME EIGHT ROWS, AND A REVIEWER GETS ONE MORE — Review.
-// The workbench screens (Bank Import, Reconcile, Matching, Payroll) keep existing and
-// stay openable by a reviewer, but they are reached FROM the review layer — Review's
-// tool strip, the exception cards, Home's routing — not from the sidebar. A tab that
-// exists so a CPA can wander to it is exactly the QBO-bookkeeper IA the North Star
-// names; a tool you reach from the card that needs it is the review layer working.
-//
-// ★ ONE VOCABULARY, TOO. With one nav there is one set of labels, and it is the plain
-// one: a CPA reading "Bills to pay" loses nothing, an owner reading "Payables" is
-// being asked to know something. §9 EXEMPTS reviewer copy from the jargon bar; it
-// never required jargon.
-//
-// Rows are [viewId, label]. `books:contracts` was a filter row in the old cockpit and
-// is now reached from the Transactions screen itself.
-export const NAV_SECTIONS = [
-  { id: "main", label: null, items: [
-    ["home", "Home"], ["books", "Transactions"],
-    ["ap", "Bills to pay"], ["ar", "Money owed to you"],
-    ["customers", "Customers"], ["vendors", "Vendors"],
-    ["docs", "Documents"], ["reports", "Reports"],
-    ["ask", "Ask"],   // C731 — the accountant's door to the assistant (the Ask box left Home for both seats)
-  ] },
-];
-
-// The review layer — the ONE row a reviewer has that an owner does not. Everything
-// CPA-shaped hangs off this screen rather than off the sidebar.
-export const NAV_SECTION_REVIEW = { id: "review", label: null, items: [["review", "Review"]] };
-
 // ★ C636 — THE OWNER'S MENU: FOUR PLACES AND SETTINGS (operator's call, 2026-11-12: "brain dead
 // simple"). The owner had the same eighteen rows as the accountant — a bookkeeper's tool. Now:
 //   Home    — the inbox: drop zone, what needs you, where you stand.
@@ -84,15 +35,15 @@ export const NAV_SECTION_REVIEW = { id: "review", label: null, items: [["review"
 //   Reports — how the business is doing.
 //   Ask     — the assistant, which can answer and open any screen.
 // NOTHING IS REMOVED: every screen is still reachable from Money, from Settings, from the
-// assistant and from links — and the accountant's seat is unchanged.
+// assistant and from links.
 export const CLIENT_NAV_SECTIONS = [
   // C729 — Taxes is one of the owner's main places, not a Settings row (operator: "should taxes be on the main page")
   { id: "main", label: null, items: [["home", "Home"], ["money", "Money"], ["tax", "Taxes"], ["reports", "Reports"], ["ask", "Ask"]] },
   { id: "settings-entry", label: null, items: [["settings", "Settings"]] },
 ];
 // ★ C638 — THE OWNER'S SETTINGS: FOUR ROWS, NOT TEN. "Your business", "Team", "Taxes", and one
-// "More settings" page that lists the rest with a line each on what it is for. The accountant
-// keeps every Settings row. Nothing is removed — every page is still one click from "More settings".
+// "More settings" page that lists the rest with a line each on what it is for. Nothing is removed —
+// every page is still one click from "More settings".
 export const OWNER_SETTINGS_ITEMS = [["settings", "Your business"], ["team", "Team"], ["billing", "Plan & billing"], ["settings-more", "More settings"]];   // C771 — Plan & billing   // C729 — Taxes moved to the main menu
 // The pages "More settings" opens — a client standing on any of them sees "More settings" highlighted.
 export const MORE_SETTINGS_GROUP = ["settings-more", "coa", "opening-balances", "rules", "recurring", "audit", "onboard", "legal"];
@@ -101,17 +52,17 @@ export const NAV_ACTIONS = ["ask"];
 // The lists the Money page opens — a client standing on any of them sees "Money" highlighted.
 export const MONEY_GROUP = ["money", "books", "ap", "ar", "customers", "vendors", "docs", "send-invoice", "detail", "add", "contracts"];
 
-// ★ THE WORKBENCH SCREENS A REVIEWER CAN STILL OPEN, LISTED SO THE TOOL STRIP ON
-// THE REVIEW SCREEN AND THE ACTIVE-ROW LOGIC READ ONE LIST. None of these is a nav
-// row; each is a tool the review layer reaches for.
+// ★ THE TEAM QUEUE'S TOOLS (platform admin): screens with no menu row, reached from the Team queue's
+// issue cards (C322: "link from the issues"), its "+ New entry" button, or the assistant. Listed so the
+// active-row logic lights "Team queue" on any of them. C794 — Contracts and New entry joined them.
 export const REVIEW_TOOLS = [
   ["bank", "Bank Import"], ["recon", "Reconcile"], ["matching", "Matching"], ["payroll", "Payroll"],
+  ["contracts", "Contracts"], ["add", "New entry"],
 ];
 
-// The Settings section. It is entered through the header gear rather than the
-// sidebar, and appended to the sidebar only while you are inside it — so you can
-// see where you are and leave by any route, without nine rows of setup sitting
-// over the nav every other minute.
+// The Settings section: entered through the menu's "Settings" row, which opens up into the
+// owner's four rows while you are inside it. The full list below names every setup page (for
+// `viewLabel`); the pages beyond the four open from "More settings".
 export const NAV_SECTION_SETTINGS = { id: "settings", label: "Settings", items: [
   ["settings", "Company"], ["team", "Team"], ["coa", "Categories"],
   ["opening-balances", "Starting balances"], ["rules", "Vendor rules"], ["recurring", "Recurring charges"],
@@ -122,10 +73,16 @@ export const NAV_SECTION_SETTINGS = { id: "settings", label: "Settings", items: 
 // C382 — the human name of a view id, read off the same rows the sidebar draws, so a
 // sentence about a screen ("Opened Reconcile") says what the sidebar says and never leaks
 // a route id ("Opened recon"). Rowless views carry their own name; an unknown id is null.
-const ROWLESS_LABELS = { "settings-more": "More settings", money: "Money", ask: "Ask", dashboard: "Home", "send-invoice": "Send Invoice", detail: "the transaction", add: "New entry", admin: "Admin", matching: "Matching", contracts: "Contracts", legal: "Legal" };
+const ROWLESS_LABELS = { "settings-more": "More settings", ask: "Ask", dashboard: "Home", "send-invoice": "Send Invoice", detail: "the transaction", legal: "Legal" };
+// The lists Money opens, by the names their pages carry.
+const LIST_LABELS = [["books", "Transactions"], ["ap", "Bills to pay"], ["ar", "Money owed to you"], ["customers", "Customers"], ["vendors", "Vendors"], ["docs", "Documents"]];
+// Every screen with a name, as [viewId, label] — read by `viewLabel` and by the assistant's "open X" (chatNav).
+export function namedViews() {
+  return [...CLIENT_NAV_SECTIONS, NAV_SECTION_ADMIN, NAV_SECTION_SETTINGS].flatMap((s) => s.items).concat(LIST_LABELS, REVIEW_TOOLS);
+}
 export function viewLabel(viewId) {
   const v = String(viewId || "");
-  const rows = [...NAV_SECTIONS, NAV_SECTION_REVIEW, NAV_SECTION_SETTINGS].flatMap((s) => s.items).concat(REVIEW_TOOLS);   // "review" reads "Review" (the screen's own name)
+  const rows = namedViews();
   const hit = rows.find(([id]) => id === v);
   return hit ? hit[1] : (ROWLESS_LABELS[v] || null);
 }
@@ -143,7 +100,7 @@ export const SETTINGS_VIEW_IDS = [
   "tax1099", "tax", "audit", "legal", "billing",
 ];
 
-// What the CLIENT seat may open: their own nav (see NAV_SECTIONS), plus
+// What everyone may open: the menu (see CLIENT_NAV_SECTIONS), the lists Money opens, plus
 // `detail` — the drill target every client surface pushes into (Home's activity
 // feed, a Reports drill, a row in Transactions all open one transaction), so
 // gating it would leave dead rows on screens the client is meant to use.
@@ -167,72 +124,39 @@ export const ALL_VIEW_IDS = [
 ];
 
 
-// ★★★ C792 — THERE IS NO ACCOUNTANT VIEW ANY MORE (operator, 2026-11-29: "Let's scrap the 'accountant view' for
-// anything. It's too confusing. I (the app admin) should have enough access to see everything and any errors but it
-// doesn't need to be a completely different view"). Everyone — the owner, a partner, the legacy `accountant` role,
-// and the Shadow team — sees the ONE app the owner sees. The platform admin gets two more rows at the foot of the
-// same menu: "Team queue" (the Review screen: what owners sent us, lines that need matching, sign-offs, unusual
-// activity) and "Admin" (every client, errors and alerts) — and may open any screen. What a role may WRITE is
-// unchanged; the database decides that. `isReviewerSeat` stays so its callers keep compiling: it is always false.
-export const REVIEWER_SEAT_ROLES = [];
-export function isReviewerSeat() { return false; }
-// The platform admin's extra rows (C792).
+// The platform admin's extra rows (C792): the Team queue (the Review screen and its tools) and Admin.
 export const NAV_SECTION_ADMIN = { id: "admin", label: null, items: [["review", "Team queue"], ["admin", "Admin"]] };
 
-// THE nav description for a seat. Pure — the chrome renders straight from it.
-//   seat          "reviewer" | "client"
-//   sections      the sidebar, in render order: [{ id, label|null, items:[[viewId,label]] }]
-//   viewIds       every view id this seat may open
-//
-// `inSettings` appends the Settings section (see NAV_SECTION_SETTINGS) — passed by
-// the chrome from the CURRENT view, so setup rows are present exactly while you are
-// standing in them. Settings itself is NOT part of the seat boundary: a client owns
-// their own company profile, taxes and audit trail, and always has.
+// THE menu. Pure — the chrome renders straight from it.
+//   sections      in render order: [{ id, label|null, items:[[viewId,label]] }]
+//   viewIds       every view id this person may open
+// `inSettings` opens the Settings row into its pages — passed by the chrome from the CURRENT view,
+// so setup rows are present exactly while you are standing in them.
 export function visibleNav({ role = "owner", isPlatformAdmin = false, inSettings = false, currentView = null } = {}) {
-  const reviewer = isReviewerSeat();
-  // C729 — on the owner's seat Taxes is a main place, so standing on it doesn't open the Settings rows
-  if (!reviewer && (currentView === "tax" || currentView === "tax1099")) inSettings = false;
-  // C636 — the owner gets the four-place menu; the accountant keeps every row (C312/C320).
-  const sections = reviewer ? [...NAV_SECTIONS] : [...CLIENT_NAV_SECTIONS];
-  if (reviewer) sections.push(NAV_SECTION_REVIEW);
-  // The Admin panel is its own unlabelled section at the foot — a platform-admin
-  // tool, deliberately not filed under any of the bookkeeping headings.
+  // C729 — Taxes is a main place, so standing on it doesn't open the Settings rows
+  if (currentView === "tax" || currentView === "tax1099") inSettings = false;
+  const sections = [...CLIENT_NAV_SECTIONS];
   if (isPlatformAdmin) sections.push(NAV_SECTION_ADMIN);   // C792 — the same menu, two more rows
   if (inSettings) {
-    // C636 — on the owner's seat the single "Settings" row opens up into its pages while you are in them.
-    if (!reviewer) sections.splice(sections.findIndex((s) => s.id === "settings-entry"), 1);
-    const items = (reviewer ? NAV_SECTION_SETTINGS.items : OWNER_SETTINGS_ITEMS).filter(([id]) => {   // C638
-      if (id === "team") return role === "owner";                                   // owner-only, as before
-      return true;
-    });
+    sections.splice(sections.findIndex((s) => s.id === "settings-entry"), 1);
+    const items = OWNER_SETTINGS_ITEMS.filter(([id]) => id !== "team" || role === "owner");   // C638; Team is owner-only
     sections.push({ ...NAV_SECTION_SETTINGS, items });
   }
-  return {
-    seat: reviewer ? "reviewer" : "client",
-    isReviewerSeat: reviewer,
-    sections,
-    viewIds: reviewer || isPlatformAdmin ? ALL_VIEW_IDS : CLIENT_VIEW_IDS,   // C792 — the admin may open any screen
-  };
+  return { sections, viewIds: isPlatformAdmin ? ALL_VIEW_IDS : CLIENT_VIEW_IDS };   // C792 — the admin may open any screen
 }
 
-// Which section a view belongs to, for the sidebar's active row. `books:contracts`
-// is a filter, so the caller supplies `booksFilter` to tell the two apart; anything
-// unknown returns null and simply highlights nothing (never an error).
-export function activeNavItem(view, { booksFilter = "all", seat = "reviewer" } = {}) {
+// Which menu row a view lights up. Anything unknown returns itself and simply highlights nothing.
+export function activeNavItem(view) {
   const v = String(view || "");
   if (v === "dashboard") return "home";
-  if (seat === "client" && MONEY_GROUP.includes(v)) return "money";   // C636
-  if (seat === "client" && MORE_SETTINGS_GROUP.includes(v)) return "settings-more";   // C638
-  if (seat === "client" && v === "tax1099") return "tax";                              // C638 — 1099s live under Taxes
-  if (v === "detail" || v === "add" || v === "contracts" || v === "books") return "books";   // all live under Transactions
-  if (v === "send-invoice") return "ar";                     // billing a customer belongs to Money owed to you
-  // A workbench tool is the review layer at work: the sidebar highlights Review, so a
-  // CPA on Reconcile can see where they are even though Reconcile has no row of its own.
-  if (REVIEW_TOOLS.some(([id]) => id === v)) return "review";
+  if (REVIEW_TOOLS.some(([id]) => id === v)) return "review";            // a Team queue tool lights the Team queue
+  if (MONEY_GROUP.includes(v)) return "money";                           // C636
+  if (MORE_SETTINGS_GROUP.includes(v)) return "settings-more";           // C638
+  if (v === "tax1099") return "tax";                                     // C638 — 1099s live under Taxes
   return v;
 }
 
-// May this seat open this view? Unknown ids are treated as gated (fail closed).
+// May this person open this view? Unknown ids are treated as gated (fail closed).
 export function canSeeView(viewId, opts = {}) {
   const v = String(viewId || "");
   if (!v) return false;
@@ -240,7 +164,7 @@ export function canSeeView(viewId, opts = {}) {
   return visibleNav(opts).viewIds.includes(v);
 }
 
-// Where a seat must be sent if it is sitting on a view it may not see. `null`
+// Where someone must be sent if they are sitting on a view they may not see. `null`
 // means "stay put". Home is always the destination — never an error screen.
 export function navRedirect(viewId, opts = {}) {
   return canSeeView(viewId, opts) ? null : "home";

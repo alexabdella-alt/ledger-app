@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { renderViewHtml } from "./helpers/renderView.jsx";
 import { POPULATED } from "./helpers/populatedFixture.js";
-import ClarificationFlow from "../src/components/ClarificationFlow.jsx";
+import { ClarificationCard } from "../src/components/ClarificationFlow.jsx";
+import { useERP } from "../src/components/ERPContext";
+import { sortByUrgency } from "../src/lib/cardUrgency.js";
+// C794 — the list of cards went with the accountant view; each question is the same card, in Home's stack.
+const ClarificationFlow = () => { const { clarificationQueue } = useERP(); return <>{sortByUrgency(clarificationQueue || []).map((i) => <ClarificationCard key={i.id} item={i} />)}</>; };
 import { containsOwnerJargon } from "../src/lib/clarify.js";
 
 // ═════════════════════════════════════════════════════════════════════════════

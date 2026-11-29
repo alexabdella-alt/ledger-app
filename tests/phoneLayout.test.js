@@ -33,7 +33,7 @@ describe("C585 — a phone layout for the signed-in app", () => {
   it("the app's frame carries the hooks those rules need", () => {
     expect(app).toMatch(/className="sc-topbar"/);
     expect(app).toMatch(/className="sc-shell-body"/);
-    expect(app).toMatch(/<nav aria-label="Main" className=\{navSeat\.isReviewerSeat \? "sc-sidenav" : "sc-sidenav sc-owner-nav"\}/);   // C753 — the owner's phone tab bar
+    expect(app).toMatch(/<nav aria-label="Main" className="sc-sidenav sc-owner-nav"/);   // C753 — the owner's phone tab bar (C794 — for everyone)
     expect(app).toMatch(/className="sc-rise sc-page"/);
     expect(app).toMatch(/className="sc-chat-panel"/);
     expect((app.match(/className="sc-hide-narrow"/g) || []).length).toBe(3);   // the email, the word "Settings" and Sign out (C792 — the preview toggle is gone) (C753 — it moves into Settings on a phone); C746: the operator badge shows a short form instead of hiding

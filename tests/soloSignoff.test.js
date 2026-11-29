@@ -79,7 +79,6 @@ describe("the failure direction is pinned in the caller", () => {
 // C272 — the operator's decision: a solo owner MAY sign, with an acknowledgement.
 // ─────────────────────────────────────────────────────────────────────────────
 import { canSelfAttest, selfAttestAcknowledgement } from "../src/lib/signoff";
-import { isReviewerSeat } from "../src/lib/nav";
 
 describe("O131 — the solo exception is conditional, and it is not a promotion", () => {
   it("★ a solo owner may self-attest", () => {
@@ -96,11 +95,11 @@ describe("O131 — the solo exception is conditional, and it is not a promotion"
     expect(canSelfAttest({})).toBe(false);            // defaults must not grant
   });
 
-  it("★★★ THE OWNER GETS THE ACTION, NOT THE CPA COCKPIT — canAttestPeriod is deliberately unchanged", () => {
+  it("★★★ THE OWNER GETS THE ACTION — canAttestPeriod is deliberately unchanged", () => {
     // Widening canAttestPeriod would have been the one-line fix and would have dropped a
     // client into the ten-tab reviewer workbench, which is the IA the product keeps them out of.
     expect(canAttestPeriod("owner")).toBe(false);
-    expect(isReviewerSeat({ role: "owner" })).toBe(false);
+    // C794 — the isReviewerSeat half went with the accountant view (there is no reviewer seat any more).
   });
 
   it("the acknowledgement states BOTH non-obvious facts: nobody checked, and the month locks", () => {

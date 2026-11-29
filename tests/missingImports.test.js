@@ -77,7 +77,7 @@ describe("no component calls a lib export it never imported", () => {
       // identifier, and `push` happens to also be a lib export — the first version of this
       // guard reported seven of those and nothing real. A guard that cries wolf is one
       // nobody reads.
-      for (const m of src.matchAll(/(?<![.\w$?])([A-Za-z_$][\w$]*)\s*\(/g)) {
+      for (const m of src.matchAll(/(?<![.\w$?])(?<!\bget\s+)([A-Za-z_$][\w$]*)\s*\(/g)) {   // C794 — not a getter (`get current() {`)
         const name = m[1];
         if (!libExports.has(name) || inScope.has(name)) continue;
         problems.push(`${file}: calls ${name}() (exported by ${libExports.get(name)}) without importing it`);

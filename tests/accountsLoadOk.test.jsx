@@ -59,10 +59,10 @@ describe("the Categories screen", () => {
   it("shows the notice over a failed read, and the chart over a good one", () => {
     const failed = renderViewHtml(CoaView, { accountsLoadOk: false, CHART_OF_ACCOUNTS: [{ code: "6100", name: "Rent", category: "Expenses" }] });
     expect(failed).toContain('data-load-failed="accounts"');
-    expect(failed).not.toContain("6100");
+    expect(failed).not.toContain(">Rent<");
     const ok = renderViewHtml(CoaView, { accountsLoadOk: true, CHART_OF_ACCOUNTS: [{ code: "6100", name: "Rent", category: "Expenses" }] });
     expect(ok).not.toContain("data-load-failed");
-    expect(ok).toContain("6100");
+    expect(ok).toContain(">Rent<");   // C794 — names only, no codes
   });
 });
 

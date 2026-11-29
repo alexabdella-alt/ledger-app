@@ -2,7 +2,7 @@
 // business owner, 'we need this'"), and the specific statements we need are asked for there.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { homeWaitingList, ownerNeedHeadline, waitingHeadline, WAIT } from "../src/lib/homeWaiting.js";
+import { homeWaitingList, ownerNeedHeadline, WAIT } from "../src/lib/homeWaiting.js";
 import { statementNeedsFrom } from "../src/components/views/MonthStatus.jsx";
 
 const need = [{ tone: "you", text: "September – October 2026 — waiting for your Primary Checking statements. Drop them on Home." }];
@@ -14,10 +14,10 @@ describe("C760 — the owner's headline", () => {
     expect(ownerNeedHeadline([{ urgency: WAIT.INFO }])).toBe("1 thing for your information");
     expect(ownerNeedHeadline([])).toBeNull();
   });
-  it("★★ Home uses it on the owner's seat; the accountant keeps theirs", () => {
+  it("★★ Home uses it (C794 — the accountant's waitingHeadline went with the accountant view)", () => {
     const d = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    expect(d).toContain("{cockpit ? waitingHeadline(items) : ownerNeedHeadline(items)}</div>");
-    expect(waitingHeadline([{ urgency: WAIT.NOW }])).toMatch(/waiting on you/);
+    expect(d).toContain("{ownerNeedHeadline(items)}</div>");
+    expect(d).not.toMatch(/waitingHeadline/);
   });
 });
 
@@ -47,9 +47,9 @@ describe("C760 — the statements we need, asked for on Home", () => {
     expect(statementNeedsFrom({ loading: true })).toEqual([]);
     expect(statementNeedsFrom({ loading: false, failed: ["x"] })).toEqual([]);
   });
-  it("★ the accountant's seat doesn't read it", () => {
+  it("★ Home reads it, for everyone (C794 — no accountant's seat to skip)", () => {
     const d = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    expect(d).toContain("const booksState = useCompletenessState(!cockpit);");
-    expect(d).toContain("statementNeeds: cockpit ? [] : statementNeedsFrom(booksState),");
+    expect(d).toContain("const booksState = useCompletenessState(true);");
+    expect(d).toContain("statementNeeds: statementNeedsFrom(booksState),");
   });
 });

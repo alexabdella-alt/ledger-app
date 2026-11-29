@@ -13,7 +13,7 @@
 // silently strand the chat. Synonyms are the words owners actually use. Pure.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { NAV_SECTIONS, NAV_SECTION_SETTINGS, NAV_SECTION_REVIEW, REVIEW_TOOLS } from "./nav.js";
+import { namedViews } from "./nav.js";
 
 const norm = (s) => String(s || "").toLowerCase().replace(/[()]/g, "").replace(/[_\s]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
 
@@ -43,13 +43,13 @@ const SYNONYMS = {
   contracts: ["leases", "lease", "contract"],
 };
 
-// Contracts live under Transactions (a Books filter), not as a screen of their own.
-const BOOKS_FILTER_VIEWS = { contracts: "contracts" };
+// C794 — Contracts is a screen of its own (a Team queue tool), no longer a Transactions filter.
+const BOOKS_FILTER_VIEWS = {};
 
 function buildIndex() {
   const idx = new Map();
   const put = (word, id) => { const k = norm(word); if (k && !idx.has(k)) idx.set(k, id); };
-  const rows = [...NAV_SECTIONS, NAV_SECTION_REVIEW, NAV_SECTION_SETTINGS].flatMap((s) => s.items).concat(REVIEW_TOOLS);
+  const rows = namedViews();
   for (const [id] of rows) put(id, id);                      // ids first, so an id always resolves to itself
   for (const [id, label] of rows) put(label, id);
   for (const [id, words] of Object.entries(SYNONYMS)) for (const w of words) put(w, id);
@@ -69,7 +69,7 @@ function wordMatch(v) {
   return best ? best.id : null;
 }
 
-const BOOKS_FILTERS = { all: "all", revenue: "revenue", income: "revenue", expenses: "expenses", expense: "expenses", spending: "expenses", review: "review", "needs-review": "review", contracts: "contracts", leases: "contracts" };
+const BOOKS_FILTERS = { all: "all", revenue: "revenue", income: "revenue", expenses: "expenses", expense: "expenses", spending: "expenses", review: "review", "needs-review": "review" };
 
 // { target, booksFilter } — target is a view id, or the raw word when nothing matches (the
 // caller's seat guard then says it could not find that screen, rather than guessing one).

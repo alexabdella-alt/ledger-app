@@ -22,7 +22,8 @@ describe("C756 — the tab bar is its own layer", () => {
     const bar = readFileSync("src/components/OwnerTabBar.jsx", "utf8");
     expect(bar).toMatch(/return createPortal\(\s*<nav aria-label="Main menu" className="sc-tabbar">/);
     expect(bar).toMatch(/document\.body,\s*\);/);
-    expect(app).toContain("{!navSeat.isReviewerSeat && <OwnerTabBar items={mainItems} activeId={active} onGo={tabGo} badgeFor={badgeFor} chatOpen={chatOpen} />}");
+    expect(app).toContain("<OwnerTabBar items={mainItems} activeId={active} onGo={tabGo} badgeFor={badgeFor} chatOpen={chatOpen} />");   // C794 — for everyone
+    expect(app).not.toMatch(/isReviewerSeat && <OwnerTabBar/);
   });
   it("★★ five tabs, icon over name; the page you're on is marked", () => {
     const h = render({ activeId: "money" });
@@ -68,9 +69,9 @@ describe("C756 — back works", () => {
     expect(app.slice(i, i + 400)).toContain('window.history.replaceState({ scView: to }, "")');
   });
   it("★★ a back button on a page that isn't a main tab (a home-screen app has no browser back)", () => {
-    expect(app).toContain('{!(navSeat.isReviewerSeat ? ["home", "dashboard"] : ["home", "dashboard", "money", "tax", "reports"]).includes(view) && (');
+    expect(app).toContain('{!["home", "dashboard", "money", "tax", "reports"].includes(view) && (');   // C794 — the owner's main tabs, for everyone
     expect(app).toMatch(/className="sc-backbtn" aria-label="Back"/);
-    expect(app).toContain('if (historyDepth.current > 0) window.history.back(); else setView(!navSeat.isReviewerSeat && MONEY_GROUP.includes(view) ? "money" : "home");');
+    expect(app).toContain('if (historyDepth.current > 0) window.history.back(); else setView(MONEY_GROUP.includes(view) ? "money" : "home");');
     expect(css).toMatch(/\.sc-backbtn \{ display: none; \}/);
     expect(css).toMatch(/\.sc-backbtn \+ \.sc-logo \{ display: none !important; \}/);
   });

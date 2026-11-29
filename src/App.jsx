@@ -126,7 +126,6 @@ import { usePersistedView } from "./hooks/usePersistedView";
 import DashboardView from "./components/views/DashboardView";
 import MoneyView from "./components/views/MoneyView";
 import MoreSettingsView from "./components/views/MoreSettingsView";
-import BooksView from "./components/views/BooksView";
 import AddView from "./components/views/AddView";
 import ApView from "./components/views/ApView";
 import ArView from "./components/views/ArView";
@@ -5011,10 +5010,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   };
 
   // ── C197 ROUTE GUARD ───────────────────────────────────────────────────────
-  // A seat can arrive on a surface that isn't its own without ever clicking a
-  // tab: a restored `persistedView` from before the collapse, a notification
-  // deep-link, a company switch into a company where the role is different, or
-  // flipping the preview toggle while standing in the cockpit. In every case the
+  // Someone can arrive on a screen they may not open without ever clicking a
+  // row: a restored `persistedView` from before the collapse, a notification
+  // deep-link, or a company switch. In every case the
   // answer is the same — go Home, in plain language. Never an error screen, and
   // never a blank one. (Placed after `showNotification` so the toast is defined.)
   useEffect(() => {
@@ -6109,7 +6107,6 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
             setUploadQueue(prev => prev.map(q => q.id===item.id ? {...q, status:"done", type:route.to, result:{ routed:true, to:route.to }} : q));
             logUploadUpdate(item.upload_log_id, { status:"done", doc_type:route.to, result:{ routed:true } });
             if (route.to !== "payroll") markIntake(item.intake_id, INTAKE_STATUS.HELD, { detail: `routed to ${route.to} importer` });   // terminal: in a visible queue, not lost
-            if (navSeat.isReviewerSeat) showNotification(`That looked like a ${TYPE_LABEL[route.to]} — routed it to the right importer.`);   // C197: the client seat gets routeFileToType's plain-language confirmation instead
             return;
           }
           docType = "bank_statement";   // bank or unrecognized spreadsheet → bank flow
@@ -6149,7 +6146,6 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
           setUploadQueue(prev => prev.map(q => q.id===item.id ? {...q, status:"done", type:docType, result:{ routed:true, to:docType }} : q));
           logUploadUpdate(item.upload_log_id, { status:"done", doc_type:docType, result:{ routed:true } });
           if (docType !== "payroll") markIntake(item.intake_id, INTAKE_STATUS.HELD, { detail: `routed to ${docType} importer` });   // terminal: in a visible queue
-          if (navSeat.isReviewerSeat) showNotification(`That looked like a ${TYPE_LABEL[docType]} — routed it to the right importer.`);   // C197: ditto — no "importer" language for a client
           return;
         }
 
@@ -6179,7 +6175,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
           const soleAccount = autoBindAccount(bankAccounts);
           // C708 — a file named like a card statement is never auto-filed into a bank account:
           // the owner is asked (add the card first, or confirm it's the bank's)
-          const cardHint = !!soleAccount && soleAccount.type !== "credit_card" && looksLikeCardStatementFile(file?.name) && !navSeat.isReviewerSeat;
+          const cardHint = !!soleAccount && soleAccount.type !== "credit_card" && looksLikeCardStatementFile(file?.name);
           if (soleAccount && !cardHint) {
             await fileDroppedStatement(item, file, soleAccount);
             return;
@@ -6203,7 +6199,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
           // Everything above still ran (the statement is stored and held, so nothing is lost
           // if they never answer); this replaces only "saved for your accountant" with the
           // one question that was standing in the way.
-          const accountChoices = navSeat.isReviewerSeat ? [] : cardHint ? [{ id: soleAccount.id, label: `It's from ${soleAccount.name || "my bank account"}` }] : statementAccountChoices(bankAccounts);
+          const accountChoices = cardHint ? [{ id: soleAccount.id, label: `It's from ${soleAccount.name || "my bank account"}` }] : statementAccountChoices(bankAccounts);
           if (accountChoices.length) {
             statementChoiceFilesRef.current[item.id] = file;
             setUploadQueue(prev => prev.map(q => q.id===item.id ? {...q, status:"done", type:"bank_statement", result:{ routed:true, to:"choose", accounts: accountChoices, cardHint }} : q));
@@ -6213,16 +6209,11 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
           // C197 — same fact, told to the seat that's listening. The client is not
           // pointed at a tab they don't have, and their notification doesn't deep-link
           // into one (the route guard would only bounce them back).
-          if (navSeat.isReviewerSeat) {
-            showNotification("Bank statement uploaded — review & book it in Bank Import (Books → Bank Import).");
-            try { createNotification?.({ type:"bank_import", title:"Bank statement ready to import", description:"We saved it — which account it belongs to needs choosing before it's added.", link_view:"bank" }); } catch {}
-          } else {
-            // C708 — with no accountant (and no account), "for your accountant" is a promise nobody keeps
-            showNotification(hasAttester === false
-              ? "Got it — we've saved your statement. Add your bank account in Settings → Your business, then drop it again and it goes straight into your books."
-              : "Got it — we've saved your statement for our team to add to your books.");
-            try { createNotification?.({ type:"bank_import", title:"Your statement is in", description:"Our team will add these transactions to your books.", link_view:"home" }); } catch {}
-          }
+          // C708 — with no accountant (and no account), "for your accountant" is a promise nobody keeps
+          showNotification(hasAttester === false
+            ? "Got it — we've saved your statement. Add your bank account in Settings → Your business, then drop it again and it goes straight into your books."
+            : "Got it — we've saved your statement for our team to add to your books.");
+          try { createNotification?.({ type:"bank_import", title:"Your statement is in", description:"Our team will add these transactions to your books.", link_view:"home" }); } catch {}
           return;
         }
 
@@ -7250,10 +7241,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // mean. The reasons come from the gate, so this cannot describe a hold that isn't the
       // one that happened (§9).
       const why = (gate.reasons || []).map(r => r.text).filter(Boolean).join(" ");
-      showNotification(navSeat.isReviewerSeat
-        ? `Payroll read — it needs a look before posting.${why ? " " + why : ""} It's waiting in Payroll.`
-        : `We've read your payroll and set it aside for our team to post.${why ? " " + why : ""}`,
-        "info");
+      showNotification(`We've read your payroll and set it aside for our team to post.${why ? " " + why : ""}`, "info");
     } catch(e) {
       markIntake && markIntake(pIntakeId, INTAKE_STATUS.FAILED, { detail: `payroll parse error: ${e?.message||e}` }); console.error(e);
       // ★ C566 — THE FAILURE IS SAID. This catch logged to the console and the intake row and
@@ -7376,15 +7364,15 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     // Payroll is the one whose clean path is fully decided by a gate we already trust.
     if (type === "payroll") { handlePayrollFile(file, { intakeId, documentId }); return; }
 
-    if (!navSeat.isReviewerSeat && (type === "bank_statement" || type === "qbo")) {
+    if (type === "bank_statement" || type === "qbo") {
       setPendingImportFile({ type, file });
       showNotification("Got it — we've saved that for our team to add to your books.");
       return;
     }
-    if (type === "bank_statement") { setView("bank"); handleBankFile(file); }
-    else if (type === "contract") { setView("contracts"); handleContractFile(file); }
-    else if (type === "invoice") { setView("add"); handleUniversalUpload([file]); }
-    else if (type === "qbo") { setPendingImportFile({ type: "qbo", file }); setView("onboard"); showNotification("Use the QuickBooks import here ✓"); }
+    // C794 — Contracts and New entry are Team queue screens: only the platform admin is taken there (an owner was
+    // bounced Home with "our team looks after that part"); the file is handled either way.
+    if (type === "contract") { if (isPlatformAdmin) setView("contracts"); handleContractFile(file); }
+    else if (type === "invoice") { handleUniversalUpload([file]); }
   };
 
   // C185 — persist the parsed statement + its lines as durable records (pipeline foundation).
@@ -7908,11 +7896,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // ★ C713 — ONE notification survives, so the last word must be the TRUE one: an owner hears the
       // outcome AND any saves that failed; a reviewer keeps the pipeline's own sentence (already
       // shown); a bound statement whose save or run failed is never "N imported ✓".
-      if (pipelineRan && navSeat.isReviewerSeat) {
-        /* runStatementPipeline already said what happened, failures included */
-      } else if (!pipelineRan && account && account.id) {
+      if (!pipelineRan && account && account.id) {
         showNotification("We read your statement but couldn't finish adding it to your books — it's saved, so nothing is lost. Try dropping it again in a minute.", "error");
-      } else if (pipelineRan && !navSeat.isReviewerSeat) {
+      } else if (pipelineRan) {
         showNotification(dropZoneOutcomeCopy({ total: pipelineTotal, booked: pipelineBooked, exceptions: pipelineRemaining, reconciled: pipelineAutoReconciled, alreadyReconciled: pipelineAlreadyReconciled, hasAccountant: false, answerable: pipelineAnswerable }) + writeFailureSentence(pipelineWriteFailures), pipelineWriteFailures ? "info" : undefined);   // C713
       } else {
         // C198·3b — count what actually happened: a re-upload whose every line was
@@ -10141,7 +10127,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
 
   // C784 — per connection: received from the bank, and how many still wait for a look (Settings)
   const bankFeedCounts = useMemo(() => feedLineCounts(bankFeedLineRows, statementExceptions, bankConnections), [bankFeedLineRows, statementExceptions, bankConnections]);
-  const erpCtx = { sortPersonalCharges, answerBankLines, interpretBankLineAnswer, settleBankLineGroup, bankFeedCounts, bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear, setEstPaidThisYear, estPaidPrevYear, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
+  const erpCtx = { sortPersonalCharges, answerBankLines, interpretBankLineAnswer, settleBankLineGroup, bankFeedCounts, bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear, setEstPaidThisYear, estPaidPrevYear, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, isPlatformAdmin, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
 
   const SETTINGS_VIEWS = ["settings","team","coa","opening-balances","onboard","rules","recurring","tax1099","tax","audit"];
   // (`isPlatformAdmin` is derived once at the top of ERP, alongside the seat — C197.)
@@ -10342,9 +10328,9 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
           {/* Brand + Company + User row */}
           <div className="sc-topbar" style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"0 32px", height:64 }}>
             {/* ★ C756 — on a phone, a page that isn't a main tab gets a back button (a home-screen app has no browser back) */}
-            {!(navSeat.isReviewerSeat ? ["home", "dashboard"] : ["home", "dashboard", "money", "tax", "reports"]).includes(view) && (
+            {!["home", "dashboard", "money", "tax", "reports"].includes(view) && (
               <button type="button" className="sc-backbtn" aria-label="Back"
-                onClick={() => { if (historyDepth.current > 0) window.history.back(); else setView(!navSeat.isReviewerSeat && MONEY_GROUP.includes(view) ? "money" : "home"); }}>‹</button>
+                onClick={() => { if (historyDepth.current > 0) window.history.back(); else setView(MONEY_GROUP.includes(view) ? "money" : "home"); }}>‹</button>
             )}
             <div className="sc-logo" onClick={()=>setView("home")} title="Go to Home" style={{ display:"flex", alignItems:"center", gap:12, cursor:"pointer", flexShrink:0 }}>
               {/* Eclipse logomark — an off-white disc partly eclipsed by a midnight disc → a "shadow" crescent (C764: was gold) */}
@@ -10426,7 +10412,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
             const apUnpaid = openPayablesGL(invoices, rc("accounts_payable")).length;
             const openCards = clarificationQueue.filter(c => !c.resolved).length;
             const badgeFor = (id) => (id === "home" && openCards > 0 ? openCards : (id === "ap" || id === "money") && apUnpaid > 0 ? apUnpaid : null);
-            const active = activeNavItem(view, { booksFilter, seat: navSeat.seat });   // C636
+            const active = activeNavItem(view);   // C636
             // ★ ONE RULE, WHERE THERE USED TO BE TWO. The old TAB handler reset the vendor
             // filter on every click and forced `booksFilter` back to "all"; the old SUB-NAV
             // handler cleared `booksFilter` only when it happened to be "contracts". So the
@@ -10446,8 +10432,8 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
             const mainItems = (navSeat.sections.find((sec) => sec.id === "main") || { items: [] }).items;
             const tabGo = (id) => { if (id === "ask") { setChatOpen((o) => !o); return; } setChatOpen(false); go(id); };
             return (<>
-              {!navSeat.isReviewerSeat && <OwnerTabBar items={mainItems} activeId={active} onGo={tabGo} badgeFor={badgeFor} chatOpen={chatOpen} />}
-              <nav aria-label="Main" className={navSeat.isReviewerSeat ? "sc-sidenav" : "sc-sidenav sc-owner-nav"} style={{ width:212, flexShrink:0, background:"var(--sc-surface)", borderRight:"1px solid var(--sc-border)", overflowY:"auto", padding:"14px 0 24px" }}>
+              <OwnerTabBar items={mainItems} activeId={active} onGo={tabGo} badgeFor={badgeFor} chatOpen={chatOpen} />
+              <nav aria-label="Main" className="sc-sidenav sc-owner-nav" style={{ width:212, flexShrink:0, background:"var(--sc-surface)", borderRight:"1px solid var(--sc-border)", overflowY:"auto", padding:"14px 0 24px" }}>
                 {navSeat.sections.map((section, si) => (
                   <div key={section.id} data-navsec={section.id} style={{ marginTop: si ? 18 : 0 }}>
                     {section.label && (
@@ -10468,7 +10454,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
                             border:"none", borderLeft:`3px solid ${isActive ? accent : "transparent"}`, paddingLeft:17,
                             color: isActive ? (admin ? "var(--sc-warning)" : "var(--sc-gold)") : "var(--sc-text-mut)",
                             fontSize:13, fontWeight: isActive ? 600 : 500, fontFamily:"var(--sc-font-ui)", cursor:"pointer", transition:"all .12s" }}>
-                          {!navSeat.isReviewerSeat && <NavIcon id={id} />}
+                          <NavIcon id={id} />
                           <span className="sc-navlabel" style={{ flex:1, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{label}</span>
                           {badge != null && (
                             <span className="sc-navbadge" style={{ flexShrink:0, background:"var(--sc-warning)", color:"var(--sc-on-accent)", fontSize:10, fontWeight:700, borderRadius:20, padding:"1px 6px", lineHeight:1.4 }}>{badge}</span>
@@ -10513,10 +10499,9 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
           {view==="money" && <MoneyView />}
 
           {/* BOOKS — consolidated transactions */}
-          {/* C748 — an owner who reaches the transactions list another way (the assistant, a link,
-              "show me my transactions") gets their Money page — the same list, with the two figures
-              and their words — not the accountant's "All transactions … AI reasoning" screen. */}
-          {view==="books" && (navSeat.isReviewerSeat ? <BooksView /> : <MoneyView />)}
+          {/* C748 — the transactions list, reached any way (the assistant, a link, "show me my transactions"),
+              is the Money page: the same list, with the two figures and their words. */}
+          {view==="books" && <MoneyView />}
 
           {/* ADD INVOICE */}
           {view==="add" && <AddView />}

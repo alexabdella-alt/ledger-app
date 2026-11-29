@@ -93,7 +93,7 @@ describe("C788 — the conversation on Home", () => {
   const recent = new Date(Date.now() - 3600000).toISOString();
   const line = (id, vendor, amount, extra = {}) => ({ kind: "line", id: `sxl_${id}`, statement_id: "st1", bank_account_id: "ba1", vendor, description: vendor, amount, date: "2026-11-10", reason: "low_confidence", ai_gl_code: null, created_at: recent, ...extra });
   const exc = [line(1, "Tectra Inc", -500), line(2, "Tectra Inc", -500, { date: "2026-10-10" }), line(3, "SparkFun Electronics", -89.4, { ai_gl_code: "6500" })];
-  const base = { statementExceptions: exc, CHART_OF_ACCOUNTS: CHART, interpretBankLineAnswer: async () => ({ kind: "question", text: "?" }), settleBankLineGroup: async () => ({ booked: 1 }), isViewer: false, navSeat: { isReviewerSeat: false } };
+  const base = { statementExceptions: exc, CHART_OF_ACCOUNTS: CHART, interpretBankLineAnswer: async () => ({ kind: "question", text: "?" }), settleBankLineGroup: async () => ({ booked: 1 }), isViewer: false };
   it("★★★ one question per vendor, a box to answer in their own words, the best guess as one tap, 'personal' and 'ask our team'", () => {
     const h = renderViewHtml(OwnerBankLines, base).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
     expect(h).toContain("What were these for?");
@@ -108,8 +108,8 @@ describe("C788 — the conversation on Home", () => {
     expect(h).toContain("Not sure — ask our team");
     expect(h).toContain("Tell us in your own words");
   });
-  it("★★ nothing on the accountant's seat, for a view-only teammate, or with nothing to ask", () => {
-    expect(renderViewHtml(OwnerBankLines, { ...base, navSeat: { isReviewerSeat: true } })).toBe("");
+  it("★★ nothing for a view-only teammate, or with nothing to ask", () => {
+    // C794 — the accountant's seat went with the accountant view
     expect(renderViewHtml(OwnerBankLines, { ...base, isViewer: true })).toBe("");
     expect(renderViewHtml(OwnerBankLines, { ...base, statementExceptions: [] })).toBe("");
   });

@@ -55,10 +55,7 @@ describe("(1) no client-visible screen offers a control the client cannot follow
       src.split("\n").forEach((line, i) => {
         for (const m of line.matchAll(/setView\("([a-z:-]+)"\)/g)) {
           if (CLIENT_VIEW_IDS.includes(m[1])) continue;
-          // A cockpit-only destination is fine PROVIDED the file gates on the seat —
-          // "unreachable by accident of the nav" is not a guarantee, so the code has
-          // to say so and this check has to be able to read it.
-          if (/const cockpit = navSeat/.test(src)) continue;
+          // C794 — there is no seat to gate on any more: every destination must be client-openable.
           offenders.push(`${file} (view "${viewId}") line ${i + 1} → setView("${m[1]}")`);
         }
       });
@@ -66,22 +63,15 @@ describe("(1) no client-visible screen offers a control the client cannot follow
     expect(offenders).toEqual([]);
   });
 
-  it("★ the screens that DO reach the cockpit derive the seat from navSeat, not from a role", () => {
-    // A role check would drift from the seat the moment "preview as owner" is used —
-    // the toggle changes the seat and not the role, so a role-gated panel would stay
-    // visible in a preview that is supposed to be exact.
-    for (const file of ["BooksView", "ArView", "VendorsView", "CustomersView"]) {
-      const src = read(file);
-      expect([file, /const cockpit = navSeat \? navSeat\.isReviewerSeat : true;/.test(src)]).toEqual([file, true]);
-    }
-  });
-
-  it("★ BooksView's three cockpit surfaces are gated — add-entry, reconciliation history, contracts", () => {
+  // C794 — the seat-from-navSeat test went with the accountant view (no seat any more).
+  it("★ BooksView's three old cockpit surfaces are gone — add-entry, reconciliation history, contracts", () => {
+    // C794 — they were gated on the accountant's seat; with one app for everyone they were deleted, not ungated.
     const src = read("BooksView");
-    expect(src).toMatch(/\{cockpit && <button onClick=\{\(\)=>setView && setView\("add"\)\}/);
-    expect(src).toMatch(/\{cockpit && \(reconciliations\|\|\[\]\)\.length>0 && \(/);
-    expect(src).toMatch(/\{cockpit && filter==="contracts" && \(/);
-    expect(src).toMatch(/\{cockpit && selContract && \(/);
+    expect(src).not.toMatch(/setView && setView\("add"\)/);
+    expect(src).not.toMatch(/\(reconciliations\|\|\[\]\)\.length>0 && \(/);
+    expect(src).not.toMatch(/filter==="contracts" && \(/);
+    expect(src).not.toMatch(/selContract && \(/);
+    expect(src).not.toMatch(/\bcockpit\b/);
   });
 
   it("★ DetailView's vendor link goes to a screen that HAS a nav row (it went to one with none)", () => {
@@ -93,7 +83,7 @@ describe("(1) no client-visible screen offers a control the client cannot follow
     const rows = (nav) => nav.sections.flatMap((s) => s.items.map(([id]) => id));
     expect(visibleNav({ role: "owner" }).viewIds).toContain("books");
     expect(rows(visibleNav({ role: "owner" }))).toContain("money");
-    expect(activeNavItem("books", { seat: "client" })).toBe("money");
+    expect(activeNavItem("books")).toBe("money");
   });
 });
 
@@ -175,9 +165,8 @@ describe("(2) client-visible copy assumes zero accounting knowledge", () => {
   // Every client screen passed this bar while the panel a client actually opens from
   // Transactions read "GL account · Offset account · AI confidence · AI REASONING ·
   // Recode GL account". A component rendered INSIDE a client view is a client surface.
-  // (TrustPanel lives under views/ and is a client screen's own child; it is scanned here
-  // by path rather than added to CLIENT_SCREENS, which is keyed by view id.)
-  const CLIENT_COMPONENTS = ["TransactionDetailPanel", "ClarificationFlow", "DocumentPreviewModal", "ChatRichOutput", "views/TrustPanel", "MailChannelSettings", "views/MonthlyReportsPanel", "ChatComposer", "ErrorBoundary", "CompanySwitcher"];   // C443/C444 — the monthly report panel sits inside Reports and said Receivables / Payables / Runway
+  // (C794 — TrustPanel, once scanned here by path, was deleted with the accountant view.)
+  const CLIENT_COMPONENTS = ["TransactionDetailPanel", "ClarificationFlow", "DocumentPreviewModal", "ChatRichOutput", "MailChannelSettings", "views/MonthlyReportsPanel", "ChatComposer", "ErrorBoundary", "CompanySwitcher"];   // C443/C444 — the monthly report panel sits inside Reports and said Receivables / Payables / Runway
   const readComponent = (name) => strip(fs.readFileSync(path.join(process.cwd(), "src/components", `${name}.jsx`), "utf8"));
   for (const file of CLIENT_COMPONENTS) {
     it(`${file} (rendered inside client views) — no owner jargon in the client half of its copy`, () => {
@@ -252,7 +241,10 @@ describe("★ C354 — DetailView renders nothing for a missing field, never 'un
   it("a booked bill still shows its category, offset and confidence", () => {
     const bill = { ...POPULATED.invoices[0], secondary_gl_code: "2000", secondary_gl_name: "Accounts Payable", confidence: 92 };
     const html = renderViewHtml(DetailView, { ...POPULATED, selectedInvoice: bill });
-    expect(html).toContain("2000 — Accounts Payable");
+    // C794 — names only, in the owner's words: the offset reads "Bills you owe", never "2000 — Accounts Payable"
+    expect(html).toContain("Food Cost");
+    expect(html).toContain("Bills you owe");
+    expect(html).not.toContain("2000");
     expect(html).toContain("92%");
   });
 });

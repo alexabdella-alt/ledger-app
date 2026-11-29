@@ -46,10 +46,11 @@ describe("C753 — the owner's tab bar", () => {
     for (const id of main) expect(renderToString(<NavIcon id={id} />)).toMatch(/class="sc-navicon" aria-hidden="true"><svg/);
     expect(renderToString(<NavIcon id="settings" />)).toBe("");
   });
-  it("★★ the owner's menu is marked for the tab bar; the accountant's is not", () => {
-    expect(app).toContain('className={navSeat.isReviewerSeat ? "sc-sidenav" : "sc-sidenav sc-owner-nav"}');
+  it("★★ the menu is marked for the tab bar, for everyone (C794 — no accountant menu)", () => {
+    expect(app).toContain('<nav aria-label="Main" className="sc-sidenav sc-owner-nav"');
     expect(app).toContain("data-navsec={section.id}");
-    expect(app).toContain("{!navSeat.isReviewerSeat && <NavIcon id={id} />}");
+    expect(app).toContain("<NavIcon id={id} />");
+    expect(app).not.toMatch(/isReviewerSeat/);
   });
   it("★★★ C756 — at phone width the bar is its OWN layer, above the page; the menu's main rows are hidden there", () => {
     expect(block).toMatch(/\.sc-tabbar \{ display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1050;/);

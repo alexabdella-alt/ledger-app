@@ -69,7 +69,7 @@ describe("C771 — the page", () => {
     expect(app).toContain('{view==="billing" && <BillingView />}');
     expect(app).toContain(`if (trialLocked) { showNotification(readOnlyCopy(billingNow, "new documents can't be added"), "error"); return; }`);
     expect(readFileSync("src/lib/nav.js", "utf8")).toContain('["billing", "Plan & billing"]');
-    expect(readFileSync("src/components/views/DashboardView.jsx", "utf8")).toContain("trial: cockpit ? null : trialReminder(billingStateNow),");
+    expect(readFileSync("src/components/views/DashboardView.jsx", "utf8")).toContain("trial: trialReminder(billingStateNow),");   // C794 — everyone sees the owner's Home
   });
 });
 

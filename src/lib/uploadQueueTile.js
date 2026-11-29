@@ -137,30 +137,24 @@ export function keepUnanswered(items = []) {
 
 // ★ C734 — WHAT A TILE SAYS WHILE IT READS, AND FOR A FILE WE COULDN'T PLACE — in the reader's
 // words. The owner saw "⟳ Identifying document type…", "⟳ Processing as Invoice…" (for a receipt)
-// and "⚠ Unknown · Entry proposed — needs review". The accountant keeps the precise wording.
+// and "⚠ Unknown · Entry proposed — needs review".
 // Returns null for states this does not describe (the outcome sentences live elsewhere).
 // C763 — and the door offered under a not-a-document tile: record it as a purchase if it was one.
 export const NOT_DOCUMENT_ACTION = { label: "It was a business purchase", prefill: (what) => `I bought ${String(what || "this").trim()} for the business. I paid $` };
 const OWNER_KIND = { invoice: "bill or receipt", bank_statement: "bank statement", contract: "agreement" };
-export function queueItemStatusCopy(item = {}, { cockpit = false, hasAccountant = true } = {}) {
+export function queueItemStatusCopy(item = {}, { hasAccountant = true } = {}) {
   const st = item.status;
-  if (st === "classifying") return cockpit ? "⟳ Identifying document type..." : "⟳ Reading…";
+  if (st === "classifying") return "⟳ Reading…";
   if (st === "processing") {
-    if (cockpit) {
-      const label = { invoice: "Invoice", bank_statement: "Bank Statement", contract: "Contract", unknown: "Not sure what this is" }[item.type] || "Document";
-      return `⟳ Processing as ${label}...`;
-    }
     return OWNER_KIND[item.type] ? `⟳ Reading your ${OWNER_KIND[item.type]}…` : "⟳ Reading…";
   }
   // ★ C763 — a picture that isn't a business document: say what it looked like, that it's kept, and that
   // nothing was recorded — not "we couldn't tell what this is" (which read as a glitch).
   if (st === "done" && item.type === "unknown" && item.result && item.result.not_document) {
     const what = String(item.result.what || "a photo").trim();
-    return cockpit ? `Not a business document (${what}) — kept in Documents, nothing recorded`
-      : `This doesn't look like a receipt or bill — it looks like ${what}. We kept the photo in Documents; nothing was added to your books.`;
+    return `This doesn't look like a receipt or bill — it looks like ${what}. We kept the photo in Documents; nothing was added to your books.`;
   }
   if (st === "done" && item.type === "unknown" && item.result) {
-    if (cockpit) return `${item.result.document_type || "Unknown"} · ${item.result.entry_needed ? "Entry proposed — needs review" : "No entry needed — flagged for review"}`;
     return hasAccountant
       ? "We couldn't tell what this is — it's saved in Documents, and our team will take a look."
       : "We couldn't tell what this is — it's saved in Documents.";

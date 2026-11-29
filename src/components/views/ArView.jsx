@@ -24,7 +24,6 @@ export default function ArView() {
   // standing directive: every owner-facing surface assumes ZERO accounting knowledge, and
   // "receivables" is one of the two words OWNER_JARGON_RE names by hand. The CPA keeps the
   // term (§9 exempts reviewer-facing copy); only the words change, never the figures.
-  const cockpit = navSeat ? navSeat.isReviewerSeat : true;
   const fmt = fmtMoney;
             // Amount OWED on a receivable: incl-tax A/R (ar_amount) for taxed invoices,
             // else the ex-tax amount. Ties the lists to GL A/R.

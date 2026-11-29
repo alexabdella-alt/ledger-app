@@ -1,5 +1,5 @@
 import React from "react";
-import { showCodesFor, ownerAccountName } from "../../lib/categoryLabel";
+import { ownerAccountName } from "../../lib/categoryLabel";
 import { useERP } from "../ERPContext";
 import { glIsRevenue, glIsExpense, glIsBalSheet, glPLType } from "../../lib/gl";
 import { initials, vendorColor, fmtDate , fmtMoney } from "../../lib/format";
@@ -11,8 +11,7 @@ export default function DetailView() {
   // ★ C646 — THE OWNER READS ACCOUNT NAMES, NOT CODES, AND NO +/− SIGNS. "5010 — Food Cost",
   // "2000 — Accounts Payable − $520.00" was the full-entry page on the owner's seat; the signs are
   // the debit/credit sides, which mean nothing to an owner. The accountant's seat is unchanged.
-  const codesShown = showCodesFor(navSeat);
-  const acctLabel = (code, name) => codesShown ? ([code, name].filter(Boolean).join(" — ") || null) : (name ? ownerAccountName(name) : (code || null));
+  const acctLabel = (code, name) => (name ? ownerAccountName(name) : (code || null));
   // C510 — the page said "INVOICE DETAIL · Vendor: Acme" over an invoice the owner SENT to
   // Acme. The direction decides the words: a sale names a Customer, a purchase a Supplier,
   // a settlement says which; the kicker follows.
@@ -44,7 +43,7 @@ export default function DetailView() {
                   ["Amount", fmtMoney(entryTotalOf(selectedInvoice, invoices))],   // C509 — the whole entry's, not one line's
                   ["Category", acctLabel(selectedInvoice.gl_code, selectedInvoice.gl_name)],
                   // C580 — "Against" is the accountant's word for the other side of the entry; an owner reads where the money came from or went.
-                  [codesShown ? "Against" : "Paid from / into", acctLabel(selectedInvoice.secondary_gl_code, selectedInvoice.secondary_gl_name)],
+                  ["Paid from / into", acctLabel(selectedInvoice.secondary_gl_code, selectedInvoice.secondary_gl_name)],
                   ["How sure we were", selectedInvoice.confidence != null && selectedInvoice.confidence !== "" ? `${selectedInvoice.confidence}%` : null],
                 ].filter(([,value]) => value != null && value !== "").map(([label,value])=>(
                   <div key={label} style={{ display:"flex", justifyContent:"space-between", padding:"12px 0", borderBottom:"1px solid var(--sc-border)" }}>
@@ -64,7 +63,7 @@ export default function DetailView() {
                       {lines.map(l => (
                         <div key={l.id} style={{ display:"flex", justifyContent:"space-between", padding:"8px 0", borderBottom:"1px solid var(--sc-border)", fontSize:13 }}>
                           <span style={{ color:"var(--sc-text)" }}>{acctLabel(l.gl_code, l.gl_name)}</span>
-                          <span style={{ fontFamily:"'DM Mono',monospace", color:"var(--sc-text-2)" }}>{codesShown ? (l.debit_credit === "debit" ? "+" : "−") : ""}{fmtMoney(l.amount)}</span>
+                          <span style={{ fontFamily:"'DM Mono',monospace", color:"var(--sc-text-2)" }}>{fmtMoney(l.amount)}</span>
                         </div>
                       ))}
                     </div>

@@ -1,7 +1,7 @@
 import React from "react";
 import Icon from "../Icon";
 import MonthStatus from "./MonthStatus";   // C740 — the owner's months replace the books panel here
-import { reportTabsFor, ownerReportTabs, REPORT_GUIDE, REPORTS_PURPOSE, BASIS_LABELS, BASIS_EXPLAINER } from "../../lib/reportGuide";
+import { ownerReportTabs, REPORT_GUIDE, REPORTS_PURPOSE, BASIS_LABELS, BASIS_EXPLAINER } from "../../lib/reportGuide";
 import { reminderMailto } from "../../lib/invoiceReminder";
 import { useERP } from "../ERPContext";
 import { isCancelledOrCancelling, glIsRevenue, glIsExpense, glIsBalSheet, glPLType } from "../../lib/gl";
@@ -15,7 +15,7 @@ import { reconBooksSet, cashLegSigned } from "../../lib/reconcile";
 import { applyAlias } from "../../lib/vendorAlias";
 import { reportNavBack } from "../../lib/reportNav";
 import { inReportRange, reportRangeDates } from "../../lib/reportRange";
-import { reportAttestationLine, activeSignedPeriods } from "../../lib/signoff";
+import { activeSignedPeriods } from "../../lib/signoff";
 import { plainPeriodSummary } from "../../lib/plainSummary";
 import { vendorCreep, vendorCreepCopy } from "../../lib/vendorCreep";
 import { monthLabel } from "../../lib/ownerTrust";
@@ -29,7 +29,7 @@ const entryCount = (rows) => new Set((rows || []).map((r) => String(r.db_entry_i
 const validYmd = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + "T12:00:00"));
 
 export default function ReportsView() {
-  const { aliasIndex, signoffs, ownerTrust, reviewedThrough, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, isOwner, isAdmin, cutoffDate, glCash, cashGlCodes, getAccountByRole, reconciliations, anomalies, setReturnTo, CHART_OF_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, currentCompany, customCOA, customProjects, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, handleBankFile, handleBookInvoice, handleChatSend, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, persistContact, persistContract, persistJournalEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, recurring, recurringNewRec, reportDateFrom, reportDateTo, reportRange, reportType, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setChatPrefill, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, view, signoffsLoadOk, companyDataLoaded, navSeat } = useERP();
+  const { isPlatformAdmin, aliasIndex, signoffs, ownerTrust, reviewedThrough, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, isOwner, isAdmin, cutoffDate, glCash, cashGlCodes, getAccountByRole, reconciliations, anomalies, setReturnTo, CHART_OF_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, currentCompany, customCOA, customProjects, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, handleBankFile, handleBookInvoice, handleChatSend, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, persistContact, persistContract, persistJournalEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, recurring, recurringNewRec, reportDateFrom, reportDateTo, reportRange, reportType, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setChatPrefill, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, view, signoffsLoadOk, companyDataLoaded, navSeat } = useERP();
   // plDrill / drill / drillSel are now LIFTED to ERP context (above) so they survive the
   // transaction-detail round-trip — Back returns to the line-item list, not the report top.
   // In-report Back pops exactly one drill level via the shared reportNavBack state machine.
@@ -39,7 +39,6 @@ export default function ReportsView() {
   };
   const [tbAdjusted, setTbAdjusted] = React.useState(true); // trial balance: adjusted (exclude voided) vs unadjusted
   const [moreReports, setMoreReports] = React.useState(false);   // C640 — the owner's "More reports"
-  const ownerSeat = !!navSeat && !navSeat.isReviewerSeat;          // C640 — the accountant (or no seat) keeps every tab
   // Depreciation posts AUTOMATICALLY when due (App.jsx autoPostDepreciation, GL-truth
   // idempotent). There is no manual trigger and, since O129, no maintenance tool here
   // either — nothing about depreciation belongs on the view-your-statements tab.
@@ -252,19 +251,11 @@ export default function ReportsView() {
               <div>
                 {/* ★ C729 — the owner's "are my books up to date" panel (and their own sign-off) lives here now,
                     off Home: Home is the drop box and the key numbers. */}
-                {ownerSeat && !drill && !plDrill && <MonthStatus />}
+                {!drill && !plDrill && <MonthStatus />}
                 <div style={{ marginBottom:24 }}>
                   <div style={{ fontSize:10, letterSpacing:3, color:"var(--sc-text-2)", marginBottom:8 }}>REPORTING</div>
                   <h1 style={{ fontSize:28, fontWeight:600, margin:0, letterSpacing:-0.5 }}>Reports</h1>
                   <div data-reports-purpose style={{ fontSize:13, color:"var(--sc-text-2)", marginTop:6 }}>{REPORTS_PURPOSE}</div>
-                  {/* C343 — O104's core promise: a report never sounds surer than the books. One
-                      line, from the sign-off rows, on every report. */}
-                  {/* C734 — nothing recorded yet: nothing to have signed off, so no warning about it */}
-                  {!ownerSeat && (invoices || []).some(i => i && i.status !== "voided" && !i.deleted_at) && <div data-attestation style={{ fontSize:12.5, color:"var(--sc-text-2)", marginTop:8 }}>
-                    {signoffsLoadOk == null
-                      ? "Checking which months have been signed off…"   // C429 — not "no month signed" while the read is in flight
-                      : reportAttestationLine({ reviewedThrough, selfSigned: ownerTrust?.selfSigned, monthLabel, checked: signoffsLoadOk !== false })}
-                  </div>}
                   {/* U4 (C379) — the period in plain words, read from the same derivations as the
                       tables below, so the paragraph cannot disagree with the table under it. */}
                   <div data-plain-summary style={{ fontSize:14, color:"var(--sc-text)", lineHeight:1.6, marginTop:12, padding:"12px 16px", background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:12, maxWidth:720 }}>
@@ -279,17 +270,17 @@ export default function ReportsView() {
                 <div className="sc-reportctl" style={{ display:"flex", gap:10, flexWrap:"wrap", marginBottom:24, alignItems:"center" }}>
                   {/* C757 — on a phone the report buttons are one row you swipe, and the dates sit on their own line */}
                   <div className="sc-reporttabs" style={{ display:"contents" }}>
-                  {(ownerSeat ? ownerReportTabs({ showMore: moreReports, current: reportType }) : reportTabsFor({ reviewer: true })).map(([id,label])=>(
+                  {ownerReportTabs({ showMore: moreReports, current: reportType, admin: !!isPlatformAdmin }).map(([id,label])=>(
                     <button key={id} onClick={()=>{ setReportType(id); setPlDrill(null); setDrill(null); setDrillSel(null); }} style={pill(reportType===id)}>{label}</button>
                   ))}
                   {/* C640 — the owner's other reports, one click away */}
-                  {ownerSeat && <button data-more-reports onClick={()=>setMoreReports(m=>!m)} style={{ background:"none", border:"none", color:"var(--sc-gold)", fontSize:13, fontWeight:600, cursor:"pointer", padding:"6px 4px" }}>{moreReports ? "Fewer reports ▴" : "More reports ▾"}</button>}
+                  <button data-more-reports onClick={()=>setMoreReports(m=>!m)} style={{ background:"none", border:"none", color:"var(--sc-gold)", fontSize:13, fontWeight:600, cursor:"pointer", padding:"6px 4px" }}>{moreReports ? "Fewer reports ▴" : "More reports ▾"}</button>
                   </div>
                   <div style={{ flex:1 }} />
                   <div className="sc-reportdates" style={{ display:"contents" }}>
                   {/* Date range — custom inputs always visible, preset buttons for quick selection */}
                   {/* C640 — an owner picks a period from the menu; the two date boxes appear for "Custom" (the accountant always has them). */}
-                  {(!ownerSeat || reportRange === "custom") && <>
+                  {reportRange === "custom" && <>
                   <input type="date" value={reportDateFrom} onChange={e=>{ setReportDateFrom(e.target.value); setReportRange("custom"); }} style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", borderRadius:8, padding:"7px 10px", color:"var(--sc-text)", fontSize:13, outline:"none" }} />
                   <span style={{ color:"var(--sc-text-2)", fontSize:13 }}>to</span>
                   <input type="date" value={reportDateTo} onChange={e=>{ setReportDateTo(e.target.value); setReportRange("custom"); }} style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", borderRadius:8, padding:"7px 10px", color:"var(--sc-text)", fontSize:13, outline:"none" }} />
@@ -403,7 +394,7 @@ export default function ReportsView() {
                         <div style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:14, overflow:"hidden", marginBottom:16 }}>
                           <div style={{ padding:"18px 24px", borderBottom:"1px solid var(--sc-border)", display:"flex", justifyContent:"space-between", alignItems:"center", flexWrap:"wrap", gap:10 }}>
                             <div>
-                              <div style={{ fontSize:14, fontWeight:600 }}>{ownerSeat ? "Profit and loss" : "Profit & Loss Statement"}</div>
+                              <div style={{ fontSize:14, fontWeight:600 }}>{"Profit and loss"}</div>
                               <div style={{ fontSize:11, color:"var(--sc-text-2)", marginTop:3 }}>{BASIS_LABELS[basisMode==="cash"?"cash":"accrual"].subtitle} · {rangeLabels[reportRange]} · {entryCount(plFiltered)} transactions</div>
                               <div data-basis-explainer style={{ fontSize:11.5, color:"var(--sc-text-2)", marginTop:4, maxWidth:420, lineHeight:1.45 }}>{BASIS_EXPLAINER}</div>
                             </div>
@@ -423,8 +414,8 @@ export default function ReportsView() {
                                     onMouseEnter={e=>e.currentTarget.style.background="var(--sc-surface-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}
                                     style={{ display:"flex", justifyContent:"space-between", alignItems:"center", cursor:"pointer", borderRadius:8, padding:"4px 8px", margin:"0 -8px 4px" }}>
                                     <span style={{ fontSize:13, color:"var(--sc-text-2)", paddingLeft:4, display:"flex", alignItems:"center", gap:10 }}>
-                                      {!ownerSeat && <span style={{ fontSize:10, color:"var(--sc-text-mut)", fontFamily:"monospace", background:"var(--sc-border)", padding:"1px 6px", borderRadius:4 }}>{row.code}</span>}
-                                      {ownerSeat ? ownerAccountName(row.name) : row.name}
+                                      
+                                      {ownerAccountName(row.name)}
                                     </span>
                                     <span style={{ display:"flex", alignItems:"center", gap:8 }}>
                                       <span style={{ fontSize:13, fontFamily:"'DM Mono', monospace", color:"var(--sc-success)" }}>{fmt(row.total)}</span>
@@ -441,14 +432,14 @@ export default function ReportsView() {
                             {/* COGS — only shown when code 5000 has activity */}
                             {cogsRows.length > 0 && (
                               <div style={{ padding:"16px 0", borderBottom:"1px solid var(--sc-border)" }}>
-                                <div style={{ fontSize:11, color:"var(--sc-text-2)", letterSpacing:2, marginBottom:12 }}>{ownerSeat ? "COST OF WHAT YOU SELL" : "COST OF REVENUE"}</div>
+                                <div style={{ fontSize:11, color:"var(--sc-text-2)", letterSpacing:2, marginBottom:12 }}>{"COST OF WHAT YOU SELL"}</div>
                                 {cogsRows.map(row=>(
                                   <div key={row.code} onClick={()=>setPlDrill({type:"exp-acct",code:row.code,name:row.name})} title="Drill into vendors"
                                     onMouseEnter={e=>e.currentTarget.style.background="var(--sc-surface-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}
                                     style={{ display:"flex", justifyContent:"space-between", alignItems:"center", cursor:"pointer", borderRadius:8, padding:"4px 8px", margin:"0 -8px 4px" }}>
                                     <span style={{ fontSize:13, color:"var(--sc-text-2)", paddingLeft:4, display:"flex", alignItems:"center", gap:10 }}>
-                                      {!ownerSeat && <span style={{ fontSize:10, color:"var(--sc-text-mut)", fontFamily:"monospace", background:"var(--sc-border)", padding:"1px 6px", borderRadius:4 }}>{row.code}</span>}
-                                      {ownerSeat ? ownerAccountName(row.name) : row.name}
+                                      
+                                      {ownerAccountName(row.name)}
                                     </span>
                                     <span style={{ display:"flex", alignItems:"center", gap:8 }}>
                                       <span style={{ fontSize:13, fontFamily:"'DM Mono', monospace", color:"var(--sc-error)" }}>({fmt(row.total)})</span>
@@ -457,22 +448,22 @@ export default function ReportsView() {
                                   </div>
                                 ))}
                                 <div style={{ display:"flex", justifyContent:"space-between", marginTop:12, paddingTop:8, borderTop:"1px solid var(--sc-border)" }}>
-                                  <span style={{ fontSize:13, fontWeight:600 }}>{ownerSeat ? "Left after the cost of what you sell" : "Gross Profit"}</span>
+                                  <span style={{ fontSize:13, fontWeight:600 }}>{"Left after the cost of what you sell"}</span>
                                   <span style={{ fontSize:14, fontFamily:"'DM Mono', monospace", fontWeight:600, color:grossProfit>=0?"var(--sc-success)":"var(--sc-error)" }}>{grossProfit<0?"-":""}{fmt(Math.abs(grossProfit))}</span>
                                 </div>
                               </div>
                             )}
                             {/* Operating Expenses */}
                             <div style={{ padding:"16px 0", borderBottom:"1px solid var(--sc-border)" }}>
-                              <div style={{ fontSize:11, color:"var(--sc-text-2)", letterSpacing:2, marginBottom:12 }}>{ownerSeat ? "RUNNING COSTS" : "OPERATING EXPENSES"}</div>
+                              <div style={{ fontSize:11, color:"var(--sc-text-2)", letterSpacing:2, marginBottom:12 }}>{"RUNNING COSTS"}</div>
                               {opexRows.length===0 ? <div style={{ fontSize:13, color:"var(--sc-text-2)" }}>No expenses recorded</div> :
                                 opexRows.map(row=>(
                                   <div key={row.code} onClick={()=>setPlDrill({type:"exp-acct",code:row.code,name:row.name})} title="Drill into vendors"
                                     onMouseEnter={e=>e.currentTarget.style.background="var(--sc-surface-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}
                                     style={{ display:"flex", justifyContent:"space-between", alignItems:"center", cursor:"pointer", borderRadius:8, padding:"4px 8px", margin:"0 -8px 4px" }}>
                                     <span style={{ fontSize:13, color:"var(--sc-text-2)", paddingLeft:4, display:"flex", alignItems:"center", gap:10 }}>
-                                      {!ownerSeat && <span style={{ fontSize:10, color:"var(--sc-text-mut)", fontFamily:"monospace", background:"var(--sc-border)", padding:"1px 6px", borderRadius:4 }}>{row.code}</span>}
-                                      {ownerSeat ? ownerAccountName(row.name) : row.name}
+                                      
+                                      {ownerAccountName(row.name)}
                                     </span>
                                     <span style={{ display:"flex", alignItems:"center", gap:8 }}>
                                       <span style={{ fontSize:13, fontFamily:"'DM Mono', monospace", color:"var(--sc-error)" }}>({fmt(row.total)})</span>
@@ -482,13 +473,13 @@ export default function ReportsView() {
                                 ))
                               }
                               <div style={{ display:"flex", justifyContent:"space-between", marginTop:12, paddingTop:8, borderTop:"1px solid var(--sc-border)" }}>
-                                <span style={{ fontSize:13, fontWeight:600 }}>{ownerSeat ? "Total running costs" : "Total Operating Expenses"}</span>
+                                <span style={{ fontSize:13, fontWeight:600 }}>{"Total running costs"}</span>
                                 <span style={{ fontSize:14, fontFamily:"'DM Mono', monospace", fontWeight:600, color:"var(--sc-error)" }}>({fmt(opex)})</span>
                               </div>
                             </div>
                             {/* Operating Income subtotal */}
                             <div style={{ padding:"12px 0", borderBottom:"1px solid var(--sc-border)", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-                              <span style={{ fontSize:14, fontWeight:600, color:"var(--sc-text-2)" }}>{ownerSeat ? "Profit from running the business" : "Operating Income"}</span>
+                              <span style={{ fontSize:14, fontWeight:600, color:"var(--sc-text-2)" }}>{"Profit from running the business"}</span>
                               <span style={{ fontSize:14, fontFamily:"'DM Mono', monospace", fontWeight:600, color:operatingIncome>=0?"var(--sc-success)":"var(--sc-error)" }}>{operatingIncome<0?"-":""}{fmt(Math.abs(operatingIncome))}</span>
                             </div>
                             {/* Net Income */}
@@ -556,8 +547,8 @@ export default function ReportsView() {
                       // ★ C644 — THE OWNER'S BALANCE SHEET IN PLAIN WORDS. The sweep found the built-in account
                       // names on every row ("Accounts Payable", "Sales Tax Payable") and the section names were
                       // the textbook ones. The accountant's seat keeps every accounting name.
-                      const L = (owner, accountant) => ownerSeat ? owner : accountant;
-                      const bsName = (n) => ownerSeat ? ownerAccountName(n) : n;
+                      const L = (owner) => owner;   // C794 — one set of words (the owner's)
+                      const bsName = (n) => ownerAccountName(n);
                       const AcctRow = ({a}) => {
                         const bal = getBal(a.code);
                         if (bal === 0) return null;
@@ -566,7 +557,7 @@ export default function ReportsView() {
                             onMouseEnter={e=>e.currentTarget.style.background="var(--sc-surface-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}
                             style={{display:"flex",justifyContent:"space-between",padding:"6px 0 6px 16px",borderBottom:"1px solid var(--sc-surface-2)",cursor:"pointer"}}>
                             <div style={{fontSize:13,color:"var(--sc-text-2)"}}>
-                              {!ownerSeat && <span style={{color:"var(--sc-text-mut)",marginRight:8,fontFamily:"monospace",fontSize:11}}>{a.code}</span>}{bsName(a.name)}
+                              {bsName(a.name)}
                             </div>
                             <div style={{fontSize:13,fontFamily:"'DM Mono',monospace",color:bal<0?"var(--sc-error)":"var(--sc-text)"}}>{bsFmt(bal)}</div>
                           </div>
@@ -595,12 +586,12 @@ export default function ReportsView() {
                         <div style={{background:"var(--sc-surface)",border:"1px solid var(--sc-border)",borderRadius:14,overflow:"hidden"}}>
                           <div style={{padding:"18px 24px",borderBottom:"1px solid var(--sc-border)",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                             <div>
-                              <div style={{fontSize:14,fontWeight:600}}>{ownerSeat ? "What you own and owe" : "Balance Sheet"}</div>
+                              <div style={{fontSize:14,fontWeight:600}}>{"What you own and owe"}</div>
                               <div style={{fontSize:11,color:"var(--sc-text-2)",marginTop:3}}>As of {new Date(asOf+"T12:00:00").toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})}</div>
                             </div>
                             <div style={{display:"flex",alignItems:"center",gap:10}}>
                               {!isBalanced && <div style={{fontSize:11,color:"var(--sc-warning)",background:"var(--sc-warning-soft)",border:"1px solid var(--sc-warning-soft)",borderRadius:8,padding:"4px 10px"}}><Icon name="alert" size={14} style={{ marginRight: 4 }} />Out of balance by {bsFmt(Math.abs(totalAssets-totalLiabEquity))}</div>}
-                              {isBalanced && <div style={{fontSize:11,color:"var(--sc-success)",background:"var(--sc-success-soft)",border:"1px solid var(--sc-success-soft)",borderRadius:8,padding:"4px 10px"}}>{ownerSeat ? "✓ Adds up" : "✓ Balanced"}</div>}
+                              {isBalanced && <div style={{fontSize:11,color:"var(--sc-success)",background:"var(--sc-success-soft)",border:"1px solid var(--sc-success-soft)",borderRadius:8,padding:"4px 10px"}}>{"✓ Adds up"}</div>}
                             </div>
                           </div>
                           <div style={{padding:"24px 28px"}}>
@@ -633,7 +624,7 @@ export default function ReportsView() {
                               <div key={a.code} onClick={()=>setDrill({scope:"bsacct",value:a.code,label:bsName(a.name)})} title="View transactions"
                                 onMouseEnter={e=>e.currentTarget.style.background="var(--sc-surface-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}
                                 style={{display:"flex",justifyContent:"space-between",padding:"6px 0 6px 16px",borderBottom:"1px solid var(--sc-surface-2)",cursor:"pointer"}}>
-                                <div style={{fontSize:13,color:"var(--sc-text-2)"}}>{!ownerSeat && <span style={{color:"var(--sc-text-mut)",marginRight:8,fontFamily:"monospace",fontSize:11}}>{a.code}</span>}{bsName(a.name)}</div>
+                                <div style={{fontSize:13,color:"var(--sc-text-2)"}}>{bsName(a.name)}</div>
                                 <div style={{fontSize:13,fontFamily:"'DM Mono',monospace",color:getBal(a.code)<0?"var(--sc-error)":"var(--sc-text)"}}>{bsFmt(getBal(a.code))}</div>
                               </div>
                             ))}
@@ -646,7 +637,7 @@ export default function ReportsView() {
                               <div style={{fontSize:13,fontFamily:"'DM Mono',monospace",color:beginningRE<0?"var(--sc-error)":"var(--sc-text)"}}>{beginningRE<0?"-":""}{bsFmt(Math.abs(beginningRE))}</div>
                             </div>
                             <div style={{display:"flex",justifyContent:"space-between",padding:"6px 0 6px 28px",borderBottom:"1px solid var(--sc-surface-2)"}}>
-                              <div style={{fontSize:13,color:"var(--sc-text-2)"}}>{ownerSeat ? (bsCurrentNet>=0 ? "Profit this year" : "Loss this year") : `Net ${bsCurrentNet>=0?"Income":"Loss"} (current period)`}</div>
+                              <div style={{fontSize:13,color:"var(--sc-text-2)"}}>{bsCurrentNet>=0 ? "Profit this year" : "Loss this year"}</div>
                               <div style={{fontSize:13,fontFamily:"'DM Mono',monospace",color:bsCurrentNet>=0?"var(--sc-success)":"var(--sc-error)"}}>{bsCurrentNet<0?"-":""}{bsFmt(Math.abs(bsCurrentNet))}</div>
                             </div>
                             <div style={{display:"flex",justifyContent:"space-between",padding:"7px 0 7px 28px",borderBottom:"1px solid var(--sc-border-2)",marginBottom:2}}>
@@ -664,9 +655,7 @@ export default function ReportsView() {
 
                             {openingBalances.length===0 && (
                               <div style={{marginTop:16,background:"var(--sc-warning-soft)",border:"1px solid var(--sc-warning-soft)",borderRadius:8,padding:"12px 16px",fontSize:12,color:"var(--sc-warning)"}}>
-                                {ownerSeat
-                                  ? "Your starting balances aren't set yet, so this can't show everything. Add them in Settings → More settings → Starting balances."
-                                  : "No opening balances set. Go to Settings → Opening Balances to enter your starting balances for an accurate balance sheet."}
+                                {"Your starting balances aren't set yet, so this can't show everything. Add them in Settings → More settings → Starting balances."}
                               </div>
                             )}
                           </div>
@@ -744,7 +733,7 @@ export default function ReportsView() {
                                 onMouseEnter={e=>e.currentTarget.style.background="var(--sc-surface-2)"} onMouseLeave={e=>e.currentTarget.style.background=i%2===0?"transparent":"var(--sc-bg)"}
                                 style={{ borderTop:"1px solid var(--sc-border)", background:i%2===0?"transparent":"var(--sc-bg)", cursor:"pointer" }}>
                                 <td style={{ padding:"13px 20px" }}>
-                                  <span style={{ background:"var(--sc-border)", padding:"3px 10px", borderRadius:20, fontSize:12, color:"var(--sc-gold)" }}>{ownerSeat ? ownerAccountName(row.name) : `${row.code} · ${row.name}`}</span>
+                                  <span style={{ background:"var(--sc-border)", padding:"3px 10px", borderRadius:20, fontSize:12, color:"var(--sc-gold)" }}>{ownerAccountName(row.name)}</span>
                                 </td>
                                 <td style={{ padding:"13px 20px", fontSize:13, color:"var(--sc-text-2)" }}>{row.count}</td>
                                 <td style={{ padding:"13px 20px", fontSize:13, fontFamily:"'DM Mono', monospace", color:"var(--sc-error)" }}>({fmt(row.total)})</td>
@@ -769,15 +758,15 @@ export default function ReportsView() {
                       <div style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border)", borderRadius:14, overflow:"clip" }}>
                         <div style={{ padding:"18px 24px", borderBottom:"1px solid var(--sc-border)", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
                           <div>
-                            <div style={{ fontSize:14, fontWeight:600 }}>{ownerSeat ? "Cash in and out" : "Cash Flow Statement"}</div>
-                            <div style={{ fontSize:11, color:"var(--sc-text-2)", marginTop:3 }}>{ownerSeat ? "Only money that actually came in or went out" : "Cash basis — collected receipts and paid expenses only"}</div>
+                            <div style={{ fontSize:14, fontWeight:600 }}>{"Cash in and out"}</div>
+                            <div style={{ fontSize:11, color:"var(--sc-text-2)", marginTop:3 }}>{"Only money that actually came in or went out"}</div>
                           </div>
                           <div style={{ fontSize:12, color:"var(--sc-text-2)" }}>{rangeLabels[reportRange]}</div>
                         </div>
                         {cashRows.length > 0 && (
                           // ★ C727 — the three kinds of cash movement (ASC 230), in the owner's words on their seat
                           <div data-cash-sections style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))", gap:10, padding:"14px 20px", borderBottom:"1px solid var(--sc-border)" }}>
-                            {[["operating", ownerSeat ? "From running the business" : "Operating activities"], ["investing", ownerSeat ? "Equipment bought or sold" : "Investing activities"], ["financing", ownerSeat ? "Loans and owner money" : "Financing activities"]].map(([k, l]) => (
+                            {[["operating", "From running the business"], ["investing", "Equipment bought or sold"], ["financing", "Loans and owner money"]].map(([k, l]) => (
                               <div key={k}>
                                 <div style={{ fontSize:11, color:"var(--sc-text-2)" }}>{l}</div>
                                 <div style={{ fontSize:15, fontWeight:600, fontFamily:"'DM Mono', monospace", color: bySection[k] < 0 ? "var(--sc-error)" : "var(--sc-text)" }}>{fmt(Math.round(bySection[k] * 100) / 100)}</div>
@@ -792,7 +781,7 @@ export default function ReportsView() {
                             </tr></thead>
                             <tbody>
                               <tr data-cash-start style={{ borderTop:"1px solid var(--sc-border)" }}>
-                                <td style={{ padding:"13px 20px", fontSize:13, color:"var(--sc-text-2)" }} colSpan={4}>{ownerSeat ? "Cash you had before" : "Cash at start of"} {fmtDate(`${cashRows[0].month}-01`,{month:"short",year:"numeric"})}</td>
+                                <td style={{ padding:"13px 20px", fontSize:13, color:"var(--sc-text-2)" }} colSpan={4}>{"Cash you had before"} {fmtDate(`${cashRows[0].month}-01`,{month:"short",year:"numeric"})}</td>
                                 <td style={{ padding:"13px 20px", fontSize:13, fontFamily:"'DM Mono', monospace" }}>{fmt(cashStart)}</td>
                               </tr>
                               {cashRows.map((row,i)=>{

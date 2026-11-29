@@ -28,26 +28,25 @@ describe("★★★ a payroll file dropped on Home is processed where it lands",
     expect(route).not.toMatch(/setView\("payroll"\)/);
   });
 
-  it("★★★ and the client seat no longer stashes it unparsed", () => {
+  it("★★★ and it is never stashed unparsed", () => {
     // This is the half that mattered: a client dropping payroll used to get "saved for your
-    // accountant" and NOTHING happened. The seat check now covers bank and QBO only.
+    // accountant" and NOTHING happened. Only bank statements and QuickBooks are saved for the team.
     const route = strip(app.slice(app.indexOf("const routeFileToType"), app.indexOf("const persistBankStatement")));
-    const seatCheck = route.slice(route.indexOf("!navSeat.isReviewerSeat"), route.indexOf("!navSeat.isReviewerSeat") + 160);
-    expect(seatCheck).toContain("bank_statement");
-    expect(seatCheck).toContain("qbo");
-    expect(seatCheck).not.toContain("payroll");
-    // the payroll branch must come FIRST, or the seat check would swallow it again
-    expect(route.indexOf('type === "payroll"')).toBeLessThan(route.indexOf("!navSeat.isReviewerSeat"));
+    const stash = route.slice(route.indexOf("setPendingImportFile") - 120, route.indexOf("setPendingImportFile"));
+    expect(stash).toContain("bank_statement");
+    expect(stash).toContain("qbo");
+    expect(stash).not.toContain("payroll");
+    // the payroll branch must come FIRST, or the stash would swallow it again
+    expect(route.indexOf('type === "payroll"')).toBeLessThan(route.indexOf("setPendingImportFile"));
   });
 
-  it("★★ the OTHER three still route, deliberately", () => {
-    // Not an oversight: a bank statement opens a reconciliation a person drives, a contract
-    // needs terms confirmed, QuickBooks is a mapping exercise. Payroll is the one whose
-    // clean path is fully decided by a gate we already trust.
+  it("★★ the OTHER three are not run here, deliberately", () => {
+    // Not an oversight: a bank statement is reconciled by a person, a contract needs terms
+    // confirmed, QuickBooks is a mapping exercise. C794 — bank statements and QuickBooks files
+    // are saved for our team (no screen opens); a contract still routes to Contracts.
     const route = strip(app.slice(app.indexOf("const routeFileToType"), app.indexOf("const persistBankStatement")));
-    expect(route).toMatch(/setView\("bank"\)/);
+    expect(route).toMatch(/if \(type === "bank_statement" \|\| type === "qbo"\) \{\s*\n\s*setPendingImportFile\(\{ type, file \}\);/);
     expect(route).toMatch(/setView\("contracts"\)/);
-    expect(route).toMatch(/setView\("onboard"\)/);
   });
 });
 
@@ -78,15 +77,13 @@ describe("★★ a held register is an outcome, not a silence", () => {
     expect(app).toMatch(/We've read your payroll and set it aside for our team to post\./);   // C739
   });
 
-  it("★ the reviewer gets the version that says where it is waiting", () => {
-    expect(app).toMatch(/It's waiting in Payroll\./);
-  });
+  // C794 — the reviewer's "It's waiting in Payroll." version went with the accountant view.
 
   it("★★ and the REASON comes from the gate, not from a guess (§9)", () => {
     // A hold described in parallel with the decision can describe a hold that did not
     // happen. This reads `gate.reasons`, so it cannot.
     const held = app.slice(app.indexOf("const why = (gate.reasons"), app.indexOf("const why = (gate.reasons") + 500);
     expect(held).toMatch(/gate\.reasons \|\| \[\]/);
-    expect(held).toMatch(/showNotification\(navSeat\.isReviewerSeat/);
+    expect(held).toMatch(/showNotification\(`We've read your payroll and set it aside for our team to post\.\$\{why \? " " \+ why : ""\}`/);
   });
 });

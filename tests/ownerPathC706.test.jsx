@@ -89,10 +89,12 @@ describe("C706 — a view-only teammate isn't offered what will be refused", () 
 describe("C706 — plain words on the owner's reports", () => {
   it("P&L headings and the payroll tax name", () => {
     const r = readFileSync("src/components/views/ReportsView.jsx", "utf8");
-    expect(r).toMatch(/ownerSeat \? "COST OF WHAT YOU SELL" : "COST OF REVENUE"/);
-    expect(r).toMatch(/ownerSeat \? "RUNNING COSTS" : "OPERATING EXPENSES"/);
-    expect(r).toMatch(/ownerSeat \? "Cash in and out" : "Cash Flow Statement"/);
-    expect(r).toMatch(/\{ownerSeat \? ownerAccountName\(row\.name\) : row\.name\}/);
+    // C794 — owner words for everyone (no ownerSeat branch)
+    expect(r).toContain('{"COST OF WHAT YOU SELL"}');
+    expect(r).toContain('{"RUNNING COSTS"}');
+    expect(r).toContain('{"Cash in and out"}');
+    expect(r).toContain("{ownerAccountName(row.name)}");
+    for (const gone of ["COST OF REVENUE", "OPERATING EXPENSES", "Cash Flow Statement", "ownerSeat"]) expect(r, gone).not.toContain(gone);
     expect(ownerAccountName("Payroll Tax Expense")).toBe("Payroll taxes");
   });
 });

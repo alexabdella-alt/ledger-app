@@ -173,23 +173,7 @@ describe("★★ the reviewer can see what they're being asked to judge", () => 
   });
 });
 
-describe("★ the trust panel's Documents row is a QUEUE, not an unearned tick", () => {
-  const panel = fs.readFileSync(path.join(process.cwd(), "src/components/views/TrustPanel.jsx"), "utf8");
-
-  it("queue rows get their own glyph", () => {
-    // The semantics were already right — an empty queue must NOT get a celebratory ✓,
-    // which would be the vacuous pass this panel exists to refuse. The PICTURE was wrong:
-    // a hollow grey dot among green ticks reads as "pending".
-    expect(panel).toMatch(/kind = "state"/);
-    expect(panel).toMatch(/kind === "queue"/);
-    expect(panel).toMatch(/<Line kind="queue"[^>]*title="Documents"/);
-  });
-
-  it("★ the EARNED rows are untouched — green only when verified", () => {
-    expect(panel).toMatch(/<Line state=\{lines\.reviewed\.state\} title="Reviewed"/);
-    expect(panel).toMatch(/<Line state=\{lines\.correct\.state\} title="Nothing wrong"/);
-  });
-});
+// C794 — the trust panel's Documents-row tests went with the accountant view (TrustPanel.jsx deleted).
 
 // C526 — a failure row never reaches the owner's feed, whatever keyword its action carries.
 describe("C526 — failure rows stay out of the owner feed", () => {

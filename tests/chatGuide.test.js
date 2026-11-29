@@ -2,10 +2,12 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "fs";
 import path from "path";
 import { resolveChatView } from "../src/lib/chatNav.js";
-import { NAV_SECTIONS, NAV_SECTION_SETTINGS, NAV_ACTIONS, visibleNav } from "../src/lib/nav.js";
+import { namedViews, NAV_SECTION_SETTINGS, NAV_ACTIONS, SETTINGS_VIEW_IDS, visibleNav } from "../src/lib/nav.js";
 import { PROFILES } from "../supabase/functions/ai-proxy/aiProfiles.js";
 
-const sidebar = NAV_SECTIONS.flatMap((s) => s.items).filter(([id]) => !NAV_ACTIONS.includes(id));   // C731 — "Ask" opens the chat itself; it is not a screen
+// C794 — one app for everyone: the owner's menu and the lists Money opens (the accountant's sidebar is gone).
+const ownerIds = visibleNav({ role: "owner", inSettings: true }).viewIds;
+const sidebar = namedViews().filter(([id]) => ownerIds.includes(id) && !NAV_ACTIONS.includes(id) && !SETTINGS_VIEW_IDS.includes(id));   // C731 — "Ask" opens the chat itself; it is not a screen
 const settings = NAV_SECTION_SETTINGS.items;
 const prompt = PROFILES["chat-brain"].system;
 
@@ -22,11 +24,11 @@ describe("C572 — the chat opens the right screen", () => {
     expect(resolveChatView("books", "unpaid")).toEqual({ target: "ap", booksFilter: null });
     expect(resolveChatView("books", "receivables")).toEqual({ target: "ar", booksFilter: null });
   });
-  it("Transactions keeps its filters, and contracts open Transactions filtered to contracts", () => {
+  it("Transactions keeps its filters; contracts open the Contracts screen (C794 — no longer a Transactions filter)", () => {
     expect(resolveChatView("books", "revenue")).toEqual({ target: "books", booksFilter: "revenue" });
     expect(resolveChatView("transactions")).toEqual({ target: "books", booksFilter: "all" });
     expect(resolveChatView("expenses")).toEqual({ target: "books", booksFilter: "expenses" });
-    expect(resolveChatView("contracts")).toEqual({ target: "books", booksFilter: "contracts" });
+    expect(resolveChatView("contracts").target).toBe("contracts");
   });
   it("the screens owners ask for by name now resolve", () => {
     expect(resolveChatView("invite my accountant").target).toBe("team");

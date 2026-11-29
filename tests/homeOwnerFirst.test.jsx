@@ -2,12 +2,11 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderViewHtml, VIEW_CONTEXT } from "./helpers/renderView.jsx";
 import { POPULATED } from "./helpers/populatedFixture.js";
-import DashboardView, { HOME_OWNER_ACTIVITY_COUNT } from "../src/components/views/DashboardView.jsx";
-import { CLIENT_VIEW_IDS, ALL_VIEW_IDS } from "../src/lib/nav.js";
+import DashboardView from "../src/components/views/DashboardView.jsx";
+import { CLIENT_VIEW_IDS } from "../src/lib/nav.js";
 
 // C639 — the owner's Home: what needs them first; the latest few things, then Money.
 const owner = { seat: "client", isReviewerSeat: false, sections: [], viewIds: CLIENT_VIEW_IDS };
-const cpa = { seat: "reviewer", isReviewerSeat: true, sections: [], viewIds: ALL_VIEW_IDS };
 const src = readFileSync("src/components/views/DashboardView.jsx", "utf8");
 
 describe("the owner's Home", () => {
@@ -20,10 +19,10 @@ describe("the owner's Home", () => {
   it("★★ the owner's Home: bank sync → the questions → what's waiting → the numbers → the drop box", () => {
     const at = (x) => { const i = src.indexOf(x); expect(i, x).toBeGreaterThan(-1); return i; };
     const order = [
-      at("{!cockpit && <HomeBankSync />}"),
-      at("{!cockpit && <OwnerBankLines />}"),
-      at("{!cockpit && <HomeWaitingList navTo={navTo} />}"),
-      at("{!cockpit && numbersBlock}"),
+      at("<HomeBankSync />"),   // C794 — everyone sees the owner's Home; no cockpit branch
+      at("<OwnerBankLines />"),
+      at("<HomeWaitingList navTo={navTo} />"),
+      at("{numbersBlock}"),
       at("{/* ── UNIVERSAL UPLOAD ZONE ── */}"),
     ];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -31,16 +30,7 @@ describe("the owner's Home", () => {
     expect(o.indexOf("data-owner-numbers")).toBeGreaterThan(-1);
     expect(o.indexOf("data-owner-numbers")).toBeLessThan(o.indexOf('id="universal-upload-zone"'));
   });
-  it("★ the accountant's Home is unchanged: the drop box first, the waiting list right under it, then the numbers", () => {
-    const dropZone = src.indexOf("{/* ── UNIVERSAL UPLOAD ZONE ── */}");
-    const list = src.indexOf("{cockpit && <HomeWaitingList navTo={navTo} />}");
-    const nums = src.indexOf("{cockpit && numbersBlock}");
-    expect(list).toBeGreaterThan(dropZone);
-    expect(nums).toBeGreaterThan(list);
-    const c = renderViewHtml(DashboardView, { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], navSeat: cpa, companyDataLoaded: true });
-    expect(c.indexOf('id="universal-upload-zone"')).toBeLessThan(c.indexOf("data-owner-numbers"));
-    expect((c.match(/data-owner-numbers/g) || []).length).toBe(1);   // once, never on both sides
-  });
+  // C794 — the accountant's Home (drop box first, books panel, what's changed) went with the accountant view
   it("★ the owner sees the key numbers — tax included — and none of the rest", () => {
     const o = renderViewHtml(DashboardView, { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], navSeat: owner, companyDataLoaded: true });
     expect(o).toContain("data-owner-numbers");
@@ -58,17 +48,10 @@ describe("the owner's Home", () => {
     expect(o).toContain("Nothing to keep back yet");          // the populated fixture has nothing to set aside: tile still shows, at $0
     expect(src).toMatch(/sub: cards \? `\$\{cards\.value\} owed on credit cards` : null/);
   });
-  // ★ C731 — operator, 2026-11-15: "we need to make it easy for the accountant too". Same shape as the
-  // owner's — drop box, the list, the same three numbers — then their books panel and what's changed.
-  it("★ the accountant's Home is the owner's shape: the same three numbers, then the books panel and what's changed", () => {
-    expect(HOME_OWNER_ACTIVITY_COUNT).toBe(5);
-    const c = renderViewHtml(DashboardView, { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], navSeat: cpa, companyDataLoaded: true });
-    expect([...c.matchAll(/data-owner-tile="([a-z]+)"/g)].map((m) => m[1])).toEqual(["cash", "profit", "tax"]);
-    const numbers = c.indexOf("data-owner-numbers"), panel = c.search(/data-trust-panel|Your books, at a glance/), changes = c.indexOf("data-changes-header");
-    expect(numbers).toBeGreaterThan(-1);
-    expect(panel).toBeGreaterThan(numbers);       // the books panel under the numbers, not above the drop box
-    expect(changes).toBeGreaterThan(panel);
-    expect(c).toContain("What&#x27;s changed");
-    for (const gone of ["How your business is doing", "Ask about your books", "active commitment"]) expect(c).not.toContain(gone);
+  it("★ there is one Home: the numbers render once, no books panel and no 'What's changed' (C794)", () => {
+    const o = renderViewHtml(DashboardView, { ...POPULATED, ...VIEW_CONTEXT["DashboardView.jsx"], companyDataLoaded: true });
+    expect((o.match(/data-owner-numbers/g) || []).length).toBe(1);
+    expect(o).not.toMatch(/data-trust-panel|data-changes-header|What&#x27;s changed/);
+    expect(src).not.toMatch(/\bcockpit\b/);
   });
 });

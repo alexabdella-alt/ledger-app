@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
 import {
-  visibleNav, isReviewerSeat, canSeeView, navRedirect,
+  visibleNav, canSeeView, navRedirect,
   ALL_VIEW_IDS, CLIENT_VIEW_IDS, BOOKS_GROUP, SETTINGS_VIEW_IDS,
-  NAV_SECTIONS, NAV_SECTION_REVIEW, NAV_SECTION_SETTINGS, REVIEW_TOOLS, sectionViewIds, activeNavItem,
+  namedViews, REVIEW_TOOLS, sectionViewIds, activeNavItem,
   GATED_VIEW_REDIRECT_COPY,
   MONEY_GROUP, NAV_ACTIONS,
 } from "../src/lib/nav.js";
@@ -35,9 +35,14 @@ describe("(1) one app for everyone — the seat is not an attestation boundary (
   // ★★★ C792 — operator, 2026-11-29: "Let's scrap the 'accountant view' for anything. It's too confusing." No role sits
   // in a cockpit. Who may SIGN is still canAttestPeriod (the database's call) — that never depended on the menu.
   it("★★★ no role, and not the Shadow team, sits in a separate view", () => {
+    // C794 — isReviewerSeat and the `seat` field are deleted: the menu has no seat to report.
+    const ownerMain = visibleNav({ role: "owner" }).sections.find((x) => x.id === "main");
     for (const role of [...CLIENT_ROLES, ...REVIEWER_ROLES]) {
-      expect([role, isReviewerSeat({ role })]).toEqual([role, false]);
-      expect([role, isReviewerSeat({ role, isPlatformAdmin: true })]).toEqual([role, false]);
+      for (const isPlatformAdmin of [false, true]) {
+        const nav = visibleNav({ role, isPlatformAdmin });
+        expect([role, isPlatformAdmin, Object.keys(nav).sort()]).toEqual([role, isPlatformAdmin, ["sections", "viewIds"]]);
+        expect([role, isPlatformAdmin, nav.sections.find((x) => x.id === "main")]).toEqual([role, isPlatformAdmin, ownerMain]);
+      }
     }
     expect(canAttestPeriod("admin")).toBe(true);   // what the role may do is unchanged
     expect(canAttestPeriod("accountant")).toBe(true);
@@ -52,7 +57,6 @@ describe("(2) visibleNav truth table — every view id: an owner, and the Shadow
     // C313/C314 gave the owner the accountant's eight record rows; C636 folds the lists into ONE
     // row — Money — and adds Ask. The records are still the owner's (next test); only the rows went.
     expect(navItems(visibleNav(client))).toEqual(["home", "money", "tax", "reports", "ask", "settings"]);   // C729 — Taxes is a main place
-    expect(visibleNav(client).seat).toBe("client");
     expect(visibleNav(client).sections.map(s => s.label)).toEqual([null, null]);
   });
 
@@ -81,7 +85,7 @@ describe("(2) visibleNav truth table — every view id: an owner, and the Shadow
     const rows = navItems(visibleNav(reviewer));
     for (const v of ["bank", "recon", "matching", "payroll", "contracts", "send-invoice", "add"])
       expect([v, rows.includes(v)]).toEqual([v, false]);
-    expect(REVIEW_TOOLS.map(([id]) => id)).toEqual(["bank", "recon", "matching", "payroll"]);
+    expect(REVIEW_TOOLS.map(([id]) => id)).toEqual(["bank", "recon", "matching", "payroll", "contracts", "add"]);   // C794 — Contracts and New entry lost their Transactions door
     for (const [id] of REVIEW_TOOLS) expect([id, activeNavItem(id)]).toEqual([id, "review"]);
   });
 
@@ -113,6 +117,9 @@ describe("(2) visibleNav truth table — every view id: an owner, and the Shadow
     expect(held.map((c) => c.goTo)).toEqual(["payroll"]);
     expect(matchingCard([{ id: "m1" }])?.goTo).toBe("matching");
     const viaCard = new Set(["payroll", "matching"]);
+    // ★ C794 — "+ New entry" on the Team queue is the door for `add` (the accountant's Transactions screen, which
+    // held "+ Add entry", is gone); `contracts` opens from New entry's "Contract / Agreement".
+    expect(review).toContain('setView && setView("add")');
     for (const v of ["bank", "recon", "matching", "payroll", "contracts", "send-invoice", "add"]) {
       const literal = (joined.match(new RegExp(`(setView|navTo)\\("${v}"\\)`, "g")) || []).length;
       expect([v, literal > 0 || viaCard.has(v)]).toEqual([v, true]);
@@ -148,7 +155,7 @@ describe("(2) visibleNav truth table — every view id: an owner, and the Shadow
     for (const opts of [client, reviewer, { ...reviewer, isPlatformAdmin: true }])
       for (const [, label] of visibleNav(opts).sections.flatMap(s => s.items))
         expect([label, containsOwnerJargon(label)]).toEqual([label, false]);
-    const labels = [...NAV_SECTIONS, ...visibleNav(reviewer).sections].flatMap(s => s.items).map(([, l]) => l);
+    const labels = [...namedViews(), ...visibleNav(reviewer).sections.flatMap(s => s.items)].map(([, l]) => l);
     expect(labels).toContain("Bills to pay");
     expect(labels).toContain("Money owed to you");
     expect(labels).toContain("Team queue");
@@ -161,12 +168,15 @@ describe("(2) visibleNav truth table — every view id: an owner, and the Shadow
 
   it("★ activeNavItem highlights one row, and every non-row screen lights the row it belongs to", () => {
     expect(activeNavItem("dashboard")).toBe("home");        // the legacy id is still Home
-    expect(activeNavItem("detail")).toBe("books");          // the drill belongs to Transactions
-    expect(activeNavItem("add")).toBe("books");             // hand entry belongs to Transactions
-    expect(activeNavItem("contracts")).toBe("books");       // contracts are a filter on Transactions
-    expect(activeNavItem("books", { booksFilter: "contracts" })).toBe("books");
-    expect(activeNavItem("send-invoice")).toBe("ar");       // billing a customer → Money owed to you
+    // C794 — the owner's semantics only: the lists Money opens light Money, a Team queue tool lights the Team queue.
+    expect(activeNavItem("detail")).toBe("money");          // the drill belongs to Money
+    expect(activeNavItem("books")).toBe("money");
+    expect(activeNavItem("send-invoice")).toBe("money");    // billing a customer → Money
+    expect(activeNavItem("add")).toBe("review");            // hand entry is a Team queue tool now
+    expect(activeNavItem("contracts")).toBe("review");      // contracts are a Team queue tool now
     expect(activeNavItem("recon")).toBe("review");          // a workbench tool is the review layer at work
+    expect(activeNavItem("coa")).toBe("settings-more");
+    expect(activeNavItem("tax1099")).toBe("tax");
     expect(activeNavItem("nonsense")).toBe("nonsense");     // highlights nothing; never throws
   });
 
@@ -246,7 +256,6 @@ describe("(4) C792 — no 'Preview as owner': there is one app", () => {
   it("a role sees the same app as the owner (only the Shadow team adds two rows)", () => {
     for (const role of ["accountant", "admin", "viewer"]) {
       expect(visibleNav({ role }).sections.find((x) => x.id === "main")).toEqual(visibleNav({ role: "owner" }).sections.find((x) => x.id === "main"));
-      expect(visibleNav({ role }).seat).toBe("client");
     }
   });
 });
@@ -257,7 +266,6 @@ describe("(4) C792 — no 'Preview as owner': there is one app", () => {
 describe("(5) the chrome renders from the helper, and Home never links a client into the cockpit", () => {
   const app = fs.readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
   const dash = fs.readFileSync(new URL("../src/components/views/DashboardView.jsx", import.meta.url), "utf8");
-  const trust = fs.readFileSync(new URL("../src/components/views/TrustPanel.jsx", import.meta.url), "utf8");
 
   it("App.jsx derives the seat and renders the SIDEBAR from visibleNav", () => {
     expect(app).toMatch(/from ["']\.\/lib\/nav["']/);
@@ -282,7 +290,7 @@ describe("(5) the chrome renders from the helper, and Home never links a client 
     for (const label of ["Money owed to you", "Bills to pay", "Transactions", "Review"])
       expect([label, sidebar.includes(`"${label}"`)]).toEqual([label, false]);
     const nav = fs.readFileSync(new URL("../src/lib/nav.js", import.meta.url), "utf8");
-    for (const label of ["Money owed to you", "Bills to pay", "Transactions", "Review", "Bank Import", "Reconcile", "Matching", "Payroll"])
+    for (const label of ["Money owed to you", "Bills to pay", "Transactions", "Team queue", "Bank Import", "Reconcile", "Matching", "Payroll"])   // C792 — "Review" reads "Team queue"
       expect([label, nav.includes(`"${label}"`)]).toEqual([label, true]);
   });
 
@@ -317,18 +325,13 @@ describe("(5) the chrome renders from the helper, and Home never links a client 
     // and getting nothing. One list, consulted by both the sidebar and this door.
     expect(dash).toMatch(/const navTo = \(viewId, before\) => \{\s*\n\s*if \(navSeat && !navSeat\.viewIds\.includes\(viewId\)\) return;/);
     expect(dash).not.toMatch(/const goCockpit =/);
-    // …and the door is actually used, for surfaces on both sides of the line.
-    for (const v of ["bank", "matching", "review", "books"]) {   // C731 — "contracts" went with the commitments card
-      expect([v, dash.includes(`navTo("${v}"`)]).toEqual([v, true]);
-    }
+    // …and the door is actually used: Home's waiting list and its numbers go through it.
+    // (C794 — the literal navTo("bank"/"matching"/"review"/"books") doors went with the accountant's Home.)
+    expect(dash).toMatch(/<HomeWaitingList navTo=\{navTo\} \/>/);
+    expect(dash).toMatch(/f\.go \? \(\) => navTo\(f\.go\)/);
   });
 
-  it("the trust panel's REVIEW door is a button only in the cockpit — and the handler refuses too (C405: the clarification nudge opens the questions on either seat instead)", () => {
-    expect(trust).toMatch(/const nudgeIsButton = nudge\?\.kind === "clarification" \|\| nudge\?\.kind === "confidence" \|\| cockpit;/);   // C725 — the owner's confidence nudge opens Transactions → Needs a look, never Review
-    expect(trust).toMatch(/nudgeIsButton \? \(\s*<button onClick=\{onNudge\}/);
-    expect(trust).toMatch(/const cockpit = navSeat \? navSeat\.isReviewerSeat : true;/);
-    expect(trust).toMatch(/const goReview = \(\) => \{ if \(!cockpit\) return;/);
-  });
+  // C794 — the trust panel's Review door went with the accountant's Home (TrustPanel.jsx deleted).
 
   it("the client-seat replacement copy passes the Cardinal-Principle bar", () => {
     const clientCopy = [
@@ -336,7 +339,6 @@ describe("(5) the chrome renders from the helper, and Home never links a client 
       "A few things from your statement need a second look — our team is on it.",
       "We've read your agreement — our team will record it.",
       "We couldn't tell what one of your files was — it's saved in Documents, and our team will take a look.",
-      "Our team is taking a look at this.",
       "Got it — we've saved that for our team to add to your books.",
       "Got it — we've saved your statement for our team to add to your books.",
     ];
@@ -356,19 +358,19 @@ describe("(5) the chrome renders from the helper, and Home never links a client 
     // processing it where it lands is a better one.
     const route = app.slice(app.indexOf("const routeFileToType"), app.indexOf("const persistBankStatement"));
 
-    // Bank and QuickBooks still stash — both open a workbench a client has no business in.
-    expect(route).toMatch(/if \(!navSeat\.isReviewerSeat && \(type === "bank_statement" \|\| type === "qbo"\)\) \{[\s\S]{0,200}setPendingImportFile\(\{ type, file \}\);/);
+    // Bank and QuickBooks are saved for our team — for everyone now (C794: no reviewer branch).
+    expect(route).toMatch(/if \(type === "bank_statement" \|\| type === "qbo"\) \{[\s\S]{0,200}setPendingImportFile\(\{ type, file \}\);[\s\S]{0,200}return;/);
+    expect(route).not.toMatch(/isReviewerSeat/);
 
-    // Payroll is HANDLED instead — and, critically, handled BEFORE the seat check, so the
-    // client path cannot fall through to a `setView` that would move them.
+    // Payroll is HANDLED instead — and, critically, handled FIRST, so nothing before it
+    // can fall through to a `setView` that would move them.
     const payrollBranch = route.indexOf('if (type === "payroll") { handlePayrollFile(file, { intakeId, documentId }); return; }');   // C625
     expect(payrollBranch).toBeGreaterThan(-1);
-    expect(payrollBranch).toBeLessThan(route.indexOf("!navSeat.isReviewerSeat"));
+    expect(payrollBranch).toBeLessThan(route.indexOf('type === "bank_statement" || type === "qbo"'));
+    expect(route.slice(0, payrollBranch)).not.toMatch(/setView\(/);
 
-    // And every `setView` in this function is unreachable from the client seat, because the
-    // seat check returns above them.
-    const afterSeatCheck = route.slice(route.indexOf("!navSeat.isReviewerSeat"));
-    expect(afterSeatCheck).toMatch(/setView\("bank"\)/);          // they exist…
-    expect(route.slice(0, payrollBranch)).not.toMatch(/setView\(/); // …and none precedes the guard
+    // ★ No drop opens the bank workbench or the QuickBooks import screen any more.
+    expect(route).not.toMatch(/setView\("bank"\)/);
+    expect(route).not.toMatch(/setView\("onboard"\)/);
   });
 });

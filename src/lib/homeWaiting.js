@@ -74,7 +74,6 @@ export function homeWaitingList({
   uploadQueue = [],          // for the contract / unknown-doc prompts
   heldStatements = [],       // C588 — heldStatementQuestions(...): statements stored and waiting, from the record
   ownerBankLines = 0,        // C641 — bank lines the app couldn't categorise that an owner with no accountant can answer
-  cockpit = false,           // reviewer seat: the accountant-side actions are theirs
   canInvite = true,          // C706 — a view-only teammate can't invite anyone (Team says "only the owner")
   hasAccountant = true,      // C574 — false: nobody else is on this company, so "your accountant will…" is a promise nobody keeps
   monthReady = null,         // C735 — { label } — a finished month a solo owner can sign off now (monthReadyToSign)
@@ -223,18 +222,17 @@ export function homeWaitingList({
   }
 
   // C588 — and the ones whose tile is gone (a reload, another device): asked from the held row.
-  for (const h of (cockpit ? [] : heldStatements || [])) {
+  for (const h of heldStatements || []) {
     if (!h || !(h.accounts || []).length) continue;
     items.push({ id: `statement_held:${h.intakeId}`, urgency: WAIT.NOW,
       text: h.mode === "choose" ? statementAccountQuestion(h.fileName) : heldStatementAddCopy(h.fileName),
       actions: h.accounts.map((a) => ({ kind: "statement_held", label: a.label, intakeId: h.intakeId, accountId: a.id, secondary: h.mode === "choose" })) });
   }
 
-  // ── INFO (an accountant's job; the owner may look) ──
+  // ── INFO (our team's job; the owner may look) ──
   // C574 — a solo owner was told "your accountant will…" with no buttons: a dead end dressed
   // as reassurance. Without an accountant the line says so and offers the way to get one.
-  const solo = !cockpit && !hasAccountant;
-  const inviteIf = () => [];   // C739 — no "invite your accountant": the Shadow team is every client's reviewer (was C706)
+  const solo = !hasAccountant;
   // C641 — an owner with no accountant answers their own uncategorised bank lines.
   if (solo && ownerBankLines > 0) {
     items.push({ id: "bank_answer", urgency: WAIT.NOW, text: bankLinesWaitingCopy(ownerBankLines),
@@ -243,18 +241,16 @@ export function homeWaitingList({
   const q = uploadQueue || [];
   if (q.some((x) => x && x.status === "done" && x.type === "contract")) {
     items.push({ id: "contract_ready", urgency: WAIT.INFO,
-      text: cockpit ? "A contract is ready to record." : solo ? "We've read your agreement — our team will record it." : "We've read your agreement — our team will record it.",
-      actions: cockpit ? [{ kind: "nav", label: "Open Contracts", view: "contracts" }] : solo ? inviteIf() : [] });
+      text: "We've read your agreement — our team will record it.", actions: [] });
   }
   if (q.some((x) => x && x.status === "done" && x.type === "unknown")) {
     items.push({ id: "unknown_doc", urgency: WAIT.INFO,
-      text: cockpit ? "Some documents need accountant review." : solo ? "We couldn't tell what one of your files was — it's saved in Documents, and our team will take a look." : "We couldn't tell what one of your files was — it's saved in Documents, and our team will take a look.",
-      actions: cockpit ? [{ kind: "nav", label: "Open Review", view: "review" }] : solo ? [{ kind: "nav", label: "Open Documents", view: "docs", secondary: true }, ...inviteIf()] : [] });
+      text: "We couldn't tell what one of your files was — it's saved in Documents, and our team will take a look.",
+      actions: solo ? [{ kind: "nav", label: "Open Documents", view: "docs", secondary: true }] : [] });
   }
   if (!(solo && ownerBankLines > 0) && q.some((x) => x && x.status === "done" && x.type === "bank_statement" && x.result?.needsReview > 0)) {   // C641 — not twice
-    items.push({ id: "bank_review", urgency: cockpit ? WAIT.NOW : WAIT.INFO,
-      text: cockpit ? "Some bank transactions need your review before they're added." : solo ? "A few things from your statement need a second look — our team is on it." : "A few things from your statement need a second look — our team is on it.",
-      actions: cockpit ? [{ kind: "nav", label: "Review matches", view: "matching" }] : solo ? inviteIf() : [] });
+    items.push({ id: "bank_review", urgency: WAIT.INFO,
+      text: "A few things from your statement need a second look — our team is on it.", actions: [] });
   }
 
   // Stable: urgency first, then the order the inputs arrived in.
@@ -274,19 +270,6 @@ export function ownerNeedHeadline(items = []) {
   return `${info} ${info === 1 ? "thing" : "things"} for your information`;
 }
 
-export function waitingHeadline(items = []) {
-  const n = (items || []).length;
-  if (!n) return null;
-  const stops = items.filter((i) => i.urgency === WAIT.STOPS).length;
-  const now = items.filter((i) => i.urgency <= WAIT.NOW).length;
-  // ★ C642 — THE HEADLINE ACCOUNTS FOR EVERY ROW UNDER IT. It counted only the urgent rows, so
-  // "1 thing is waiting on you" sat above two (the second only worth a look). The rest is said too.
-  const rest = n - now;
-  const more = now && rest ? ` · ${rest} more worth a look` : "";
-  if (stops) return `${now} ${now === 1 ? "thing needs" : "things need"} an answer from you${more}`;
-  if (now) return `${now} ${now === 1 ? "thing is" : "things are"} waiting on you${more}`;
-  return `${n} ${n === 1 ? "thing" : "things"} worth a look`;
-}
 
 // ★ C735 — which finished month (if any) a solo owner can sign off right now. Only when they are
 // the one who signs (`canSign`), the month is over (before `currentMonth`), it has entries, it is

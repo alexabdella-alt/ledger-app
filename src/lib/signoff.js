@@ -115,11 +115,10 @@ export function canAttestPeriod(role) {
 // ─────────────────────────────────────────────────────────────────────────────
 // ★★ THE SOLO EXCEPTION, AND IT IS DELIBERATELY NOT `canAttestPeriod`.
 //
-// Operator's decision, 2026-08-30: a solo owner may sign with an acknowledgement. But
-// `canAttestPeriod` also drives the SEAT (`nav.js isReviewerSeat`), so widening it would drop
-// a client into the CPA cockpit — ten workbench tabs the North Star exists to keep them out
-// of. **They get the sign-off ACTION, not the reviewer's seat**, so this is its own predicate
-// and a test pins that `canAttestPeriod('owner')` stays false.
+// Operator's decision, 2026-08-30: a solo owner may sign with an acknowledgement. `canAttestPeriod`
+// is the database's reviewer rule (migration 051); widening it would let an owner sign as a reviewer.
+// **They get the sign-off ACTION, not the reviewer's rule**, so this is its own predicate and a test
+// pins that `canAttestPeriod('owner')` stays false. (C794 — it no longer drives any menu.)
 //
 // ★ AND IT IS CONDITIONAL, NOT A LOOSENING. The moment a real accountant joins, this returns
 // false again and the separation — the whole point of the product — is back. `053` met the
@@ -182,18 +181,4 @@ export function latestReviewedThrough(signoffs = []) {
   return through;
 }
 
-// ── WHAT A REPORT MAY CLAIM ABOUT ITSELF (O104's core promise, C343) ─────────
-// Every report is computed over every entry, signed or not. That is correct — the numbers
-// are the books — but a report that says nothing about attestation reads as surer than the
-// books are. One line, derived from the sign-off rows: through which month a person has
-// stood behind these figures, and whether that person was an accountant. Owner-plain.
-export function reportAttestationLine({ reviewedThrough = null, selfSigned = false, monthLabel = (p) => p, checked = true } = {}) {
-  // C410 — a failed sign-off read is `[]`, the same value as "no month signed". The line says
-  // it could not check rather than declaring the figures unreviewed.
-  if (!checked) return "We couldn't check which months have been signed off just now — reload to see whether these figures have been reviewed.";
-  if (!reviewedThrough) return "No month has been signed off yet — these figures haven't been reviewed by anyone.";
-  const label = monthLabel(reviewedThrough) || reviewedThrough;
-  return selfSigned
-    ? `Signed off through ${label} by you. Later months are still being checked.`
-    : `Reviewed and signed off through ${label}. Later months are still being checked.`;
-}
+// C794 — `reportAttestationLine` went with the accountant view's Reports line; owners see the month status (C640).

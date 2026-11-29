@@ -52,15 +52,14 @@ describe("how an answer is booked", () => {
 describe("Home", () => {
   it("★ an owner with no accountant is asked; the invite dead end is not shown as well", () => {
     const q = [{ status: "done", type: "bank_statement", result: { needsReview: 2 } }];
-    const items = homeWaitingList({ ownerBankLines: 2, hasAccountant: false, cockpit: false, uploadQueue: q });
+    const items = homeWaitingList({ ownerBankLines: 2, hasAccountant: false, uploadQueue: q });
     expect(items.map((i) => i.id)).toContain("bank_answer");
     expect(items.map((i) => i.id)).not.toContain("bank_review");
     expect(items.find((i) => i.id === "bank_answer").text).toBe(bankLinesWaitingCopy(2));
     expect(items.find((i) => i.id === "bank_answer").actions[0]).toEqual({ kind: "bank_answer", label: "Answer these" });
   });
-  it("with an accountant (or on the accountant's seat) nothing changes", () => {
-    expect(homeWaitingList({ ownerBankLines: 2, hasAccountant: true, cockpit: false }).map((i) => i.id)).not.toContain("bank_answer");
-    expect(homeWaitingList({ ownerBankLines: 2, hasAccountant: false, cockpit: true }).map((i) => i.id)).not.toContain("bank_answer");
+  it("with an accountant nothing changes", () => {   // C794 — the accountant's seat went with the accountant view
+    expect(homeWaitingList({ ownerBankLines: 2, hasAccountant: true }).map((i) => i.id)).not.toContain("bank_answer");
   });
   it("★ the wiring: Answer these queues the cards; a booked answer settles its statement line", () => {
     const home = readFileSync("src/components/views/DashboardView.jsx", "utf8");

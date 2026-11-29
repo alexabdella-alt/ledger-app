@@ -2,7 +2,7 @@ import React from "react";
 import Icon from "../Icon";
 import { draftForCustomer } from "../../lib/invoiceDraft";
 import NextStep from "../NextStep";
-import { categoryLabel, showCodesFor } from "../../lib/categoryLabel";
+import { categoryLabel } from "../../lib/categoryLabel";
 import { plainWriteError } from "../../lib/plainWriteError";
 import { useERP } from "../ERPContext";
 import { openReceivables } from "../../lib/receivables";
@@ -27,7 +27,6 @@ export default function CustomersView() {
   // owner-facing surface assumes ZERO accounting knowledge, and "payables"/"receivables"
   // are the two words OWNER_JARGON_RE names by hand. The CPA keeps the terms (§9 exempts
   // reviewer-facing copy); only the words change, never the figures.
-  const cockpit = navSeat ? navSeat.isReviewerSeat : true;
             const fmt = fmtSignedMoney;   // C494 — the totals on this screen are leg-signed (C489–C491); a net credit must show its sign
             const editingId = customersEditingId; const setEditingId = setCustomersEditingId;
             const editDraft = customersEditDraft; const setEditDraft = setCustomersEditDraft;
@@ -126,7 +125,7 @@ export default function CustomersView() {
                               <tr key={i.id||idx} style={{ borderBottom:"1px solid var(--sc-surface-2)" }}>
                                 <td style={{ padding:"9px 16px", fontSize:12, color:"var(--sc-text-2)", whiteSpace:"nowrap" }}>{fmtDate(i.date)}</td>
                                 <td style={{ padding:"9px 16px", fontSize:13 }}>{i.description||"—"}</td>
-                                <td style={{ padding:"9px 16px", fontSize:12, color:"var(--sc-text-2)" }}>{categoryLabel(i.gl_code, i.gl_name, { withCode: cockpit })}{i._lineCount > 1 && <span style={{ color:"var(--sc-text-mut)", marginLeft:6, fontSize:11 }}>· {i._lineCount} lines</span>}</td>
+                                <td style={{ padding:"9px 16px", fontSize:12, color:"var(--sc-text-2)" }}>{categoryLabel(i.gl_code, i.gl_name, { withCode: false })}{i._lineCount > 1 && <span style={{ color:"var(--sc-text-mut)", marginLeft:6, fontSize:11 }}>· {i._lineCount} lines</span>}</td>
                                 <td style={{ padding:"9px 16px", fontSize:11 }}>{isCancelledOrCancelling(i)
                                   ? <span style={{ color:"var(--sc-text-mut)" }}>Removed</span>   /* C717 — a deleted invoice and its correction are not money collected */
                                   : <span style={{ color:collected?"var(--sc-success)":"var(--sc-warning)" }}>{collected?"Collected":"Open"}</span>}</td>

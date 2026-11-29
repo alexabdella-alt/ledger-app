@@ -3,25 +3,20 @@ import { renderViewHtml } from "./helpers/renderView.jsx";
 import BooksView from "../src/components/views/BooksView.jsx";
 
 const text = (h) => h.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-const OWNER = { isReviewerSeat: false, seat: "client" };
-const CPA = { isReviewerSeat: true, seat: "reviewer" };
 
 // C574 — the owner ease-of-use sweep: no screen an owner can reach is blank or a dead end.
 describe("C574 — Transactions never strands an owner on the contracts filter", () => {
   it("an owner has no Contracts filter to click", () => {
-    const t = text(renderViewHtml(BooksView, { navSeat: OWNER, invoices: [], booksFilter: "all", companyDataLoaded: true }));
-    expect(t).toMatch(/Needs a look/);   // C637 — the owner's word for it (the accountant keeps "Needs Review")
+    const t = text(renderViewHtml(BooksView, { invoices: [], booksFilter: "all", companyDataLoaded: true }));
+    expect(t).toMatch(/Needs a look/);   // C637 — the owner's word for it
     expect(t).not.toMatch(/\bContracts\b/);
   });
   it("an owner sent to that filter anyway (the chat, a stale setting) sees their transactions, not a blank page", () => {
-    const t = text(renderViewHtml(BooksView, { navSeat: OWNER, invoices: [], booksFilter: "contracts", companyDataLoaded: true }));
+    const t = text(renderViewHtml(BooksView, { invoices: [], booksFilter: "contracts", companyDataLoaded: true }));
     expect(t).toMatch(/Upload a document →/);
     expect(t).not.toMatch(/No contracts yet/);
   });
-  it("the accountant keeps the contracts workbench", () => {
-    const t = text(renderViewHtml(BooksView, { navSeat: CPA, invoices: [], booksFilter: "contracts", companyDataLoaded: true, contracts: [] }));
-    expect(t).toMatch(/No contracts yet/);
-  });
+  // C794 — the accountant's contracts workbench went with the accountant view.
 });
 
 import { homeWaitingList } from "../src/lib/homeWaiting.js";
@@ -49,9 +44,7 @@ describe("C574 — an owner with no accountant is never told 'your accountant wi
     }
     expect(homeWaitingList({ uploadQueue: queue, hasAccountant: true }).find((i) => i.id === "contract_ready").text).toBe("We've read your agreement — our team will record it.");
   });
-  it("the reviewer seat keeps its own actions either way", () => {
-    expect(homeWaitingList({ uploadQueue: queue, cockpit: true, hasAccountant: false }).find((i) => i.id === "contract_ready").actions[0].view).toBe("contracts");
-  });
+  // C794 — the reviewer seat's own actions went with the accountant view.
   it("unusual activity, the statement outcome and the solo sign-off say what to do", () => {
     expect(ownerAnomalyLine([{ severity: "medium" }], { hasAccountant: false })).toMatch(/our team will look it over/);   // C739
     expect(ownerAnomalyLine([{ severity: "medium" }])).toMatch(/our team will look it over/);
@@ -68,8 +61,7 @@ describe("C574 — an owner with no accountant is never told 'your accountant wi
     expect(dash).not.toMatch(/ownerAnomalyLine\(anomalies/);
     expect(readFileSync("src/lib/ownerTrust.js", "utf8")).not.toMatch(/invite your accountant/);   // C739
     expect(dash).toMatch(/alreadyReconciled:!!item\.result\.alreadyReconciled, hasAccountant \}\)/);
-    const trust = readFileSync("src/components/views/TrustPanel.jsx", "utf8");
-    expect((trust.match(/hasAccountant: false/g) || []).length).toBe(2);
+    // C794 — TrustPanel (the accountant's books panel on Home) was deleted with the accountant view.
     expect(readFileSync("src/App.jsx", "utf8")).toMatch(/hasAccountant: false, answerable: pipelineAnswerable \}\) \+ writeFailureSentence\(pipelineWriteFailures\)/);   // C713 — and any failed saves; C785 — the owner answers first, so the owner's sentence names their quick answers
   });
 });
@@ -114,7 +106,7 @@ import CustomersView from "../src/components/views/CustomersView.jsx";
 import DocsView from "../src/components/views/DocsView.jsx";
 
 describe("C577 — every empty owner screen says what it's for and where to go next", () => {
-  const base = { navSeat: OWNER, companyDataLoaded: true, invoices: [], contacts: [], docLibrary: [], loadFailures: {}, arView: "inbox", apView: "unpaid", vendorsSelectedContact: null, vendorSummary: [], vendorFilter: "" };
+  const base = { companyDataLoaded: true, invoices: [], contacts: [], docLibrary: [], loadFailures: {}, arView: "inbox", apView: "unpaid", vendorsSelectedContact: null, vendorSummary: [], vendorFilter: "" };
   const cases = [
     ["Bills to pay", ApView, /Bills to pay/, /Upload a bill on Home →/],
     ["Money owed to you", ArView, /No unpaid invoices/, /Send an invoice →/],

@@ -1,7 +1,7 @@
 import React from "react";
 import Icon from "../Icon";
 import NextStep from "../NextStep";
-import { categoryLabel, showCodesFor } from "../../lib/categoryLabel";
+import { categoryLabel } from "../../lib/categoryLabel";
 import { plainWriteError } from "../../lib/plainWriteError";
 import { useERP } from "../ERPContext";
 import { openPayablesGL, signedPL } from "../../lib/reports";
@@ -26,7 +26,6 @@ export default function VendorsView() {
   // owner-facing surface assumes ZERO accounting knowledge, and "payables"/"receivables"
   // are the two words OWNER_JARGON_RE names by hand. The CPA keeps the terms (§9 exempts
   // reviewer-facing copy); only the words change, never the figures.
-  const cockpit = navSeat ? navSeat.isReviewerSeat : true;
 
   // ★★★ C316 — THE 1099 BADGE NOW SHOWS THE DERIVED ANSWER, AND IT IS NOT A BUTTON.
   // It used to toggle `contacts.is_1099` — a field that, since C256 replaced the flag with
@@ -172,7 +171,7 @@ export default function VendorsView() {
                               style={{ borderBottom:"1px solid var(--sc-surface-2)", cursor:"pointer" }}>
                               <td style={{ padding:"9px 16px", fontSize:12, color:"var(--sc-text-2)", whiteSpace:"nowrap" }}>{fmtDate(i.date)}</td>
                               <td style={{ padding:"9px 16px", fontSize:13 }}>{i.description||"—"}</td>
-                              <td style={{ padding:"9px 16px", fontSize:12, color:"var(--sc-text-2)" }}>{categoryLabel(i.gl_code, i.gl_name, { withCode: cockpit })}{i._lineCount > 1 && <span style={{ color:"var(--sc-text-mut)", marginLeft:6, fontSize:11 }}>· {i._lineCount} lines</span>}</td>
+                              <td style={{ padding:"9px 16px", fontSize:12, color:"var(--sc-text-2)" }}>{categoryLabel(i.gl_code, i.gl_name, { withCode: false })}{i._lineCount > 1 && <span style={{ color:"var(--sc-text-mut)", marginLeft:6, fontSize:11 }}>· {i._lineCount} lines</span>}</td>
                               <td style={{ padding:"9px 16px", fontSize:11 }}><span style={{ color:isOpenRow(i)?"var(--sc-warning)":"var(--sc-success)" }}>{isOpenRow(i)?"Open":"Paid"}</span></td>
                               <td style={{ padding:"9px 16px", fontSize:13, fontWeight:600, fontFamily:"'DM Mono',monospace", textAlign:"right" }}>{fmt(listAmount(i))}</td>
                             </tr>

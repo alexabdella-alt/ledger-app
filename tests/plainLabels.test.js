@@ -44,9 +44,11 @@ describe("C580 — the last of the owner audit", () => {
     expect(b).toMatch(/filter==="review" && \(\s*<div data-review-explainer/);
     expect(b).toMatch(/title="We weren't sure about this one — open it to check the category"/);
   });
-  it("a transaction's other side reads 'Paid from / into' to an owner; the accountant keeps 'Against'", () => {
-    expect(src("src/components/views/DetailView.jsx")).toMatch(/codesShown \? "Against" : "Paid from \/ into"/);   // C646 — one flag, read once
-    expect(src("src/components/TransactionDetailPanel.jsx")).toMatch(/showCodes \? "Against" : "Paid from \/ into"/);
+  it("a transaction's other side reads 'Paid from / into' (C794 — for everyone; 'Against' went with the accountant view)", () => {
+    for (const f of ["src/components/views/DetailView.jsx", "src/components/TransactionDetailPanel.jsx"]) {
+      expect(src(f), f).toContain('["Paid from / into", ');
+      expect(src(f).replace(/\/\/[^\n]*/g, ""), f).not.toContain('"Against"');
+    }
   });
   it("Taxes speaks plainly and promises no tracking it doesn't do", () => {
     const t = src("src/components/views/TaxView.jsx");

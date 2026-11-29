@@ -7,7 +7,7 @@ import TransactionDetailPanel, { txnStatusBadge } from "../src/components/Transa
 import { renderToString } from "react-dom/server";
 import { OWNER_JARGON_RE } from "../src/lib/clarify.js";
 import { ownerAccountName, categoryLabel } from "../src/lib/categoryLabel.js";
-import { CLIENT_VIEW_IDS, ALL_VIEW_IDS } from "../src/lib/nav.js";
+import { CLIENT_VIEW_IDS } from "../src/lib/nav.js";
 
 import MoneyView from "../src/components/views/MoneyView.jsx";
 import BooksView from "../src/components/views/BooksView.jsx";
@@ -42,7 +42,7 @@ const PAGES = {
   TaxView, Tax1099View, RecurringView, RulesView, CoaView, OpeningBalancesView, MoreSettingsView, DashboardView, TeamView, AuditView,
   // Not QBOImportView: it tells the owner where to click in QuickBooks, by QuickBooks' own menu names.
 };
-const owner = { seat: "client", isReviewerSeat: false, sections: [], viewIds: CLIENT_VIEW_IDS };
+const owner = { sections: [], viewIds: CLIENT_VIEW_IDS };
 const textOf = (html) => html.replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<(option|input|textarea)[^>]*value="[^"]*"/g, "<$1").replace(/<[^>]+>/g, " ")
   .replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 const render = (C, name, seat, extra = {}) => renderViewHtml(C, { ...POPULATED, ...(VIEW_CONTEXT[`${name}.jsx`] || {}), CHART_OF_ACCOUNTS: ACCOUNTS, BOOKABLE_ACCOUNTS: ACCOUNTS,
@@ -74,15 +74,10 @@ describe("no accounting words on an owner's pages", () => {
     const text = textOf(render(ReportsView, "ReportsView", owner, { reportType: "balance", reportDateTo: "not-a-date" }));
     expect(text).not.toMatch(/Invalid Date/);
   });
-  it("the accountant's balance sheet keeps its name", () => {
-    const text = textOf(render(ReportsView, "ReportsView", { seat: "reviewer", isReviewerSeat: true, sections: [], viewIds: ALL_VIEW_IDS }, { reportType: "balance", reportDateTo: "2026-06-30" }));
-    expect(text).toMatch(/Balance Sheet/);
-    expect(text).toMatch(/Accounts Payable/);
-    expect(text).toMatch(/STOCKHOLDERS' EQUITY/);
-  });
-  it("the sweep can find something: the accountant's Categories page uses the accounting names", () => {
-    const text = textOf(render(CoaView, "CoaView", { seat: "reviewer", isReviewerSeat: true, sections: [], viewIds: ALL_VIEW_IDS }));
-    expect(text).toMatch(/Accounts Payable/);
+  // C794 — the accountant's balance sheet and Categories page went with the accountant view.
+  it("the sweep can find something: the built-in accounting names are caught", () => {
+    expect(jargonIn(textOf("<div>Accounts Payable</div><span>$1,432.30</span>"))).not.toEqual([]);
+    expect(jargonIn("Balance Sheet")).not.toEqual([]);
   });
 });
 
@@ -107,7 +102,6 @@ describe("the plain names", () => {
 // The full-entry page showed "5010 — Food Cost" and "2000 — Accounts Payable − $520.00".
 describe("a single transaction, on the owner's seat", () => {
   globalThis.document = globalThis.document || { body: {} };   // createPortal is mocked; the panel only names the body
-  const reviewer = { seat: "reviewer", isReviewerSeat: true, sections: [], viewIds: ALL_VIEW_IDS };
   const panel = (inv, seat) => textOf(render(() => <TransactionDetailPanel invoiceId={inv.id} onClose={() => {}} />, "TransactionDetailPanel", seat));
   const page = (inv, seat) => textOf(render(DetailView, "DetailView", seat, { selectedInvoice: inv }));
   const ACCOUNT_CODE = /\b[1-8]\d{3} — /;
@@ -127,12 +121,11 @@ describe("a single transaction, on the owner's seat", () => {
   it("the panel's Type row uses the Money page's words: Income and Spending", () => {
     expect(panel(INVOICES.find((i) => i.id === "i5"), owner)).toMatch(/Type Income/);
     expect(panel(INVOICES.find((i) => i.id === "i2"), owner)).toMatch(/Type Spending/);
-    expect(panel(INVOICES.find((i) => i.id === "i2"), reviewer)).toMatch(/Type Expense/);
   });
-  it("the accountant's seat keeps codes, account names and signs", () => {
-    const t = page(INVOICES.find((i) => i.id === "i7_0"), reviewer);
-    expect(t).toMatch(/2000 — Accounts Payable −\s?\$520\.00/);
-    expect(panel(INVOICES.find((i) => i.id === "i1"), reviewer)).toMatch(/MATCHED SETTLEMENT/);
+  // C794 — the accountant's seat (codes, account names, signs) went with the accountant view.
+  it("the matched payment is a 'LINKED PAYMENT' on the panel", () => {
+    expect(panel(INVOICES.find((i) => i.id === "i1"), owner)).toMatch(/LINKED PAYMENT/);
+    expect(panel(INVOICES.find((i) => i.id === "i1"), owner)).not.toMatch(/MATCHED SETTLEMENT/);
   });
   it("a paid entry with no recorded method reads 'Paid', not 'Paid · —'", () => {
     const text = (inv) => renderToString(txnStatusBadge(inv)).replace(/<[^>]+>/g, "");

@@ -40,6 +40,7 @@ describe("★ which section each cash movement belongs to", () => {
   it("the report shows them", () => {
     const v = readFileSync("src/components/views/ReportsView.jsx", "utf8");
     expect(v).toMatch(/bySection\[cashFlowSection\(cashCounterpart\(inv, cfCashCodes\), CHART_OF_ACCOUNTS\)\] \+= s;/);
-    expect(v).toMatch(/"From running the business" : "Operating activities"/);
+    expect(v).toContain('[["operating", "From running the business"], ["investing", "Equipment bought or sold"], ["financing", "Loans and owner money"]]');   // C794 — owner words only
+    expect(v).not.toContain("Operating activities");
   });
 });

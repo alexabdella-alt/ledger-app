@@ -1,6 +1,6 @@
 // ★ C734 — the upload tile in the reader's words: the owner sees "Reading your bill or receipt…",
 // not "Processing as Invoice…"; a file we couldn't place says where it went, not "Entry proposed".
-// The accountant keeps the precise wording. Receipts and bills read "Added to your books", as a
+// (C794 — the accountant's precise wording went with the accountant view.) Receipts and bills read "Added to your books", as a
 // statement does.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -15,10 +15,7 @@ describe("while it reads", () => {
     expect(queueItemStatusCopy({ status: "processing", type: "bank_statement" })).toBe("⟳ Reading your bank statement…");
     expect(queueItemStatusCopy({ status: "processing", type: "weird" })).toBe("⟳ Reading…");
   });
-  it("the accountant keeps the precise wording", () => {
-    expect(queueItemStatusCopy({ status: "classifying" }, { cockpit: true })).toBe("⟳ Identifying document type...");
-    expect(queueItemStatusCopy({ status: "processing", type: "invoice" }, { cockpit: true })).toBe("⟳ Processing as Invoice...");
-  });
+  // C794 — "the accountant keeps the precise wording" went with the accountant view.
   it("nothing for states it doesn't describe", () => {
     expect(queueItemStatusCopy({ status: "done", type: "invoice", result: {} })).toBe(null);
     expect(queueItemStatusCopy({ status: "error" })).toBe(null);
@@ -33,13 +30,11 @@ describe("a file we couldn't place", () => {
     expect(containsOwnerJargon(t)).toBe(false);
     expect(queueItemStatusCopy(item, { hasAccountant: false })).toBe("We couldn't tell what this is — it's saved in Documents.");
   });
-  it("the accountant sees the type and whether an entry is proposed", () => {
-    expect(queueItemStatusCopy(item, { cockpit: true })).toBe("W-9 · Entry proposed — needs review");
-  });
+  // C794 — "the accountant sees the type and whether an entry is proposed" went with the accountant view.
   it("Home reads it from the one function", () => {
     const src = readFileSync("src/components/views/DashboardView.jsx", "utf8");
     expect(src).not.toMatch(/Identifying document type|Processing as \$\{tc\.label\}|Entry proposed — needs review/);
-    expect((src.match(/queueItemStatusCopy\(item, \{ cockpit, hasAccountant \}\)/g) || []).length).toBe(2);
+    expect((src.match(/queueItemStatusCopy\(item, \{ hasAccountant \}\)/g) || []).length).toBe(2);   // C794 — no cockpit param
   });
 });
 

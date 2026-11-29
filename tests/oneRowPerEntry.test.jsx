@@ -38,11 +38,13 @@ describe("C503", () => {
   });
   it("the Transactions list renders the taxed invoice once, at $1,299, with no Sales Tax row and one Mark Received", () => {
     const t = text(renderViewHtml(BooksView, ctx));
-    expect((t.match(/Acme – catering/g) || []).length).toBe(1);
+    // C794 — the owner list shows the vendor, then the description after it ("Acme catering")
+    expect((t.match(/Acme catering/g) || []).length).toBe(1);
     expect(t).toContain("$1,299.00");
     expect(t).not.toContain("Sales Tax Payable");
+    expect(t).not.toContain("Sales tax you&#x27;ve collected");
     expect((t.match(/Mark Received/g) || []).length).toBe(1);
-    expect((t.match(/Sysco – produce \+ freight/g) || []).length).toBe(1);
+    expect((t.match(/Sysco produce \+ freight/g) || []).length).toBe(1);
     expect(t).toContain("$520.00");
     expect(t).toContain("3 lines");
   });
@@ -76,8 +78,11 @@ describe("C509 · the Full entry page", () => {
     const t = text(renderViewHtml(DetailView, { ...ctx, selectedInvoice: rep }));
     expect(t).toContain("$1,299.00");
     expect(t).toContain("3 LINES");
-    expect(t).toContain("2350 — Sales Tax Payable");
-    expect(t).toContain("1100 — Accounts Receivable");
+    // C794 — names only, in the owner's words (was "2350 — Sales Tax Payable" / "1100 — Accounts Receivable")
+    expect(t).toContain("Sales tax you&#x27;ve collected $99.00");
+    expect(t).toContain("Money owed to you $1,299.00");
+    expect(t).toContain("Sales $1,200.00");
+    expect(t).not.toMatch(/\b(2350|1100)\b/);
     const simple = text(renderViewHtml(DetailView, { ...ctx, selectedInvoice: rows.find((r) => r.id === "b2") }));
     expect(simple).not.toContain("LINES");
   });

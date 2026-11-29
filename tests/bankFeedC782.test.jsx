@@ -159,8 +159,10 @@ describe("C782 — wired in", () => {
   });
   it("★★ Settings shows the section; Home gets the sign-in-again line", () => {
     expect(readFileSync("src/components/views/SettingsView.jsx", "utf8")).toContain("<BankConnections />");
-    // C790 — on the accountant's Home it is a line on the waiting list; the owner's bank card says it, with the button
-    expect(readFileSync("src/components/views/DashboardView.jsx", "utf8")).toContain('bankReauth: cockpit ? (Array.isArray(bankConnections) ? bankConnections : []).filter((c) => c && c.status === "needs_reauth")');
+    // C790/C794 — Home's bank card says it, with the button; the waiting list carries no duplicate line
+    const dash = readFileSync("src/components/views/DashboardView.jsx", "utf8");
+    expect(dash).toContain("<HomeBankSync />");
+    expect(dash).toContain("bankReauth: [],");
     expect(readFileSync("src/components/HomeBankSync.jsx", "utf8")).toContain("BANK_FEED_COPY.needsReauth(c.institution_name)");
   });
   it("★★★ the token never reaches the browser: its table has RLS and no grants; the app may change only which account a line feeds and a line's status", () => {
@@ -273,7 +275,9 @@ describe("C784 — after the first live connection", () => {
     expect(app.indexOf("const [bankConnections, setBankConnections] = useState([]);")).toBeLessThan(app.indexOf("const ob = onboardingSteps("));
     const home = readFileSync("src/components/views/DashboardView.jsx", "utf8");
     expect(home).toContain("onboardingUploadDone: onboardingUploadDone || hasLiveBankConnection(bankConnections) });");
-    expect(home).toContain("bankSaysLines(bankConnections, bankAccounts)");
+    // C790 — the bank's balances are said by Home's bank card, which Home mounts
+    expect(home).toContain("<HomeBankSync />");
+    expect(readFileSync("src/components/HomeBankSync.jsx", "utf8")).toContain("bankSaysLines(conns, bankAccounts)");
     expect(readFileSync("src/lib/completenessLoad.js", "utf8")).toContain("completenessReport({ connections,");
     const h = renderViewHtml(BankConnections, { bankFeedBusy: false, isAdmin: false, bankFeedConfigured: true, connectBank: () => {}, reconnectBank: () => {}, disconnectBank: () => {}, syncBankFeeds: () => {}, checkBankFeed: () => {}, isOwner: true, isViewer: false, bankAccounts: [],
       bankConnections: [{ id: "c1", institution_name: "Chase", status: "active", accounts: [] }], bankFeedCounts: { c1: { received: 72, waiting: 54, since: "2026-06-09" } } });

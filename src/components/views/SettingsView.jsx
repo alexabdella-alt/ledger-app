@@ -1,7 +1,7 @@
 import React from "react";
 import Icon from "../Icon";
 import { toCSV, journalLinesForExport } from "../../lib/insights";
-import { categoryLabel, showCodesFor } from "../../lib/categoryLabel";
+import { categoryLabel } from "../../lib/categoryLabel";
 import { useERP } from "../ERPContext";
 import LoadFailedNotice from "../LoadFailedNotice";
 import MailChannelSettings from "../MailChannelSettings";
@@ -221,7 +221,7 @@ export default function SettingsView() {
                         </select>
                         <select aria-label="Category" value={ba.gl_code} onChange={e=>setBankAccounts(prev=>prev.map(b=>b.id===ba.id?{...b,gl_code:e.target.value}:b))}
                           style={{background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}>
-                          {bankCategoryOptions(BOOKABLE_ACCOUNTS||[], ba.type, ba.gl_code).map(a=><option key={a.code} value={a.code}>{categoryLabel(a.code, a.name, { withCode: showCodesFor(navSeat) })}</option>)}   {/* C706 — only categories a bank account can be */}
+                          {bankCategoryOptions(BOOKABLE_ACCOUNTS||[], ba.type, ba.gl_code).map(a=><option key={a.code} value={a.code}>{categoryLabel(a.code, a.name, { withCode: false })}</option>)}   {/* C706 — only categories a bank account can be */}
                         </select>
                         <input aria-label="Bank name" value={ba.institution||""} onChange={e=>setBankAccounts(prev=>prev.map(b=>b.id===ba.id?{...b,institution:e.target.value}:b))}
                           placeholder="Bank name" style={{background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:8,padding:"8px 10px",color:"var(--sc-text)",fontSize:12,outline:"none"}}/>

@@ -1,5 +1,5 @@
 import React from "react";
-import { categoryLabel, showCodesFor, ownerAccountName } from "../lib/categoryLabel";
+import { categoryLabel, ownerAccountName } from "../lib/categoryLabel";
 import { plainWriteError } from "../lib/plainWriteError";
 import { createPortal } from "react-dom";
 import { useERP } from "./ERPContext";
@@ -129,7 +129,7 @@ export default function TransactionDetailPanel({ invoiceId, onClose, returnConte
   const [dispAmt, setDispAmt] = React.useState("");
   const [dispInto, setDispInto] = React.useState(null);
   const recvOpts = useReceivedIntoOptions();
-  const showCodes = showCodesFor(navSeat);   // C575 — the owner's "Change category" list reads as names
+  // C575/C794 — category lists read as names (no account numbers)
 
   const [recodeOpen, setRecodeOpen] = React.useState(false);
   const [sweepOffer, setSweepOffer] = React.useState(null);   // O105 — the "also change the others?" offer
@@ -288,9 +288,9 @@ export default function TransactionDetailPanel({ invoiceId, onClose, returnConte
               <div>
                 {[
                   ["Description", readableDates(sel.description) || "—"],   // C752
-                  ["Category", `${(showCodes ? sel.gl_name : ownerAccountName(sel.gl_name)) || sel.gl_code || "—"}${entryLineCount(sel, invoices) > 1 ? ` · ${entryLineCount(sel, invoices)} lines (see Full entry)` : ""}`],
-                  [showCodes ? "Against" : "Paid from / into", sel.secondary_gl_code ? ((showCodes ? sel.secondary_gl_name : ownerAccountName(sel.secondary_gl_name)) || sel.secondary_gl_code) : "—"],   // C580; C646 plain names
-                  ["Type", sel.source === "opening_balance" ? "Starting balance" : settle === "ar_collection" ? "Collection (money in)" : settle === "ap_payment" ? "Payment (money out)" : isRevenue(sel) ? (showCodes ? "Revenue" : "Income") : (showCodes ? "Expense" : "Spending")],   // C647 — the Money page's own words
+                  ["Category", `${ownerAccountName(sel.gl_name) || sel.gl_code || "—"}${entryLineCount(sel, invoices) > 1 ? ` · ${entryLineCount(sel, invoices)} lines (see Full entry)` : ""}`],
+                  ["Paid from / into", sel.secondary_gl_code ? (ownerAccountName(sel.secondary_gl_name) || sel.secondary_gl_code) : "—"],   // C580; C646 plain names
+                  ["Type", sel.source === "opening_balance" ? "Starting balance" : settle === "ar_collection" ? "Collection (money in)" : settle === "ap_payment" ? "Payment (money out)" : isRevenue(sel) ? "Income" : "Spending"],   // C647 — the Money page's own words
                   // C752 — only where we actually guessed: a starting balance was typed in, not read.
                   sel.source === "opening_balance" ? null : ["How sure we were", sel.confidence != null ? `${sel.confidence}%` : "—"],
                   // C646 — no "— · Feb 2": only the parts that were recorded.
@@ -322,7 +322,7 @@ export default function TransactionDetailPanel({ invoiceId, onClose, returnConte
                     : `Settled by ${settledBy.actionNoun}${settledBy.date ? ` on ${fmtDate(settledBy.date)}` : ""} (${fmtM(settledBy.amount)})`;
                   return (
                     <div style={{ marginTop: 12, background: "var(--sc-surface-2)", border: "1px solid var(--sc-border)", borderRadius: 10, padding: "12px 14px" }}>
-                      <div style={{ fontSize: 10, letterSpacing: 1, color: "var(--sc-text-2)", fontWeight: 600, marginBottom: 7, display: "flex", alignItems: "center", gap: 6 }}><span style={{ color: "var(--sc-gold)" }}>↔</span> {showCodes ? "MATCHED SETTLEMENT" : "LINKED PAYMENT"}</div>
+                      <div style={{ fontSize: 10, letterSpacing: 1, color: "var(--sc-text-2)", fontWeight: 600, marginBottom: 7, display: "flex", alignItems: "center", gap: 6 }}><span style={{ color: "var(--sc-gold)" }}>↔</span> LINKED PAYMENT</div>
                       <div style={{ fontSize: 13, color: "var(--sc-text)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                         <span style={{ wordBreak: "break-word" }}>{text}</span>
                         {onNavigate && <button onClick={() => onNavigate(link.id)} style={{ flexShrink: 0, padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, background: "var(--sc-gold)", border: "none", color: "var(--sc-on-accent)", cursor: "pointer" }}>View →</button>}
@@ -338,7 +338,7 @@ export default function TransactionDetailPanel({ invoiceId, onClose, returnConte
                   if (!srcDoc && !canHaveReceipt(sel, { settle })) return null;
                   return (
                     <div data-src-section style={{ marginTop: 16 }}>
-                      <div style={{ fontSize: 10, letterSpacing: 1, color: "var(--sc-gold)", marginBottom: 8, fontWeight: 600 }}>{showCodes ? "SOURCE DOCUMENT" : receiptHeading(glIsRevenue(sel.gl_code))}</div>
+                      <div style={{ fontSize: 10, letterSpacing: 1, color: "var(--sc-gold)", marginBottom: 8, fontWeight: 600 }}>{receiptHeading(glIsRevenue(sel.gl_code))}</div>
                       {srcDoc ? (
                         <SourceDocPreview doc={srcDoc} onExpand={() => setSrcDocPreview(srcDoc)} />
                       ) : (
@@ -436,7 +436,7 @@ export default function TransactionDetailPanel({ invoiceId, onClose, returnConte
 
                   <div style={{ fontSize: 11, color: "var(--sc-text-2)", marginBottom: 6, letterSpacing: 0.5 }}>CHANGE CATEGORY</div>
                   <select defaultValue={sel.gl_code} onChange={e => doRecode(sel, e.target.value)} style={{ width: "100%", background: "var(--sc-surface)", border: "1px solid var(--sc-border-2)", borderRadius: 9, padding: "10px 12px", fontSize: 13, color: "var(--sc-text)", outline: "none" }}>
-                    {(BOOKABLE_ACCOUNTS || []).filter(a => a.code >= "4000").map(a => <option key={a.code} value={a.code}>{categoryLabel(a.code, a.name, { withCode: showCodes, sep: " — " })}</option>)}
+                    {(BOOKABLE_ACCOUNTS || []).filter(a => a.code >= "4000").map(a => <option key={a.code} value={a.code}>{categoryLabel(a.code, a.name, { withCode: false, sep: " — " })}</option>)}
                   </select>
                   <button onClick={() => setRecodeOpen(false)} style={{ marginTop: 8, background: "none", border: "none", color: "var(--sc-text-2)", fontSize: 12, cursor: "pointer", padding: 0 }}>Cancel</button>
                 </div>

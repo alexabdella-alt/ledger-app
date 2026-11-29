@@ -47,9 +47,6 @@ export function categoryLabel(code, name, { withCode = false, sep = " · " } = {
   return withCode && c ? `${c}${sep}${n}` : ownerAccountName(n);   // C643 — the owner's seat reads plain words
 }
 
-// The seat rule every view already uses for the cockpit: unknown seat = reviewer (the safe
-// default for a screen built for both), an owner seat = no codes.
-export const showCodesFor = (navSeat) => (navSeat ? !!navSeat.isReviewerSeat : true);
 
 // C578 — the four-digit number a new category needs, chosen for the person instead of asked
 // of them. The first free code in its type's range (1xxx has, 2xxx owes, 3xxx owner's share,

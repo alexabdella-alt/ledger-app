@@ -15,7 +15,7 @@ import Icon from "./Icon";
 // comes back on the same card. A settled card slides away with a one-line receipt, the meter fills with
 // what is actually sorted (count and dollars), and the last one ends on "You're all caught up". "Skip for
 // now" sends a card to the back. The owner always answers (C786); the team only gets what the owner sends.
-// Not on the accountant's seat; nothing for a view-only teammate.
+// Nothing for a view-only teammate.
 // ★ C790 — the questions about UPLOADED documents ride the same stack (first, since each holds a booking):
 // the same card that asks them anywhere else (`ClarificationCard`), framed by the stack. They replace the
 // pop-up on the owner's Home — when new ones arrive (or "Answer these" is tapped) the stack scrolls into view.
@@ -98,7 +98,7 @@ const STACK_CSS = `
 const OUT_MS = 260;   // the slide-away; the next card is already in place underneath
 
 export default function OwnerBankLines() {
-  const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, navSeat, clarificationQueue, setClarificationQueue, uploadQueue } = useERP();
+  const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, clarificationQueue, setClarificationQueue, uploadQueue } = useERP();
   const chart = CHART_OF_ACCOUNTS || [];
   const groups = React.useMemo(() => ownerLineGroups(statementExceptions || [], { chart }), [statementExceptions, chart]);
   const items = React.useMemo(() => homeQuestionItems(clarificationQueue || [], groups), [clarificationQueue, groups]);
@@ -137,7 +137,7 @@ export default function OwnerBankLines() {
     window.addEventListener("sc:open-stepper", onOpen);
     return () => window.removeEventListener("sc:open-stepper", onOpen);
   }, []);
-  if (isViewer || !interpretBankLineAnswer || !settleBankLineGroup || (navSeat && navSeat.isReviewerSeat)) return null;
+  if (isViewer || !interpretBankLineAnswer || !settleBankLineGroup) return null;
 
   // ── the three moments of an answer ──
   const begin = (it, label, typed = false) => {

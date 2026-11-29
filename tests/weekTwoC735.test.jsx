@@ -27,9 +27,12 @@ describe("a finished month, ready to sign off", () => {
     expect(monthReadyToSign({ ...base, isReady: () => { throw new Error("x"); } })).toBe(null);
     expect(monthReadyToSign({ ...base, signoffs: [{ period: "2026-10" }] })).toBe(null); // already signed
   });
-  it("Home passes it only on the owner's seat, after the data has loaded", () => {
+  // ★ C794 — owners never sign off (C740) and the solo sign-off card went with the books panel, so Home no longer
+  // offers "Review and sign off" (it led to Reports, which has nothing to sign). The pure rule above stays tested.
+  it("Home does not offer a sign-off nobody on it can do", () => {
     const src = readFileSync("src/components/views/DashboardView.jsx", "utf8");
-    expect(src).toMatch(/monthReady: companyDataLoaded \? monthReadyToSign\(\{ canSign: !cockpit && !!canSoloAttest,/);
+    expect(src).toContain("monthReady: null,");
+    expect(src).not.toMatch(/monthReadyToSign\(/);
   });
 });
 

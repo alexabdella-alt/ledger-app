@@ -11,17 +11,15 @@ const owner = { seat: "client", isReviewerSeat: false, sections: [], viewIds: CL
 const empty = { navSeat: owner, companyDataLoaded: true, invoices: [], filteredInvoices: [], ownerTrust: null, signoffsLoadOk: true, reviewedThrough: null };
 
 describe("a brand-new company's screens", () => {
-  it("★ Reports: no 'not signed off' line before anything is recorded — and it's back once there is", () => {
+  it("★ Reports: no 'not signed off' line before anything is recorded, nor after", () => {
     const none = renderViewHtml(ReportsView, { ...POPULATED, ...(VIEW_CONTEXT["ReportsView.jsx"] || {}), ...empty });
     expect(none).not.toContain("data-attestation");
-    // C740 — the owner never sees sign-off wording (their months show instead); the reviewer's seat still does
+    // C740 — the owner never sees sign-off wording (their months show instead)
     const ownerSome = renderViewHtml(ReportsView, { ...POPULATED, ...(VIEW_CONTEXT["ReportsView.jsx"] || {}), navSeat: owner, companyDataLoaded: true, signoffsLoadOk: true, reviewedThrough: null });
     expect(ownerSome).not.toContain("data-attestation");
-    // C761 — the owner's line about matching the bank reads after loading (absent in a static render)
-    const cpa = { seat: "reviewer", isReviewerSeat: true, sections: [], viewIds: [] };
-    const some = renderViewHtml(ReportsView, { ...POPULATED, ...(VIEW_CONTEXT["ReportsView.jsx"] || {}), navSeat: cpa, companyDataLoaded: true, signoffsLoadOk: true, reviewedThrough: null });
-    expect(some).toContain("data-attestation");
-    expect(some).toContain("No month has been signed off yet");
+    expect(none).not.toContain("No month has been signed off yet");
+    expect(ownerSome).not.toContain("No month has been signed off yet");
+    // C794 — the reviewer seat's attestation line went with the accountant view
   });
   it("Money's empty list: 'sorted into the right category', not 'fully coded'", () => {
     const h = renderViewHtml(MoneyView, { ...POPULATED, ...(VIEW_CONTEXT["MoneyView.jsx"] || {}), ...empty, contacts: [], docLibrary: [] });

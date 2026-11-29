@@ -26,10 +26,11 @@ describe("C530", () => {
   });
   it("the Transactions list wears exactly one Needs Review pill, on the same entry", () => {
     const t = text(renderViewHtml(BooksView, { ...POPULATED, invoices: rows, companyDataLoaded: true, getAccountByRole: (r) => chart.find(a => a.system_role === r) || null }));
-    expect((t.match(/Needs Review/g) || []).length).toBe(2);   // the filter pill + one row pill
-    const i = t.indexOf("Sysco – produce");
+    expect((t.match(/Needs Review/g) || []).length).toBe(1);   // one row pill (C794: the owner's filter pill reads "Needs a look")
+    expect(t).toContain("Needs a look");
+    const i = t.indexOf("Sysco produce")   // C794 — the owner list shows the vendor, then the description after it;
     expect(t.slice(i, i + 200)).toContain("Needs Review");
-    const j = t.indexOf("Corner Market – ice");
+    const j = t.indexOf("Corner Market ice");
     expect(t.slice(j, j + 200)).not.toContain("Needs Review");
   });
 });

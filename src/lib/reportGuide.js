@@ -11,23 +11,9 @@
 
 export const REPORTS_PURPOSE = "Pick a report below. Start with Profit & loss to see whether you made money.";
 
-const TABS = [
-  ["pl", "Profit & Loss"], ["balance", "Balance Sheet"], ["trial", "All account balances"],
-  ["araging", "Money owed to you"], ["apaging", "Bills to pay"], ["kpis", "Key numbers"],
-  ["vendor", "By Vendor"], ["gl", "By Category"], ["cashflow", "Cash Flow"], ["project", "By Project"],
-  ["monthly", "Monthly Reports"],
-];
-// The accountant's working tools — not hidden from them, just not put in front of an owner.
-const REVIEWER_ONLY = new Set(["trial"]);
-
-export function reportTabsFor({ reviewer = false } = {}) {
-  return TABS.filter(([id]) => reviewer || !REVIEWER_ONLY.has(id));
-}
-
-// ★ C640 — THE OWNER'S REPORTS: FOUR, IN AN OWNER'S WORDS; THE REST BEHIND "MORE REPORTS".
-// An owner had ten tabs. The four an owner asks about — did I make money, where does it go, who
-// do I pay, what came in and out of the bank — are always shown; the rest are one click away and
-// named plainly. Nothing is removed. The accountant's tabs (above) are unchanged.
+// ★ C640 — THE REPORTS: FOUR, IN AN OWNER'S WORDS; THE REST BEHIND "MORE REPORTS".
+// The four an owner asks about — did I make money, where does it go, who do I pay, what came in and
+// out of the bank — are always shown; the rest are one click away and named plainly.
 export const OWNER_REPORT_TABS = [["pl", "Profit & loss"], ["gl", "Where the money goes"], ["vendor", "Who you pay"], ["cashflow", "Cash in and out"]];
 export const OWNER_MORE_REPORT_TABS = [
   ["balance", "What you own and owe"], ["kpis", "Key numbers"], ["araging", "Customers who owe you"],
@@ -35,10 +21,14 @@ export const OWNER_MORE_REPORT_TABS = [
 ];
 // The tabs an owner sees: the four, plus the rest when "More reports" is open — and the report
 // currently on screen is always shown, so a report opened from elsewhere is never a hidden tab.
-export function ownerReportTabs({ showMore = false, current = null } = {}) {
-  const extra = OWNER_MORE_REPORT_TABS.filter(([id]) => showMore || id === current);
+export function ownerReportTabs({ showMore = false, current = null, admin = false } = {}) {
+  const more = admin ? [...OWNER_MORE_REPORT_TABS, ...ADMIN_MORE_REPORT_TABS] : OWNER_MORE_REPORT_TABS;
+  const extra = more.filter(([id]) => showMore || id === current);
   return [...OWNER_REPORT_TABS, ...extra];
 }
+// ★ C794 — the Shadow team's working check (every category's running balance, debits and credits) sits in
+// "More reports" for the platform admin only; it was the accountant view's tab.
+export const ADMIN_MORE_REPORT_TABS = [["trial", "All account balances"]];
 
 // What each report answers. One sentence, no accounting terms.
 export const REPORT_GUIDE = {

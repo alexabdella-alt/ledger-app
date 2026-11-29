@@ -1,17 +1,15 @@
 // ★ C744 — THE OWNER'S MONEY LIST SHOWS EACH PURCHASE ONCE. A removed bill carried a second
 // "REVERSAL: … +$145 · Correction" row, and a paid bill a second "Payment – … −$824.60" row —
-// to an owner, money leaving twice. Folded for the owner only; the accountant sees every entry.
+// to an owner, money leaving twice. (C794 — there is only the owner's list now.)
 import { describe, it, expect } from "vitest";
 import { renderViewHtml, VIEW_CONTEXT } from "./helpers/renderView.jsx";
 import { POPULATED } from "./helpers/populatedFixture.js";
 import MoneyView from "../src/components/views/MoneyView.jsx";
-import BooksView from "../src/components/views/BooksView.jsx";
 import { CLIENT_VIEW_IDS } from "../src/lib/nav.js";
 import { ownerListView } from "../src/lib/txnPresent.js";
 
-const owner = { seat: "client", isReviewerSeat: false, sections: [], viewIds: CLIENT_VIEW_IDS };
+const owner = { sections: [], viewIds: CLIENT_VIEW_IDS };
 const ownerHtml = () => renderViewHtml(MoneyView, { ...POPULATED, ...(VIEW_CONTEXT["MoneyView.jsx"] || {}), navSeat: owner, companyDataLoaded: true }).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
-const cockpitHtml = () => renderViewHtml(BooksView, { ...POPULATED, ...(VIEW_CONTEXT["BooksView.jsx"] || {}), navSeat: { seat: "reviewer", isReviewerSeat: true, sections: [] }, companyDataLoaded: true }).replace(/&#x27;/g, "'").replace(/<!-- -->/g, "");
 
 describe("C744 — owner's list, rendered", () => {
   it("★★ no separate correction row and no separate payment row", () => {
@@ -25,13 +23,7 @@ describe("C744 — owner's list, rendered", () => {
     expect(h).toMatch(/↩ Removed · Mar 11, 2026/);
     expect(h).toMatch(/Paid · Feb 2, 2026/);
   });
-  it("★★ the accountant still sees every entry", () => {
-    const h = cockpitHtml();
-    expect(h).toContain("REVERSAL:");
-    expect(h).toMatch(/Hill Country Milling Co\./);
-    expect(h).toContain("13 transaction");
-    expect(h).not.toMatch(/Paid · Feb 2, 2026/);
-  });
+  // C794 — the accountant's every-entry list went with the accountant view
 });
 
 const bill = (id, amt, extra = {}) => ({ id, db_entry_id: id, date: "2026-01-05", amount: amt, gl_code: "5010", vendor: "V", ...extra });
@@ -85,9 +77,8 @@ describe("C745 — the description doesn't repeat the name beside it (owner list
   it("★ nothing when the description was only the name", () => {
     expect(descAfterParty("Opening balances as of Jan 1, 2026", "Opening balances as of Jan 1, 2026")).toBe("");
   });
-  it("★★ rendered: the owner's row reads the name once; the accountant's row is unchanged", () => {
+  it("★★ rendered: the owner's row reads the name once", () => {
     expect(ownerHtml()).not.toMatch(/Corner Market – ice/);
     expect(ownerHtml()).toContain(">ice, paid by card<");
-    expect(cockpitHtml()).toMatch(/Corner Market – ice, paid by card/);
   });
 });

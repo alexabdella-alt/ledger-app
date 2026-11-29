@@ -35,7 +35,7 @@ const VERB = /^(set|on|handle|run|load|persist|book|mark|dismiss|open|close|show
 // `acknowledgementFor(label)` never ran and the missing entries looked like nothing. The
 // populated sweep found both immediately — the C195(7) shape, in the test harness itself.
 //
-// ★ AND `[]` IS TRUTHY, WHICH IS HOW IT DEFEATED A GUARD: TrustPanel writes
+// ★ AND `[]` IS TRUTHY, WHICH IS HOW IT DEFEATED A GUARD: TrustPanel (deleted C794) wrote
 // `acknowledgementFor ? acknowledgementFor(label) : ""` — correct code, and an empty array
 // sails past the check and then fails to be callable. A default that is falsy would trade
 // this for a different lie (a view would render its "no data" branch); getting the TYPE
@@ -120,7 +120,6 @@ const noop = () => undefined;
 const trustLine = { state: "ok", text: "" };
 export const VIEW_CONTEXT = {
   "DashboardView.jsx": { ownerTrust: { state: "all_clear", headline: "", sub: "", lines: { captured: trustLine, reviewed: trustLine, correct: trustLine } } },
-  "TrustPanel.jsx":    { ownerTrust: { state: "all_clear", headline: "", sub: "", lines: { captured: trustLine, reviewed: trustLine, correct: trustLine } } },
   "ReviewView.jsx":    { signOffReadinessFor: () => ({ ok: false, blockers: [] }) },
   "SendInvoiceView.jsx": { sentInvoiceDraft: { line_items: [], vendor: "", customer: "" }, sendInvoiceDraftState: { line_items: [] } },
   "DetailView.jsx":    { selectedInvoice: { id: "i1", vendor: "Test Vendor", amount: 100, date: "2026-08-01", gl_code: "6100", gl_name: "Rent", line_items: [] } },

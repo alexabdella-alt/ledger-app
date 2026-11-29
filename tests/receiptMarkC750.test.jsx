@@ -116,10 +116,11 @@ describe("C750 — the receipt section in an owner's words", () => {
     expect(canHaveReceipt({ id: "b", source: "upload" })).toBe(true);
     expect(canHaveReceipt(null)).toBe(false);
   });
-  it("★★ the panel uses them (and keeps 'SOURCE DOCUMENT' for the accountant)", () => {
+  it("★★ the panel uses them (C794 — 'SOURCE DOCUMENT' went with the accountant view)", () => {
     const panel = readFileSync(new URL("../src/components/TransactionDetailPanel.jsx", import.meta.url), "utf8");
     expect(panel).toContain("if (!srcDoc && !canHaveReceipt(sel, { settle })) return null;");
-    expect(panel).toContain('{showCodes ? "SOURCE DOCUMENT" : receiptHeading(glIsRevenue(sel.gl_code))}');
+    expect(panel).toContain("{receiptHeading(glIsRevenue(sel.gl_code))}");
+    expect(panel).not.toContain("SOURCE DOCUMENT");
     expect(panel).toContain("fileKindWord(doc.mediaType)");
     expect(panel).not.toContain("{doc.mediaType ? ` · ${doc.mediaType}` : \"\"}");
   });
