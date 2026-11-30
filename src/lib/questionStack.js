@@ -10,7 +10,7 @@
 // make the business healthier. Nothing drains while the owner is away. "Skip for now" sends a card to
 // the back; it never blocks. Pure here: the order, the meter, the "synced … ago" line, the words.
 // ═════════════════════════════════════════════════════════════════════════════
-import { fmtMoney } from "./format.js";
+import { fmtMoney, fmtDate } from "./format.js";
 import { sortByUrgency } from "./cardUrgency.js";
 import { BANK_CHAT_COPY } from "./bankLineChat.js";
 
@@ -49,8 +49,11 @@ export function recurringQuestion(r = {}) {
   const range = flat ? fmtMoney(r.avgAmount) : `${fmtMoney(r.minAmount)}–${fmtMoney(r.maxAmount)}`;
   return `${r.vendor} has charged you ${range} every month for the last ${r.count} months. Set it up as a regular charge, so it's always expected?`;
 }
+// C808 — a charge on a receipt card or in "What we just did" carries its date, so two same-vendor,
+// same-amount charges (two $500 flights) don't read as one charge shown twice.
+export const chargeLabel = (x = {}) => `${x.vendor} · ${fmtMoney(x.amount)}${x.date ? ` · ${fmtDate(x.date, { month: "short", day: "numeric" })}` : ""}`;
 export function receiptQuestion(x = {}) {
-  return `Do you have the receipt for ${x.vendor} · ${fmtMoney(x.amount)}?`;
+  return `Do you have the receipt for ${chargeLabel(x)}?`;
 }
 
 // What the meter shows: how many are sorted of all there were this visit, and the dollars filed.
@@ -132,7 +135,7 @@ export const STACK_COPY = {
   skip: "Skip for now",
   more: (n) => (n > 0 ? `${n} more after this` : "Last one"),
   doneTitle: "You're all caught up",
-  doneSub: ({ answered, dollars }) => `${answered === 1 ? "That one's" : `All ${answered} are`} answered — ${fmtMoney(dollars)} sorted just now. Your numbers below are up to date.`,
+  doneSub: ({ answered, dollars }) => `${answered === 1 ? "That one's" : `All ${answered} are`} answered${Math.abs(Number(dollars) || 0) >= 0.005 ? ` — ${fmtMoney(dollars)} sorted just now` : ""}. Your numbers below are up to date.`,   // C808 — no "$0.00 sorted" when the answers moved no money (receipts, regular charges)
   docTitle: (inv = {}) => `${inv.vendor || "A document"}${Number(inv.amount) ? ` · ${fmtMoney(Math.abs(Number(inv.amount)))}` : ""}`,
   doneDismiss: "Done",
   saving: "Saving your answer…",
@@ -153,7 +156,7 @@ export function summaryTitle(it = {}) {
   if (it.type === "bank" && it.g) return `${it.g.vendor || "A bank line"} · ${(it.g.count || 1) > 1 ? `${it.g.count} payments · ` : ""}${fmtMoney(Math.abs(Number(it.g.total) || 0))}`;
   if (it.type === "doc" && it.item) { const inv = it.item.invoice || {}; return `${inv.vendor || "A document"}${Number(inv.amount) ? ` · ${fmtMoney(Math.abs(Number(inv.amount)))}` : ""}`; }
   if (it.type === "recurring" && it.r) return `${it.r.vendor} · every month`;
-  if (it.type === "receipt" && it.x) return `${it.x.vendor} · ${fmtMoney(it.x.amount)}`;
+  if (it.type === "receipt" && it.x) return chargeLabel(it.x);   // C808
   if (it.type === "personal") return `${(it.items || []).length} charge${(it.items || []).length === 1 ? "" : "s"} you sorted`;
   return "An answer";
 }
@@ -176,6 +179,7 @@ export function freshAnswerLog(log = [], now = Date.now(), days = ANSWER_LOG_DAY
 export const ANSWER_LOG_COPY = {
   title: "What we just did",
   sub: "Where each answer went. Not right? Tap Change and tell the assistant.",
+  subNoChange: "Where each answer went.",   // C808 — only offer "Change" when a row shown has the button
   change: "Change",
   clear: "Clear",
   more: (n) => `Show ${n} more`,

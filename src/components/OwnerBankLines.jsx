@@ -4,7 +4,7 @@ import { ownerLineGroups } from "../lib/bankLineSort";
 import { bankLineQuestion, BANK_CHAT_COPY } from "../lib/bankLineChat";
 import { specialChoices } from "../lib/specialLines";
 import { bankCategoryLabel } from "../lib/bankCategories";
-import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY, answerRecord, addToAnswerLog, freshAnswerLog, changePrompt, ANSWER_LOG_COPY } from "../lib/questionStack";
+import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY, answerRecord, addToAnswerLog, freshAnswerLog, changePrompt, ANSWER_LOG_COPY, chargeLabel } from "../lib/questionStack";
 import { ClarificationCard } from "./ClarificationFlow";
 import { RecurringCard, ReceiptCard, PersonalCard } from "./StackCards";
 import { personalCandidates, personalSortDue, PERSONAL_SHOW } from "../lib/personalSort";
@@ -106,7 +106,7 @@ const STACK_CSS = `
 const OUT_MS = 260;
 
 // ★ C797 — "What we just did": each answer, where it went, and "Change" (opens the assistant on it).
-function AnswerLog({ log = [], onChange, onClear }) {
+export function AnswerLog({ log = [], onChange, onClear }) {
   const [all, setAll] = React.useState(false);
   if (!log.length) return null;
   const shown = all ? log : log.slice(0, 4);
@@ -116,7 +116,7 @@ function AnswerLog({ log = [], onChange, onClear }) {
         <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--sc-text)" }}>{ANSWER_LOG_COPY.title}</div>
         {onClear && <button data-answer-log-clear onClick={onClear} style={{ background: "none", border: "none", padding: 0, fontSize: 12, color: "var(--sc-text-mut)", cursor: "pointer" }}>{ANSWER_LOG_COPY.clear}</button>}
       </div>
-      <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 2 }}>{ANSWER_LOG_COPY.sub}</div>
+      <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 2 }}>{onChange && shown.some((r) => r.changeable) ? ANSWER_LOG_COPY.sub : ANSWER_LOG_COPY.subNoChange}</div>
       {shown.map((r) => (
         <div key={r.key} data-answer-log-row={r.type} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 0", borderTop: "1px solid var(--sc-surface-2)", marginTop: 6 }}>
           <span style={{ width: 18, height: 18, borderRadius: "50%", background: "var(--sc-success-soft)", color: "var(--sc-success)", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}><Icon name="check" size={12} strokeWidth={2.6} /></span>
@@ -255,7 +255,7 @@ export default function OwnerBankLines() {
   const behind = Math.min(2, Math.max(0, open.length - 1));
   const card = { background: "var(--sc-surface)", border: "1px solid var(--sc-border)", borderRadius: 16, padding: "18px 20px", boxShadow: "0 8px 24px rgba(0,0,0,0.10)" };
   const titleOf = (it) => it.type === "doc" ? STACK_COPY.docTitle(it.item.invoice) : it.type === "bank" ? bankLineQuestion(it.g)
-    : it.type === "recurring" ? it.r.vendor : it.type === "receipt" ? `${it.x.vendor} · ${fmtMoney(it.x.amount)}` : PERSONAL_TITLE;
+    : it.type === "recurring" ? it.r.vendor : it.type === "receipt" ? chargeLabel(it.x) : PERSONAL_TITLE;
   const leavingTitle = leaving ? titleOf(leaving.it) : "";
 
   // ── all caught up (only once every save has landed) ──
