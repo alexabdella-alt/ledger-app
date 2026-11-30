@@ -40,6 +40,7 @@ export function taxPacketRows({ year, companyName = "", legalForm = "", profile 
     if (d.notDeductible > 0.004) notes.push(`${money(d.notDeductible)} of ${money(d.raw)} spent doesn't count (meals at 50%)`);
     if (d.mileage) notes.push(`car by the IRS mileage rate; ${money(d.mileage.replaced)} of recorded car costs replaced (parking and tolls kept)`);
     else if (d.taxAdjusted) notes.push(`equipment by bonus depreciation; the books spread it over its life`);
+    if (d.vehicleCapped > 0.004) notes.push(`${money(d.vehicleCapped)} of a vehicle held back by the IRS yearly car limit (none applies over 6,000 lbs)`);   // C806
     add("Deductible spending", d.label, d.amount, notes.filter(Boolean).join(" · "));
   }
   const none = (deductions || []).find((d) => d.line === "none");

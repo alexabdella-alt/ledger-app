@@ -431,7 +431,7 @@ export default function TaxView() {
           <div key={d.key} data-deduction-line={d.line} style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 20px", borderBottom: "1px solid var(--sc-surface-2)" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 500 }}>{d.label}{scheduleC && <span style={{ fontSize: 11, color: "var(--sc-text-mut)", fontWeight: 400 }}> · line {d.line}</span>}</div>
-              <div style={{ fontSize: 11, color: "var(--sc-text-mut)", marginTop: 2 }}>{d.hint}{d.notDeductible > 0.004 ? ` · ${fmt(d.notDeductible)} of this doesn't count (meals count at 50%)` : ""}{d.mileage ? " · your car by the IRS mileage rate, plus parking and tolls" : d.taxAdjusted ? " · for tax, equipment is mostly deducted in full in the year you start using it, not spread out like in your books" : ""}</div>
+              <div style={{ fontSize: 11, color: "var(--sc-text-mut)", marginTop: 2 }}>{d.hint}{d.notDeductible > 0.004 ? ` · ${fmt(d.notDeductible)} of this doesn't count (meals count at 50%)` : ""}{d.mileage ? " · your car by the IRS mileage rate, plus parking and tolls" : d.taxAdjusted ? " · for tax, equipment is mostly deducted in full in the year you start using it, not spread out like in your books" : ""}{d.vehicleCapped > 0.004 ? ` · the IRS caps a car's write-off each year, so ${fmt(d.vehicleCapped)} of it comes off in later years (no cap if it weighs over 6,000 lbs, like a full-size pickup or SUV)` : ""}</div>
             </div>
             <div style={{ textAlign: "right", minWidth: 110 }}>
               <div style={{ fontSize: 15, fontWeight: 700, fontFamily: "'DM Mono',monospace", color: "var(--sc-text)" }}>{fmt(d.amount)}</div>

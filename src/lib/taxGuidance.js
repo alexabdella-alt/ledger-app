@@ -224,6 +224,7 @@ export function scheduleCBreakdown(invoices = [], year = new Date().getFullYear(
     const L = lines.get("13") || { line: "13", spent: 0, deductible: 0, accounts: new Set() };
     L.deductible += (Number(depreciation.tax) || 0) - (Number(depreciation.bookTracked) || 0);
     L.taxAdjusted = true;
+    if (Number(depreciation.vehicleCapped) > 0.004) L.vehicleCapped = r2(depreciation.vehicleCapped);   // C806
     lines.set("13", L);
   }
   if (mileageOn) {   // C692
@@ -244,7 +245,7 @@ export function scheduleCBreakdown(invoices = [], year = new Date().getFullYear(
 
   const rows = [...lines.values()]
     .map((L) => ({ line: L.line, label: LINES[L.line]?.plain || L.line, form: LINES[L.line]?.form || L.line,
-      spent: r2(L.spent), deductible: r2(L.deductible), accounts: [...L.accounts], taxAdjusted: !!L.taxAdjusted, mileage: L.mileage || null }))
+      spent: r2(L.spent), deductible: r2(L.deductible), accounts: [...L.accounts], taxAdjusted: !!L.taxAdjusted, vehicleCapped: L.vehicleCapped || 0, mileage: L.mileage || null }))
     .filter((r) => Math.abs(r.spent) >= 0.005 || Math.abs(r.deductible) >= 0.005)
     .sort((x, y) => (x.line === "none") - (y.line === "none") || LINE_ORDER.indexOf(x.line) - LINE_ORDER.indexOf(y.line));
   const deductibleTotal = r2(rows.reduce((s, r) => s + r.deductible, 0));
@@ -435,9 +436,29 @@ const monthsIn = (fromYmd, months, year) => {
 // C703 — `mileageRate`: the owner deducts the car by the standard mileage rate, which already
 // includes depreciation (Rev. Proc. 2019-46) — a vehicle gets no tax depreciation on top (its
 // book depreciation is still taken out of line 13). Vehicles are read from the asset's words.
+// ★ C806 — A CAR'S TAX WRITE-OFF IS CAPPED (IRC §280F, the "luxury auto" limits). Bonus depreciation
+// does not let a passenger car (or a truck/van rated 6,000 lbs gross weight or less) be written off in
+// full: each recovery year has a ceiling, set annually by the IRS for the year the car goes into use —
+// Rev. Proc. 2023-14 (2023), 2024-13 (2024), 2025-16 (2025), 2026-15 (2026). Year 1 is higher when bonus
+// applies (+$8,000). What the ceilings hold back is not lost: it comes off in later years, a year's
+// ceiling at a time ($ "4+" for every year after the third, until the cost is used up).
+// The estimate cannot see a vehicle's weight, so every vehicle gets the cap: a heavy SUV or pickup
+// (over 6,000 lbs, which has no cap) is UNDER-deducted — the estimate sets aside a little too much,
+// never too little. Business use is taken as 100% (the books hold it as a business asset).
+export const AUTO_CAPS = {
+  2023: { y1Bonus: 20200, y1: 12200, y2: 19500, y3: 11700, later: 6960 },
+  2024: { y1Bonus: 20400, y1: 12400, y2: 19800, y3: 11900, later: 7160 },
+  2025: { y1Bonus: 20200, y1: 12200, y2: 19600, y3: 11800, later: 7060 },
+  2026: { y1Bonus: 20300, y1: 12300, y2: 19800, y3: 11900, later: 7160 },
+};
+export function autoCapFor(inServiceYear, recoveryYear, bonus) {
+  const t = AUTO_CAPS[yearKey(AUTO_CAPS, inServiceYear)];
+  if (recoveryYear <= 1) return bonus ? t.y1Bonus : t.y1;
+  return recoveryYear === 2 ? t.y2 : recoveryYear === 3 ? t.y3 : t.later;
+}
 export const VEHICLE_ASSET = /\b(car|cars|truck|van|suv|vehicle|auto(mobile)?|pickup|sedan|minivan|tesla|toyota|honda|ford|chevrolet|chevy|nissan|subaru|jeep|bmw|mercedes|audi|kia|hyundai|rivian|lexus|volkswagen|vw|dodge|ram|gmc)\b/i;
 export function taxDepreciationFor({ assets = [], posted = [], year = new Date().getFullYear(), ledger = null, mileageRate = false } = {}) {
-  let tax = 0;
+  let tax = 0, vehicleCapped = 0;
   const live = (id) => !ledger || sourcePurchaseLive(ledger, id);
   // C724 — a SOLD or scrapped asset leaves the adjustment entirely: its book wear and tear (already in
   // profit) stands as the tax figure, and the sale's gain or loss is in profit too. Recapture on a sale
@@ -445,15 +466,29 @@ export function taxDepreciationFor({ assets = [], posted = [], year = new Date()
   const held = (assets || []).filter((a) => a && !a.deleted_at && a.status !== "disposed" && live(a.source_journal_entry_id));
   for (const a of held) {
     if (!(Number(a.cost) > 0) || !a.in_service_date) continue;
-    if (mileageRate && VEHICLE_ASSET.test(`${a.description || ""} ${a.vendor || ""}`)) continue;   // C703
+    const vehicle = VEHICLE_ASSET.test(`${a.description || ""} ${a.vendor || ""}`);
+    if (mileageRate && vehicle) continue;   // C703
     const cost = Number(a.cost), rate = bonusRateFor(a.in_service_date);
     const inYear = Number(String(a.in_service_date).slice(0, 4));
     const life = Math.max(1, Number(a.useful_life_months) || 60);
-    if (inYear === Number(year)) tax += cost * rate;
-    tax += (cost * (1 - rate)) * monthsIn(a.in_service_date, life, Number(year)) / life;
+    const uncapped = (y) => (y === inYear ? cost * rate : 0) + (cost * (1 - rate)) * monthsIn(a.in_service_date, life, y) / life;
+    if (!vehicle) { tax += uncapped(Number(year)); continue; }
+    // C806 — a vehicle: each year takes what the schedule allows, up to that year's §280F ceiling;
+    // what a ceiling held back carries forward (the schedule's running total less what was taken).
+    let sched = 0, taken = 0, thisYear = 0, thisUncapped = 0;
+    for (let y = inYear; y <= Number(year); y++) {
+      sched += uncapped(y);
+      const recoveryYear = y - inYear + 1;
+      const owed = Math.max(0, sched - taken);   // past the schedule's end, sched = cost: the rest, a ceiling a year
+      const allowed = Math.min(owed, autoCapFor(inYear, recoveryYear, rate > 0));
+      if (y === Number(year)) { thisYear = allowed; thisUncapped = uncapped(y); }
+      taken += allowed;
+    }
+    tax += thisYear;
+    vehicleCapped += Math.max(0, thisUncapped - thisYear);
   }
   const ids = new Set(held.map((a) => String(a.id)));
   const bookTracked = (posted || []).filter((p) => ids.has(String(p.asset_id)) && String(p.period_date || "").startsWith(String(year)) && live(p.journal_entry_id))
     .reduce((s, p) => s + (Number(p.amount) || 0), 0);
-  return { tax: r2(tax), bookTracked: r2(bookTracked) };
+  return { tax: r2(tax), bookTracked: r2(bookTracked), ...(vehicleCapped > 0.004 ? { vehicleCapped: r2(vehicleCapped) } : {}) };   // C806
 }

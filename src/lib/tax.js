@@ -305,7 +305,7 @@ export function deductionBreakdown(invoices, year = new Date().getFullYear(), ge
   const mileageRate = businessMiles > 0 && (!legalForm || legalForm === "sole_prop");   // C703
   const sc = scheduleCBreakdown(invoices, year, { chart: known, homeOfficeSqft, legalForm, grossIncome: revenueFor(invoices, year), depreciation: assets ? taxDepreciationFor({ ...assets, year, ledger: invoices, mileageRate }) : null, mileage: { miles: businessMiles, milesAfterChange: businessMilesAfterChange } });   // C683, C686, C692, C703
   const rows = sc.rows.map((r) => ({ key: r.line, line: r.line, label: r.label, form: r.form, amount: r.deductible, raw: r.spent,
-    categorized: r.spent > 0 || r.deductible > 0, hint: r.accounts.join(", "), notDeductible: r.taxAdjusted ? 0 : r2(r.spent - r.deductible), taxAdjusted: !!r.taxAdjusted, mileage: r.mileage || null }));
+    categorized: r.spent > 0 || r.deductible > 0, hint: r.accounts.join(", "), notDeductible: r.taxAdjusted ? 0 : r2(r.spent - r.deductible), taxAdjusted: !!r.taxAdjusted, vehicleCapped: r.vehicleCapped || 0, mileage: r.mileage || null }));
   // C703 — what the books show the business paid for the owner's own health insurance / retirement
   const personal = PERSONAL_RETURN_ITEMS.map((p) => ({ ...p, amount: 0, categorized: false, ask: true,
     booked: p.key === "health" ? (sc.ownerHealth || 0) : p.key === "retirement" ? (sc.ownerRetirement || 0) : 0 }));

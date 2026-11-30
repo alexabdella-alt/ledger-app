@@ -28,13 +28,13 @@ describe("C703 — the mileage rate already includes the car's depreciation (Rev
   const assets = [{ id: "a1", cost: 40000, in_service_date: "2026-02-01", useful_life_months: 60, description: "2026 Toyota RAV4" },
                   { id: "a2", cost: 3000, in_service_date: "2026-02-01", useful_life_months: 60, description: "Camera" }];
   it("a vehicle gets no tax depreciation when miles are used; other equipment still does", () => {
-    expect(taxDepreciationFor({ assets, year: 2026 }).tax).toBe(43000);
+    expect(taxDepreciationFor({ assets, year: 2026 }).tax).toBe(23300);   // C806 — the car at its 2026 §280F year-1 limit ($20,300) + the camera
     expect(taxDepreciationFor({ assets, year: 2026, mileageRate: true }).tax).toBe(3000);
   });
   it("in the estimate: miles on → the car isn't deducted twice", () => {
     const off = taxEstimate([rev(100000)], 2026, 0, { assets: { assets, posted: [] } });
     const on = taxEstimate([rev(100000)], 2026, 0, { assets: { assets, posted: [] }, businessMiles: 10000 });
-    expect(off.deductible).toBe(43000);
+    expect(off.deductible).toBe(23300);   // C806
     expect(on.deductible).toBe(Math.round((3000 + mileageDeduction({ year: 2026, miles: 10000 }).amount) * 100) / 100);
   });
   it("QuickBooks' car names are the car (line 9), so the mileage rate replaces them", () => {
