@@ -3,6 +3,37 @@ import { useERP } from "../ERPContext";
 import Icon from "../Icon";
 import { fmtDate } from "../../lib/format";
 import { PLANS, PLANS_EXCLUDE, QUOTE_CONTACT_EMAIL, sizeLimitCopy, billingState, billingHeadline, billingSub } from "../../lib/billing";
+import { referralLink, REFERRAL_COPY } from "../../lib/referral";
+
+// ★ C805 — "Give a month, get a month": the company's share link (copy / the phone's share sheet) and what it has earned.
+export function ReferralCard({ referral }) {
+  const [copied, setCopied] = React.useState(false);
+  if (!referral) return null;
+  const link = referralLink(referral.code);
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked: the link is on screen to select */ } };
+  const share = async () => { try { await navigator.share({ title: "Shadow", text: REFERRAL_COPY.shareText, url: link }); } catch { /* dismissed */ } };
+  const btn = { padding: "9px 14px", borderRadius: 9, fontSize: 13, fontWeight: 600, border: "none", background: "var(--sc-gold)", color: "var(--sc-on-accent)", cursor: "pointer", whiteSpace: "nowrap" };
+  return (
+    <div data-referral-card style={{ background: "var(--sc-surface)", border: "1px solid var(--sc-gold)", borderRadius: 14, padding: "18px 20px", marginBottom: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <Icon name="gift" size={18} style={{ color: "var(--sc-gold)" }} />
+        <div style={{ fontSize: 16, fontWeight: 600, color: "var(--sc-text)" }}>{REFERRAL_COPY.title}</div>
+      </div>
+      <div style={{ fontSize: 13, color: "var(--sc-text-2)", marginTop: 6, lineHeight: 1.55 }}>{REFERRAL_COPY.sub}</div>
+      {link ? (
+        <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+          <input data-referral-link readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Your share link"
+            style={{ flex: "1 1 220px", minWidth: 0, background: "var(--sc-surface-2)", border: "1px solid var(--sc-border-2)", borderRadius: 9, padding: "9px 12px", fontSize: 13, color: "var(--sc-text)", fontFamily: "'DM Mono', monospace", outline: "none" }} />
+          <button data-referral-copy onClick={copy} style={btn}>{copied ? REFERRAL_COPY.copied : REFERRAL_COPY.copy}</button>
+          {canShare && <button data-referral-share onClick={share} style={{ ...btn, background: "transparent", border: "1px solid var(--sc-border-2)", color: "var(--sc-text)" }}>{REFERRAL_COPY.share}</button>}
+        </div>
+      ) : <div style={{ fontSize: 13, color: "var(--sc-text-2)", marginTop: 10 }}>{REFERRAL_COPY.notReady}</div>}
+      <div data-referral-stats style={{ fontSize: 13, color: "var(--sc-text)", marginTop: 12 }}>{REFERRAL_COPY.stats(referral)}</div>
+      <div style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 6, lineHeight: 1.5 }}>{REFERRAL_COPY.rules}</div>
+    </div>
+  );
+}
 
 // ═════════════════════════════════════════════════════════════════════════════
 // C771 — SETTINGS → PLAN & BILLING. Where the company stands (trial / plan / payment problem), the
@@ -11,7 +42,7 @@ import { PLANS, PLANS_EXCLUDE, QUOTE_CONTACT_EMAIL, sizeLimitCopy, billingState,
 // Only the owner or an admin can change billing; everyone else sees the status.
 // ═════════════════════════════════════════════════════════════════════════════
 export default function BillingView() {
-  const { subscription, startCheckout, openBillingPortal, isOwner, isAdmin } = useERP();
+  const { subscription, startCheckout, openBillingPortal, isOwner, isAdmin, referral } = useERP();
   const [busy, setBusy] = React.useState(null);
   const st = billingState(subscription);
   const canChange = !!(isOwner || isAdmin);
@@ -41,6 +72,8 @@ export default function BillingView() {
           </button>
         )}
       </div>
+
+      <ReferralCard referral={referral && referral.code !== undefined ? referral : null} />
 
       {!paying && (
         <div data-billing-plans style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>

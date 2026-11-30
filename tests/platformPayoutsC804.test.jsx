@@ -109,7 +109,7 @@ describe("C804 — on Taxes", () => {
     const v = renderViewHtml(() => <PlatformPayouts years={[2026]} />, { invoices: BOOKS, recordPayoutFees: async () => ({}), isViewer: true });
     expect(v).toContain("deposited from Stripe");
     expect(v).not.toContain("data-payout-gross");
-    expect(renderViewHtml(() => <PlatformPayouts years={[2026]} />, { invoices: BOOKS, isViewer: false })).not.toContain("data-payout-gross");   // no way to save → no box
+    expect(renderViewHtml(() => <PlatformPayouts years={[2026]} />, { invoices: BOOKS, isViewer: false, recordPayoutFees: null })).not.toContain("data-payout-gross");   // no way to save → no box
   });
   it("★ said plainly", () => {
     expect(PAYOUT_COPY.added({ name: "Stripe", total: 2910, existing: { fees: 90 } })).toBe("✓ $90.00 of Stripe fees added — your income now shows $3,000.00.");

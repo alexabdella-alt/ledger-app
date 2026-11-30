@@ -125,3 +125,34 @@ function timingSafeEqual(a, b) {
 
 // The events that change a company's plan.
 export const HANDLED_EVENTS = ["checkout.session.completed", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "invoice.payment_failed", "invoice.paid"];
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ★ C805 — GIVE A MONTH, GET A MONTH (migration 107). When a company that signed up from a friend's link
+// pays its FIRST real invoice, the friend who shared the link gets a free month:
+//   • a Stripe customer (paying now, or paid before) → a credit on their Stripe balance worth one month of
+//     their plan (Stripe takes it off their next invoice — or the first one when they come back);
+//   • never subscribed (still on the trial, or the trial ran out) → 30 more trial days from today or the
+//     trial's end, whichever is later.
+// Capped at 12 free months in any 12 months, so a link posted widely can't zero a bill forever.
+// ─────────────────────────────────────────────────────────────────────────────
+export const REFERRAL_REWARD_DAYS = 30;
+export const REFERRAL_CAP_PER_YEAR = 12;
+
+// Does this Stripe event earn the referrer their month? A paid invoice that actually charged money.
+export function earnsReferral(event = {}) {
+  const obj = (event.data && event.data.object) || {};
+  return event.type === "invoice.paid" && Number(obj.amount_paid) > 0;
+}
+
+// What the referrer gets. `sub` = their latest subscriptions row; `monthCents` = one month of their plan.
+export function referralReward({ sub = null, monthCents = 0, rewardedLastYear = 0, now = new Date() } = {}) {
+  if (Number(rewardedLastYear) >= REFERRAL_CAP_PER_YEAR) return { kind: "capped" };
+  if (sub && sub.stripe_customer_id && Number(monthCents) > 0) return { kind: "credit", amountCents: Math.round(Number(monthCents)) };
+  const from = Math.max(now.getTime(), Date.parse((sub && sub.trial_ends_at) || "") || 0);
+  return { kind: "trial", trialEndsAt: new Date(from + REFERRAL_REWARD_DAYS * 86400000).toISOString() };
+}
+
+// The Stripe balance-transaction fields for a credit (a NEGATIVE amount is money the customer has to spend).
+export function referralCreditFields({ amountCents, currency = "usd" } = {}) {
+  return { amount: String(-Math.abs(Math.round(Number(amountCents) || 0))), currency: String(currency || "usd"), description: "Free month — a friend you referred subscribed to Shadow" };
+}

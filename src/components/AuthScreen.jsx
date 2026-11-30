@@ -3,6 +3,7 @@ import { authErrorCopy } from "../lib/authErrorCopy";
 import { supabase } from "../lib/supabase";
 import LegalView from "./LegalView";
 import Icon from "./Icon";
+import { REFERRAL_COPY } from "../lib/referral";   // C805
 import { AUTH_TAGLINE, AUTH_FEATURES, AUTH_FOOTER, AUTH_TRUST, AUTH_HEADINGS, inviteRoleLabel, authFormProblem, confirmEmailCopy, PASSWORD_MIN } from "../lib/firstRun";
 
 // Shadow eclipse mark — a luminous disc partly occluded by shadow.
@@ -27,9 +28,9 @@ function EclipseMark({ size = 40 }) {
   );
 }
 
-function AuthScreen({ onAuth, invite }) {
+function AuthScreen({ onAuth, invite, referred = false }) {
   const inviteValid = invite && !invite.invalid && !invite.error && invite.status === "pending" && !invite.expired;
-  const [mode, setMode] = React.useState(inviteValid ? "signup" : "login");
+  const [mode, setMode] = React.useState(inviteValid || referred ? "signup" : "login");   // C805 — a friend's link opens on sign-up
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [name, setName] = React.useState("");
@@ -140,6 +141,8 @@ function AuthScreen({ onAuth, invite }) {
             {/* C767 — on a phone the form comes first, so the trust line rides with the name */}
             <span data-auth-trust-mini style={{ marginLeft:"auto", display:"inline-flex", alignItems:"center", gap:5, fontSize:12, fontWeight:600, color:"var(--sc-text-2)" }}><Icon name="shield" size={14} />{AUTH_TRUST.badge}</span>
           </div>
+          {/* C805 — arrived from a friend's share link */}
+          {referred && !invite && <div data-auth-referred style={{ background:"var(--sc-gold-soft)", border:"1px solid var(--sc-gold)", borderRadius:12, padding:"12px 14px", marginBottom:18, fontSize:13, color:"var(--sc-gold)", lineHeight:1.5 }}>{REFERRAL_COPY.authBanner}</div>}
           {invite && (
             inviteValid ? (
               <div style={{ background:"var(--sc-gold-soft)", border:"1px solid var(--sc-gold)", borderRadius:12, padding:"12px 14px", marginBottom:18, fontSize:13, color:"var(--sc-gold)", lineHeight:1.5 }}>

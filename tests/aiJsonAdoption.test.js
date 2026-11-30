@@ -91,6 +91,8 @@ describe("★★ nothing parses an AI reply by hand any more", () => {
       // `declinedRecurring.js` parses browser storage through an INJECTED handle (so it can be
       // tested), which hides the `localStorage` token the rule below keys on. Not a model reply.
       if (rel.endsWith("lib/declinedRecurring.js")) continue;
+      // C805 — `referral.js` reads the stored share code the same way (browser storage, handed in). Not a model reply.
+      if (rel.endsWith("lib/referral.js")) continue;
       const text = fs.readFileSync(f, "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
       for (const m of text.matchAll(/JSON\.parse\(([^)]{0,160})/g)) {
         // Local/browser state is not a model reply.
