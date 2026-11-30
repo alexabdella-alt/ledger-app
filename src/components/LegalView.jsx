@@ -1,12 +1,15 @@
 import React from "react";
+import { QUOTE_CONTACT_EMAIL } from "../lib/billing";
 
 // Terms of Service + Privacy Policy (Item 18). Self-contained (no app context) so
 // it works both inside the app and on the pre-login auth screen.
 // Plain English, professional, and protective of the operator.
 
-const EFFECTIVE = "September 15, 2026";
+const EFFECTIVE = "November 30, 2026";   // C809 — Plaid and Stripe named; standalone page at /privacy
 const PRODUCT = "Shadow";
-const SUPPORT_EMAIL = "support@shadowcfo.app"; // placeholder — update before launch
+// C809 — the placeholder (support@shadowcfo.app) was on a domain we don't own; this is the address the operator already
+// publishes on the plans page (C774), so a reader of the policy has one that answers.
+const SUPPORT_EMAIL = QUOTE_CONTACT_EMAIL;
 
 const s = {
   page: { minHeight: "100%", background: "var(--sc-bg)", fontFamily: "'DM Sans', system-ui, sans-serif", color: "var(--sc-text)" },
@@ -76,6 +79,7 @@ function Privacy() {
       <p style={s.p}>We collect the information you give us to provide the service:</p>
       <ul style={{ margin: "0 0 10px", paddingLeft: 20 }}>
         <li style={s.li}><strong>Financial documents and transactions</strong> — invoices, receipts, bank statements, contracts, journal entries, and the figures derived from them.</li>
+        <li style={s.li}><strong>Connected bank and card accounts</strong> — if you connect an account, its name, last four digits, balance, and transactions (see Plaid below).</li>
         <li style={s.li}><strong>Account information</strong> — your name, email, company details, and authentication credentials (passwords are hashed; we never store them in plain text).</li>
         <li style={s.li}><strong>Usage data</strong> — basic, non-financial diagnostics (e.g., error reports) used to keep the product reliable. Financial data is stripped from error reports before they leave your browser.</li>
       </ul>
@@ -91,7 +95,8 @@ function Privacy() {
         <li style={s.li}><strong>Vercel</strong> — hosts the application itself. As with any website, it sees the ordinary connection details of your visits (such as your IP address) in its access logs.</li>
         <li style={s.li}><strong>Sentry</strong> — error monitoring, so we learn when something breaks. It receives the signed-in account's email address, which company was open, and technical details of the error. Financial figures, documents and contact details are removed before anything is sent.</li>
         <li style={s.li}><strong>Google</strong> — supplies the small logos shown beside vendors we recognize. Your browser asks Google for the logo of a vendor's public website; nothing about your books or your account is sent with that request.</li>
-        <li style={s.li}><strong>Payments</strong> — there are no paid plans yet. When there are, the payment processor will be named here before it handles anything.</li>
+        <li style={s.li}><strong>Plaid</strong> — connects your bank and card accounts, only if you choose to. You sign in to your bank inside Plaid's own window; we never see or store your bank username or password. Plaid sends us the accounts' names, the last four digits of each account number, balances, and transactions, and it can read only — it cannot move money. When you disconnect an account in Shadow, we tell Plaid to end the connection. Plaid's handling of your information is described in the <a href="https://plaid.com/legal/#end-user-privacy-policy" target="_blank" rel="noopener noreferrer" style={{ color: "inherit" }}>Plaid End User Privacy Policy</a>.</li>
+        <li style={s.li}><strong>Stripe</strong> — processes subscription payments. Stripe receives your email address, your company's name, and the card you pay with; your card number goes straight to Stripe and never reaches us.</li>
       </ul>
       <p style={s.p}><strong>We never sell your data.</strong> We share data with processors only as needed to run the service, and we do not share your financial information with third parties for their own purposes.</p>
 

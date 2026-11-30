@@ -48,6 +48,8 @@ describe("C336 — every module under src/ has an importer, or is a named hold",
     "src/lib/apBackfill.js": "AP/AR historical backfill planners — a no-op on current data, kept for a real-client conversion",
     "src/lib/vendorBackfill.js": "the O88 backfill — ▶ HOLD under Amendment B; runs only in tests until shadow mode says PROCEED",
   };
+  const HTML_ENTRIES = ["index.html", "privacy/index.html"].filter((h) => fs.existsSync(h))
+    .flatMap((h) => [...fs.readFileSync(h, "utf8").matchAll(/<script[^>]*src="\/(src\/[^"]+)"/g)].map((m) => m[1]));
   const walk = (d) => fs.readdirSync(d).flatMap((f) => { const p = path.join(d, f); return fs.statSync(p).isDirectory() ? walk(p) : /\.(js|jsx)$/.test(f) ? [p] : []; });
   const root = path.join(process.cwd(), "src");
   const files = walk(root);
@@ -57,6 +59,8 @@ describe("C336 — every module under src/ has an importer, or is a named hold",
     for (const f of files) {
       const rel = path.relative(process.cwd(), f);
       if (/(^|\/)(main|App)\.jsx$/.test(rel)) continue;
+      // C809 — a page's entry module is loaded by its HTML file (`<script src="/src/…">`), not by an import.
+      if (HTML_ENTRIES.includes(rel)) continue;
       const name = path.basename(f).replace(/\.jsx?$/, "");
       const pat = new RegExp(`from\\s+["'][^"']*/${name}(\\.jsx?)?["']`);
       const imported = files.some((g) => g !== f && pat.test(texts[g]));

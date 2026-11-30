@@ -19,6 +19,9 @@ export default defineConfig({
   build: {
     // Only emit source maps when we're going to upload them to Sentry.
     sourcemap: sentryEnabled,
+    // C809 — a second page: the privacy policy at /privacy, readable without signing in. The app's entry keeps the
+    // name `index` so its bundle is still /assets/index-<hash>.js, as the deploy checks expect.
+    rollupOptions: { input: { index: "index.html", privacy: "privacy/index.html" } },
   },
   optimizeDeps: {
     exclude: ["@supabase/supabase-js"]
