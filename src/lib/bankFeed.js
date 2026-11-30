@@ -245,6 +245,7 @@ export const BANK_FEED_COPY = {
   sub: "Connect once and new transactions come in by themselves every day — no statements to upload. It's read-only: we can see transactions and balances, and nothing can move money. You sign in to your bank in Plaid's own window; we never see your password.",
   connect: "Connect a bank or card",
   connecting: "Connecting…",
+  oauthLost: "Your bank sent you back, but we couldn't pick up where you left off — tap \"Connect a bank or card\" to try again.",   // C807
   syncNow: "Sync now",
   syncing: "Syncing…",
   reconnect: "Sign in again",

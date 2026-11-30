@@ -16,7 +16,10 @@
 // the feature.
 //
 // Secrets (set by the operator in Supabase → Edge Functions → Secrets — never in the repo, never pasted
-// into a chat): PLAID_CLIENT_ID, PLAID_SECRET, PLAID_ENV (sandbox | production).
+// into a chat): PLAID_CLIENT_ID, PLAID_SECRET, PLAID_ENV (sandbox | production), and optionally
+// PLAID_REDIRECT_URI (C807 — e.g. https://www.shadowcfo.org/ — must ALSO be on Plaid's dashboard "Allowed
+// redirect URIs" list, or Plaid refuses every link token; unset = the pop-up flow only, which works on a
+// computer and most phone browsers but not in-app browsers like Instagram's or Mail's).
 // Deploy: supabase functions deploy bank-feed --project-ref hhhuvoycumjzcjbawwff   (JWT verification ON)
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
@@ -28,6 +31,7 @@ const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PLAID_CLIENT_ID = Deno.env.get("PLAID_CLIENT_ID") || "";
 const PLAID_SECRET = Deno.env.get("PLAID_SECRET") || "";
 const PLAID_ENV = Deno.env.get("PLAID_ENV") || "sandbox";
+const PLAID_REDIRECT_URI = (Deno.env.get("PLAID_REDIRECT_URI") || "").trim() || null;   // C807
 const BASE = plaidBase(PLAID_ENV);
 
 const cors = {
@@ -95,8 +99,8 @@ serve(async (req) => {
         if (!found?.s) return json(404, { error: "not_found" });
         accessToken = found.s.access_token;
       }
-      const r = await plaid("/link/token/create", linkTokenBody({ clientUserId: user.id, accessToken }));
-      return json(200, { linkToken: r.link_token });
+      const r = await plaid("/link/token/create", linkTokenBody({ clientUserId: user.id, accessToken, redirectUri: PLAID_REDIRECT_URI }));
+      return json(200, { linkToken: r.link_token, redirect: !!PLAID_REDIRECT_URI });
     }
 
     if (action === "exchange") {

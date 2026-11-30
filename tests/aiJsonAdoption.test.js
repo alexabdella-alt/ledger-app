@@ -93,6 +93,8 @@ describe("★★ nothing parses an AI reply by hand any more", () => {
       if (rel.endsWith("lib/declinedRecurring.js")) continue;
       // C805 — `referral.js` reads the stored share code the same way (browser storage, handed in). Not a model reply.
       if (rel.endsWith("lib/referral.js")) continue;
+      // C807 — `plaidLink.js` reads the kept Plaid link token the same way (browser storage). Not a model reply.
+      if (rel.endsWith("lib/plaidLink.js")) continue;
       const text = fs.readFileSync(f, "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
       for (const m of text.matchAll(/JSON\.parse\(([^)]{0,160})/g)) {
         // Local/browser state is not a model reply.

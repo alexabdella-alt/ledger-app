@@ -148,7 +148,7 @@ import TeamView from "./components/views/TeamView";
 import BillingView from "./components/views/BillingView";
 import { billingState, isReadOnly, trialReminder, readOnlyCopy, BILLING_OFF_COPY } from "./lib/billing";
 import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, hasLiveBankConnection, feedLineCounts, bankOpeningPlan, BANK_OPENING_COPY, freshlySyncedAccountIds, BANK_FEED_COPY } from "./lib/bankFeed";
-import { openPlaidLink } from "./lib/plaidLink";
+import { openPlaidLink, resumePlaidLink, PENDING_LINK_KEY, BOOT_HREF, pendingLinkRecord, oauthReturnOf, pendingLinkFor, withoutOAuthState } from "./lib/plaidLink";
 import { ownerLinePlan, ownerLineGroups, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
 import { fileKnownMerchants, knownMerchant } from "./lib/merchantDirectory";
 import { fileByBankCategory } from "./lib/bankCategories";
@@ -8394,6 +8394,14 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     })();
   }, [companyDataLoaded, currentCompany?.id, openingPosted, openingBalances, bankConnections, bankFeedLineRows, bankAccounts, cutoffDate]); // eslint-disable-line
 
+  // ★ C807 — while Link is open its token is kept (with this company), so a big bank that sends the person
+  // back to our address (OAuth on a phone) can pick up where it left off; cleared once Link settles.
+  const keepPendingLink = (linkToken, mode, connectionId = null) => { try { localStorage.setItem(PENDING_LINK_KEY, pendingLinkRecord({ linkToken, mode, connectionId, companyId: currentCompany.id })); } catch { /* storage blocked: the pop-up flow still works */ } };
+  const dropPendingLink = () => { try { localStorage.removeItem(PENDING_LINK_KEY); } catch { /* storage blocked */ } };
+  const openLinkKept = async (linkToken, mode, connectionId = null) => {
+    keepPendingLink(linkToken, mode, connectionId);
+    try { return await openPlaidLink(linkToken); } finally { dropPendingLink(); }
+  };
   const connectBank = async () => {
     if (trialLocked) { showNotification(readOnlyCopy(billingNow, "a new bank can't be connected"), "error"); return; }
     setBankFeedBusy("connect");
@@ -8401,8 +8409,12 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const t = await callBankFeed("link_token");
       if (!t.linkToken) { showNotification(t.message || "Couldn't start connecting — please try again.", "error"); return; }
       let link;
-      try { link = await openPlaidLink(t.linkToken); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
-      if (!link.ok) return;   // closed without connecting
+      try { link = await openLinkKept(t.linkToken, "connect"); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
+      await finishConnect(link);
+    } finally { setBankFeedBusy(false); }
+  };
+  const finishConnect = async (link) => {
+      if (!link || !link.ok) return;   // closed without connecting
       const inst = link.metadata?.institution || {};
       const ex = await callBankFeed("exchange", { publicToken: link.publicToken, institution: { id: inst.institution_id || null, name: inst.name || null } });
       if (!ex.connection) { showNotification(ex.message || "Couldn't finish connecting — please try again.", "error"); return; }
@@ -8414,7 +8426,6 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // the bank may need a moment to send its history: try now, and once more shortly
       setTimeout(() => syncBankFeedsRef.current?.({ quiet: true, extraAccounts: created }), 1500);
       setTimeout(() => syncBankFeedsRef.current?.({ quiet: true, extraAccounts: created }), 30000);
-    } finally { setBankFeedBusy(false); }
   };
   const reconnectBank = async (connectionId) => {
     setBankFeedBusy("reconnect");
@@ -8422,14 +8433,40 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const t = await callBankFeed("link_token", { connectionId });
       if (!t.linkToken) { showNotification(t.message || "Couldn't start — please try again.", "error"); return; }
       let link;
-      try { link = await openPlaidLink(t.linkToken); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
-      if (!link.ok) return;
+      try { link = await openLinkKept(t.linkToken, "reconnect", connectionId); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
+      await finishReconnect(link, connectionId);
+    } finally { setBankFeedBusy(false); }
+  };
+  const finishReconnect = async (link, connectionId) => {
+      if (!link || !link.ok || !connectionId) return;
       await callBankFeed("reconnected", { connectionId });
       logAudit("bank_reconnected", "Signed in to a connected bank again", null, { connection_id: connectionId });
       await loadBankConnections(currentCompany.id);
       setTimeout(() => syncBankFeedsRef.current?.({ quiet: true }), 1500);
-    } finally { setBankFeedBusy(false); }
   };
+  // ★ C807 — back from a big bank's own sign-in page (?oauth_state_id=…): open Link again with the kept
+  // token and the exact address we landed on, then finish the connection as if it had never left.
+  const oauthResumedRef = useRef(false);
+  useEffect(() => {
+    if (oauthResumedRef.current || !currentCompany?.id || !companyDataLoaded) return;
+    const back = oauthReturnOf(BOOT_HREF);
+    if (!back) return;
+    oauthResumedRef.current = true;
+    try { window.history.replaceState(window.history.state, "", withoutOAuthState(window.location.href)); } catch { /* no history API */ }
+    let stored = null; try { stored = localStorage.getItem(PENDING_LINK_KEY); } catch { /* storage blocked */ }
+    const pending = pendingLinkFor(stored, currentCompany.id);
+    dropPendingLink();
+    if (!pending) { showNotification(BANK_FEED_COPY.oauthLost, "error"); return; }
+    (async () => {
+      setBankFeedBusy(pending.mode);
+      try {
+        let link;
+        try { link = await resumePlaidLink(pending.linkToken, back); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
+        if (pending.mode === "reconnect") await finishReconnect(link, pending.connectionId);
+        else await finishConnect(link);
+      } finally { setBankFeedBusy(false); }
+    })();
+  }, [currentCompany?.id, companyDataLoaded]); // eslint-disable-line
   const disconnectBank = async (connectionId) => {
     const c = bankConnections.find((x) => x.id === connectionId);
     if (typeof window !== "undefined" && !window.confirm(BANK_FEED_COPY.disconnectConfirm(c?.institution_name))) return;
