@@ -1,7 +1,7 @@
 import React from "react";
 import { useERP } from "./ERPContext";
 import { fmtMoney } from "../lib/format";
-import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY, fromChoices, FROM_COPY, BANK_DAYS_DEFAULT } from "../lib/bankFeed";
+import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY, fromChoices, FROM_COPY, BANK_DAYS_DEFAULT, qboThroughDate } from "../lib/bankFeed";
 import { todayLocal } from "../lib/format";
 import { agoText, lastSyncedAt, bankFeedStatus, HOME_SYNC_COPY } from "../lib/questionStack";
 import VendorAvatar from "./VendorAvatar";
@@ -82,9 +82,10 @@ const TONE = {
 };
 
 export default function HomeBankSync() {
-  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked, cutoffDate, openingPosted, bankFeedMaxDays } = useERP();
-  // C817 — before the books have a start date: how far back to bring transactions in
-  const choices = React.useMemo(() => (!cutoffDate && !openingPosted ? fromChoices(todayLocal(), bankFeedMaxDays || BANK_DAYS_DEFAULT) : []), [cutoffDate, openingPosted, bankFeedMaxDays]);
+  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked, cutoffDate, bankFeedMaxDays, invoices } = useERP();
+  // C817 — how far back to bring transactions in; C818 — never before the books' start, and from where QuickBooks stops
+  const qboThrough = React.useMemo(() => qboThroughDate(invoices || []), [invoices]);
+  const choices = React.useMemo(() => fromChoices(todayLocal(), bankFeedMaxDays || BANK_DAYS_DEFAULT, { floor: cutoffDate || null, qboThrough }), [cutoffDate, bankFeedMaxDays, qboThrough]);
   const [fromKey, setFromKey] = React.useState(null);
   const picked = choices.find((c) => c.key === fromKey) || choices[0] || null;
   React.useEffect(() => { if (!isViewer) checkBankFeed?.(); }, []); // eslint-disable-line
@@ -119,7 +120,7 @@ export default function HomeBankSync() {
                 {c.label}
               </label>
             ))}
-            <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 4, lineHeight: 1.5 }}>{FROM_COPY.sub}</div>
+            <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 4, lineHeight: 1.5 }}>{qboThrough ? FROM_COPY.qboNote(qboThrough) : FROM_COPY.sub}</div>
           </fieldset>
         )}
       </section>
@@ -185,7 +186,7 @@ export default function HomeBankSync() {
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "11px 20px", background: "var(--sc-surface-2)", borderTop: "1px solid var(--sc-border)" }}>
         <span style={{ color: "var(--sc-success)", display: "inline-flex" }}><Icon name="shield" size={15} /></span>
         <span data-home-bank-readonly style={{ fontSize: 12, color: "var(--sc-text-2)", flex: "1 1 260px", minWidth: 0 }}>{HOME_SYNC_COPY.readOnly}</span>
-        {canManage && <button data-home-bank-add onClick={() => connectBank()} disabled={busy} style={{ background: "none", border: "none", padding: 0, fontSize: 12.5, color: "var(--sc-gold)", cursor: busy ? "default" : "pointer", fontWeight: 600, whiteSpace: "nowrap" }}>{bankFeedBusy === "connect" ? BANK_FEED_COPY.connecting : HOME_SYNC_COPY.addAnother}</button>}
+        {canManage && <button data-home-bank-add onClick={() => connectBank({ from: choices[0] && choices[0].key === "qbo" ? choices[0].from : null })} disabled={busy} style={{ background: "none", border: "none", padding: 0, fontSize: 12.5, color: "var(--sc-gold)", cursor: busy ? "default" : "pointer", fontWeight: 600, whiteSpace: "nowrap" }}>{bankFeedBusy === "connect" ? BANK_FEED_COPY.connecting : HOME_SYNC_COPY.addAnother}</button>}
       </div>
     </section>
   );

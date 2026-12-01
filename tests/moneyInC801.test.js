@@ -97,7 +97,7 @@ describe("C801 — wired in", () => {
     expect(app).toContain("const withMoneyIn0 = fileMoneyIn(withBank, {");
     expect(app).toContain("const withMoneyIn1 = fileSpecialLines(withMoneyIn0, specialLinesContext());");   // C803 — then the special lines
     expect(app).toContain("const withMoneyIn = applyAccountUse(withMoneyIn1, accountUseContext(account));");   // C812 — then what the account is used for
-    expect(app).toContain("const deduped = markAlreadyBooked(withMoneyIn, invoicesRef.current, { offsetCode: dedupOffset });");
+    expect(app).toContain("const deduped = markAlreadyBooked(withMoneyIn, invoicesRef.current, { offsetCode: dedupOffset, claimed: claimedEntries });");
   });
   it("★★★ deposits already booked as income are fixed in place — guarded, audited, on sync and once per visit", () => {
     const i = app.indexOf("const fixMoneyInBookedAsIncome = async () => {");

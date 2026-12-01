@@ -7,7 +7,8 @@ import { findDuplicate, downloadCSV } from "../../lib/insights";
 import { fmtSignedMoney } from "../../lib/format";
 import { validateUpload } from "../../lib/uploadGuard";
 import { buildAccountInsert } from "../../lib/writeShapes";
-import { splitQboRowsAtCutoff, qboBeforeCutoffCopy } from "../../lib/qboCutoff";
+import { splitQboRowsAtCutoff, qboBeforeCutoffCopy, qboBankOverlap } from "../../lib/qboCutoff";
+import { checkedRowUpdate } from "../../lib/checkedWrite";
 
 const ROW_CAP = 10000;
 const FIELDS = [["date", "Date"], ["type", "Type"], ["num", "Num"], ["name", "Vendor / Name"], ["account", "Account"], ["split", "Split"], ["amount", "Amount"], ["debit", "Debit"], ["credit", "Credit"], ["memo", "Memo / Description"]];
@@ -17,7 +18,7 @@ export default function QBOImportView() {
   const { BOOKABLE_ACCOUNTS,
     currentCompany, session, supabase, CHART_OF_ACCOUNTS, getAccountByRole, getAccountByCode,
     invoices, isAdmin, logAudit, showNotification, setView, loadAllData, flagBookingVisibilityFailure, storeDocument, routeFileToType,
-    cutoffDate,
+    cutoffDate, statementExceptions, loadStatementExceptions,
   } = useERP();
 
   const [step, setStep] = React.useState("instructions"); // instructions|upload|columns|accounts|importing|summary
@@ -197,10 +198,15 @@ export default function QBOImportView() {
       }
     } catch (e) { console.warn("[qbo] source document not stored:", e?.message || e); }
 
-    let imported = 0, skipped = 0, failedN = parsed.failed.length, total = 0;
+    let imported = 0, skipped = 0, failedN = parsed.failed.length, total = 0, bankCovered = 0, settledLines = 0;
     const toBook = [];
-    for (const r of rows) {
+    // ★★ C818 — the bank's money is already here: a row the bank connection (or a bank statement) booked is skipped; a row
+    // matching a bank line still waiting on "What were these for?" is imported and settles that question
+    const overlap = qboBankOverlap(rows, { entries: invoices, heldLines: (statementExceptions || []).filter((e) => e && e.kind === "line") });
+    for (const [ri, r] of rows.entries()) {
       const a = Number(r.amount) || 0;
+      const hit = overlap.get(ri);
+      if (hit && hit.kind === "entry") { bankCovered++; continue; }
       // Duplicate against already-booked entries.
       const dup = findDuplicate({ vendor: r.name || r.account, amount: Math.abs(a), date: r.date }, invoices);
       if (dup) { skipped++; continue; }
@@ -208,7 +214,7 @@ export default function QBOImportView() {
       const offsetCode = (r.split && matchAccount(r.split, CHART_OF_ACCOUNTS, getAccountByRole)) || cashCode;
       const pId = acctId[primaryCode], oId = acctId[offsetCode];
       if (!pId || !oId) { failedN++; continue; }
-      toBook.push({ r, a, pId, oId });
+      toBook.push({ r, a, pId, oId, heldLineId: hit && hit.kind === "line" ? hit.id : null });
       total += Math.abs(a);
     }
 
@@ -250,6 +256,13 @@ export default function QBOImportView() {
           throw new Error(lineErr?.message || `only ${lineRows ? lineRows.length : 0} of ${lines.length} lines saved`);
         }
         imported += (created || []).length;
+        // C818 — the bank line this row answers: in the books now (as QuickBooks had it), so it stops being a question
+        for (const [idx, je] of (created || []).entries()) {
+          const lineId = chunk[idx] && chunk[idx].heldLineId;
+          if (!lineId) continue;
+          const w = await checkedRowUpdate({ supabase, table: "bank_statement_lines", id: String(lineId).replace(/^sxl_/, ""), companyId: cid, patch: { status: "already_booked", journal_entry_id: String(je.id), exception_reason: null }, label: "qbo_settles_bank_line" });
+          if (w.ok) settledLines++;
+        }
       } catch (e) { console.warn("[qbo] chunk insert failed:", e?.message || e); failedN += chunk.length; }
       setProgress(Math.round(((i + chunk.length) / Math.max(1, toBook.length)) * 100));
     }
@@ -274,7 +287,8 @@ export default function QBOImportView() {
         }
       }
     } catch (e) { console.error("[qbo] batch counters not saved:", e?.message || e); }
-    logAudit && logAudit("qbo_import", `QuickBooks import: ${imported} entries booked, ${skipped} duplicates skipped, ${money(total)} total (batch ${batchId})`, null, { batch_id: batchId, imported, skipped, failed: failedN, total });
+    logAudit && logAudit("qbo_import", `QuickBooks import: ${imported} entries booked, ${skipped} duplicates skipped, ${bankCovered} already in from the bank, ${settledLines} bank question(s) answered, ${money(total)} total (batch ${batchId})`, null, { batch_id: batchId, imported, skipped, bank_covered: bankCovered, settled_lines: settledLines, failed: failedN, total });
+    if (settledLines && loadStatementExceptions) { try { await loadStatementExceptions(cid); } catch { /* the list refreshes on the next load */ } }
 
     // Post-booking visibility invariant (count level): entries inserted must equal
     // entries visible from this batch under the same filters loadAllData uses.
@@ -291,7 +305,7 @@ export default function QBOImportView() {
     }
 
     if (beforeStart.length) logAudit && logAudit("qbo_rows_before_start_date", `QuickBooks import set aside ${beforeStart.length} row(s) dated before the start date (${cutoffDate})`, null, { batch_id: batchId, count: beforeStart.length, cutoff: cutoffDate });
-    setResult({ imported, skipped, failed: failedN, total, accounts: Object.keys(acctMap).length, batchId, beforeStart: beforeStart.length });
+    setResult({ imported, skipped, failed: failedN, total, accounts: Object.keys(acctMap).length, batchId, beforeStart: beforeStart.length, bankCovered, settledLines });
     setStep("summary");
     loadRecent();
     loadAllData && loadAllData();
@@ -520,7 +534,7 @@ export default function QBOImportView() {
             <div style={{ fontSize: 18, fontWeight: 700 }}>Import complete</div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 12, marginBottom: 18 }}>
-            {[["Imported", result.imported.toLocaleString()], ["Total", money(result.total)], ["Duplicates skipped", result.skipped.toLocaleString()], ["Accounts mapped", result.accounts]].concat(result.beforeStart ? [["Before your start date", result.beforeStart.toLocaleString()]] : []).map(([k, v]) => (
+            {[["Imported", result.imported.toLocaleString()], ["Total", money(result.total)], ["Duplicates skipped", result.skipped.toLocaleString()], ["Accounts mapped", result.accounts]].concat(result.beforeStart ? [["Before your start date", result.beforeStart.toLocaleString()]] : []).concat(result.bankCovered ? [["Already in from your bank", result.bankCovered.toLocaleString()]] : []).concat(result.settledLines ? [["Bank questions answered", result.settledLines.toLocaleString()]] : []).map(([k, v]) => (
               <div key={k} style={{ background: "var(--sc-bg)", border: "1px solid var(--sc-border)", borderRadius: 10, padding: "12px 14px" }}>
                 <div style={{ fontSize: 11, color: "var(--sc-text-2)", marginBottom: 4 }}>{k}</div>
                 <div style={{ fontSize: 18, fontWeight: 700, fontFamily: "'DM Mono',monospace", color: "var(--sc-text)" }}>{v}</div>

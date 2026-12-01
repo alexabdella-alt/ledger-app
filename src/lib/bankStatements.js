@@ -115,6 +115,7 @@ export function buildStatementLineRows(lines = [], { companyId, statementId } = 
     status: initialBankLineStatus(t),
     ai_gl_code: t.ai_guess_code || t.gl_code || null,   // C812 — a line left out of the business keeps the business guess, for when it is ticked back
     ai_confidence: t.confidence != null ? Number(t.confidence) : null,
+    ...(t.already_booked && t.told_match ? { journal_entry_id: String(t.told_match) } : {}),   // C818 — linked to the entry it matched (a told purchase or a QuickBooks row), so no later line claims it again
     ...(t.bank_category ? { bank_category: String(t.bank_category).slice(0, 80) } : {}),   // C789 — only lines from a connection carry it (migration 105)
     ...(t.bank_hints && typeof t.bank_hints === "object" ? { bank_hints: t.bank_hints } : {}),   // C798 — and everything else the bank said (migration 106)
   }));

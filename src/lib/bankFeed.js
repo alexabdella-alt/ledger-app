@@ -48,6 +48,7 @@ export function feedGroups({ lines = [], connections = [], cutoffDate = null } =
     const hit = byFeedAcct.get(`${l.connection_id}|${l.feed_account_id}`);
     if (!hit) continue;
     if (cutoffDate && isBeforeCutoff(l.date, cutoffDate)) { skipIds.push(l.id); continue; }
+    if (hit.account.from_date && String(l.date) < String(hit.account.from_date)) { skipIds.push(l.id); continue; }   // C818 — before where this connection begins
     const key = String(hit.account.bank_account_id);
     if (!groups.has(key)) groups.set(key, { bankAccountId: key, connectionId: hit.connection.id, institution: hit.connection.institution_name || "", feedAccount: hit.account, lines: [] });
     groups.get(key).lines.push(l);
@@ -333,21 +334,32 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const nice = (s) => { const d = parseDay(s); return d ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}` : ""; };
 export const daysSince = (from, today) => { const a = parseDay(from), b = parseDay(today); return a && b ? Math.round((b - a) / 86400000) : null; };
 // → [{ key, label, from }] — earliest last; the default first.
-export function fromChoices(today, maxDays = BANK_DAYS_DEFAULT) {
+// ★ C818 — with books already started (`floor` = the start date) only dates on or after it are offered, beginning with
+// the start date itself; with QuickBooks history in the books (`qboThrough` = its last date) the first and default
+// choice is the day after it, so the bank picks up exactly where QuickBooks stops.
+export function fromChoices(today, maxDays = BANK_DAYS_DEFAULT, { floor = null, qboThrough = null } = {}) {
   const t = parseDay(today);
   if (!t) return [];
+  const dayAfter = (s) => { const d = parseDay(s); return d ? ymd(new Date(d.getTime() + 86400000)) : null; };
   const monthStart = (back) => ymd(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - back, 1)));
   const all = ymd(new Date(t.getTime() - Number(maxDays) * 86400000));
   const raw = [
+    ...(qboThrough && dayAfter(qboThrough) ? [{ key: "qbo", from: dayAfter(qboThrough), label: "Where your QuickBooks history ends" }] : []),
+    ...(floor ? [{ key: "start", from: String(floor).slice(0, 10), label: "Since your books start" }] : []),
     { key: "year", from: `${t.getUTCFullYear()}-01-01`, label: `The start of ${t.getUTCFullYear()}` },
     { key: "m6", from: monthStart(5), label: "The last 6 months" },
     { key: "m3", from: monthStart(2), label: "The last 3 months" },
     { key: "all", from: all, label: `Everything your bank will send (about ${Math.round(Number(maxDays) / 30.4)} months)` },
+    // ★ C818 — "only bring in the current month or even just future months": for someone whose history is already
+    // somewhere else (QuickBooks, an accountant's books) and who wants the bank only from now on
+    { key: "month", from: monthStart(0), label: "Just this month" },
+    { key: "today", from: ymd(t), label: "Only new ones, from today on" },
   ];
   const seen = new Set(), out = [];
   for (const c of raw) {
     const d = daysSince(c.from, today);
     if (d == null || d < 0 || d > Number(maxDays) || seen.has(c.from)) continue;
+    if (floor && c.from < String(floor).slice(0, 10)) continue;   // never before the books' start date
     seen.add(c.from); out.push({ ...c, label: `${c.label} — from ${nice(c.from)}` });
   }
   return out;
@@ -358,8 +370,15 @@ export function daysToRequest(from, today, maxDays = BANK_DAYS_DEFAULT) {
   if (d == null) return null;
   return Math.min(Number(maxDays), Math.max(30, d + 7));
 }
+// The last day of QuickBooks history in the books (live imported rows), or null.
+export function qboThroughDate(entries = []) {
+  let last = null;
+  for (const e of entries || []) if (e && e.source === "qbo_import" && !e.deleted_at && e.status !== "voided" && e.date && (!last || String(e.date) > last)) last = String(e.date).slice(0, 10);
+  return last;
+}
 export const FROM_COPY = {
   title: "Bring in transactions from",
+  qboNote: (d) => `Your QuickBooks history runs to ${d}. Starting the day after means nothing is brought in twice.`,
   sub: "Anything earlier stays out of your books. Most people start at the beginning of the year, so the year's taxes are complete.",
 };
 // Kept between "Connect" and the bank's own sign-in page (a phone's big-bank sign-in reloads the page — C807), as

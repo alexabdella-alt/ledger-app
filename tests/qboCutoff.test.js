@@ -36,7 +36,7 @@ describe("the import", () => {
 
   it("the set-aside rows are audited and counted in the summary", () => {
     expect(v).toMatch(/logAudit\("qbo_rows_before_start_date"/);
-    expect(v).toMatch(/beforeStart: beforeStart\.length \}\);/);
+    expect(v).toMatch(/beforeStart: beforeStart\.length, bankCovered, settledLines \}\);/);   // C818 — and what the bank already had
     expect(v).toMatch(/\["Before your start date", result\.beforeStart\.toLocaleString\(\)\]/);
   });
 

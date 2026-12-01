@@ -40,9 +40,9 @@ describe("C816 — the payments behind a grouped question", () => {
 
 describe("C817 — bring in transactions from…", () => {
   it("★★★ only what the bank-feed service can reach: 6 months before the redeploy, the start of the year after", () => {
-    expect(fromChoices("2026-12-01", 180).map((c) => [c.key, c.from])).toEqual([["m6", "2026-07-01"], ["m3", "2026-10-01"], ["all", "2026-06-04"]]);
-    expect(fromChoices("2026-12-01", 730).map((c) => [c.key, c.from])).toEqual([["year", "2026-01-01"], ["m6", "2026-07-01"], ["m3", "2026-10-01"], ["all", "2024-12-01"]]);
-    expect(fromChoices("2026-03-15", 180).map((c) => c.key)).toEqual(["year", "m6", "all"]);   // in March "the last 3 months" IS the start of the year — said once
+    expect(fromChoices("2026-12-01", 180).map((c) => [c.key, c.from])).toEqual([["m6", "2026-07-01"], ["m3", "2026-10-01"], ["all", "2026-06-04"], ["month", "2026-12-01"]]);
+    expect(fromChoices("2026-12-01", 730).map((c) => [c.key, c.from])).toEqual([["year", "2026-01-01"], ["m6", "2026-07-01"], ["m3", "2026-10-01"], ["all", "2024-12-01"], ["month", "2026-12-01"]]);
+    expect(fromChoices("2026-03-15", 180).map((c) => c.key)).toEqual(["year", "m6", "all", "month", "today"]);   // in March "the last 3 months" IS the start of the year — said once
     expect(fromChoices("2026-12-01", 730)[0].label).toBe("The start of 2026 — from Jan 1, 2026");
     expect(fromChoices("", 180)).toEqual([]);
   });
@@ -70,7 +70,7 @@ describe("C817 — bring in transactions from…", () => {
   });
   it("★★★ wired: chosen only while the books have no start date; it becomes the start date when the connection lands", () => {
     const app = readFileSync("src/App.jsx", "utf8");
-    expect(app).toContain("const fromDate = from && !cutoffDate && !openingPosted ? from : null;");
+    expect(app).toContain("const fromDate = from || null;");   // C818 — any company; it becomes the start date only when there is none
     expect(app).toContain('callBankFeed("link_token", fromDate ? { daysRequested: daysToRequest(fromDate, todayLocal(), bankFeedMaxDays) } : {})');
     expect(app).toContain('if (fromDate && !cutoffDate && !openingPosted && (await saveCutoffDate(fromDate))) logAudit("bank_from_chosen"');
     expect(app).toContain('ownerChoseCutoff: chose?.[0]?.after_state?.cutoff || null');

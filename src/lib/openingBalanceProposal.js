@@ -222,7 +222,7 @@ export function bankTxnKey({ date, amount, direction } = {}) {
 // account. Multiset-aware: two identical real charges need two existing bookings to both be
 // marked. Returns lines with `already_booked` set (the caller defaults those UNCHECKED, so a
 // genuine same-day/same-amount coincidence is recoverable — never a silent delete).
-export function markAlreadyBooked(parsedLines = [], existingInvoices = [], { offsetCode = null } = {}) {
+export function markAlreadyBooked(parsedLines = [], existingInvoices = [], { offsetCode = null, claimed = null } = {}) {
   const seen = new Map();
   for (const inv of existingInvoices || []) {
     if (!inv || inv.status === "voided" || inv.status === "deleted" || inv.deleted_at) continue;
@@ -242,11 +242,23 @@ export function markAlreadyBooked(parsedLines = [], existingInvoices = [], { off
   // matched above, the same amount to the cent on this account, within a few days of a told
   // purchase that no line has claimed yet → it IS that purchase. Closest date wins; each told
   // purchase claims one line.
-  const told = (existingInvoices || []).filter((inv) => inv && isToldPurchase(inv) && !inv.deleted_at && inv.status !== "voided" && inv.status !== "deleted"
+  const live = (inv) => inv && !inv.deleted_at && inv.status !== "voided" && inv.status !== "deleted";
+  const told = (existingInvoices || []).filter((inv) => live(inv) && isToldPurchase(inv)
     && (!offsetCode || String(inv.secondary_gl_code) === String(offsetCode)));   // C776 — money received told to the assistant too (money in)
-  if (!told.length) return first;
-  const pool = told.map((inv) => ({ inv, dir: bookedLineDirection(inv, offsetCode), key: bankTxnKey({ date: inv.date, amount: inv.amount, direction: bookedLineDirection(inv, offsetCode) }) }))
-    .filter((c) => (seen.get(c.key) || 0) > 0);   // not already claimed by an exact match above
+  // ★★ C818 — QUICKBOOKS HISTORY IS THE SAME MONEY THE BANK IS SENDING. An imported QuickBooks row is filed against
+  // whatever account QuickBooks named (a card often lands on Cash) and dated as QuickBooks had it, so neither the
+  // account filter nor the exact date above sees it — and a bank connected after a QuickBooks import booked every
+  // overlapping charge twice. Imported rows join the near-date pass on ANY account: same amount to the cent, same
+  // direction (read from the row itself when it isn't on this account), within the same few days. One already linked
+  // to a bank line (`claimed`) is taken.
+  const qbo = (existingInvoices || []).filter((inv) => live(inv) && inv.source === "qbo_import");
+  if (!told.length && !qbo.length) return first;
+  const inScope = (inv) => !offsetCode || String(inv.secondary_gl_code) === String(offsetCode) || String(inv.gl_code) === String(offsetCode);
+  const dirOf = (inv) => (inScope(inv) ? bookedLineDirection(inv, offsetCode) : (inv.debit_credit ? (inv.debit_credit === "debit" ? "out" : "in") : (glIsRevenue(inv.gl_code) ? "in" : "out")));
+  const cand = [...told, ...qbo.filter((q) => !told.includes(q))];
+  const pool = cand.filter((inv) => !(claimed && claimed.has(String(inv.db_entry_id ?? inv.id))))
+    .map((inv) => ({ inv, dir: dirOf(inv), key: bankTxnKey({ date: inv.date, amount: inv.amount, direction: dirOf(inv) }), scoped: inScope(inv) }))
+    .filter((c) => !c.scoped || (seen.get(c.key) || 0) > 0);   // on this account: not already claimed by an exact match above
   // Every (line, told purchase) pair that could be the same money, closest dates first; each side
   // is claimed once. (Greedy by line order let the first line in the file take a purchase that a
   // later, closer-dated line was the real match for.)

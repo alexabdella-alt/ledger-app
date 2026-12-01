@@ -7852,7 +7852,12 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // O83 idempotent re-upload: mark lines already booked to THIS account (content dedup)
       // so re-uploading a statement never double-books; already-booked lines default UNCHECKED.
       const dedupOffset = (account && account.gl_code) || rc("cash");
-      const deduped = markAlreadyBooked(withMoneyIn, invoicesRef.current, { offsetCode: dedupOffset });
+      // C818 — entries a bank line is already linked to (a QuickBooks row or a told purchase) can't be claimed twice
+      let claimedEntries = null;
+      if ((invoicesRef.current || []).some((i) => i && i.source === "qbo_import")) {
+        try { const { data: cl } = await readAllRows(() => supabase.from("bank_statement_lines").select("journal_entry_id").eq("company_id", currentCompany.id).not("journal_entry_id", "is", null).order("id")); claimedEntries = new Set((cl || []).map((r) => String(r.journal_entry_id))); } catch { claimedEntries = null; }
+      }
+      const deduped = markAlreadyBooked(withMoneyIn, invoicesRef.current, { offsetCode: dedupOffset, claimed: claimedEntries });
       // C606 — each line remembers the account it was read FOR (`_accountId`), because the lines
       // outlive the screen and the screen's account picker does not.
       const withIds = deduped.map((t,i) => ({ ...t, id: `bank_${idStamp}_${i}`, checked: !t.needs_review && !t.already_booked, _accountId: account?.id ?? null }));
@@ -8524,7 +8529,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     if (trialLocked) { showNotification(readOnlyCopy(billingNow, "a new bank can't be connected"), "error"); return; }
     setBankFeedBusy("connect");
     // C817 — "Bring in transactions from…": only while the books have no start date; kept across a big bank's own sign-in page
-    const fromDate = from && !cutoffDate && !openingPosted ? from : null;
+    const fromDate = from || null;   // C818 — any company: before a start date it becomes one; after, it's where this bank begins
     try { if (fromDate) localStorage.setItem(BANK_FROM_KEY, keepFrom(currentCompany.id, fromDate)); else localStorage.removeItem(BANK_FROM_KEY); } catch { /* storage blocked */ }
     try {
       const t = await callBankFeed("link_token", fromDate ? { daysRequested: daysToRequest(fromDate, todayLocal(), bankFeedMaxDays) } : {});
@@ -8542,7 +8547,13 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // ★ C817 — the start date the owner chose becomes the books' start date (anything earlier is set aside)
       let fromDate = null; try { fromDate = storedFrom(localStorage.getItem(BANK_FROM_KEY), currentCompany.id); localStorage.removeItem(BANK_FROM_KEY); } catch { /* storage blocked */ }
       if (fromDate && !cutoffDate && !openingPosted && (await saveCutoffDate(fromDate))) logAudit("bank_from_chosen", `Bring in transactions from ${fromDate}`, null, { cutoff: fromDate });
-      const { conn, created } = await linkFeedAccounts(ex.connection);
+      let { conn, created } = await linkFeedAccounts(ex.connection);
+      // ★★ C818 — and where THIS connection begins: lines before it are set aside (QuickBooks or the books already have them)
+      if (fromDate && (conn.accounts || []).length) {
+        const accounts = conn.accounts.map((a) => (a && a.kind ? { ...a, from_date: fromDate } : a));
+        const w = await checkedRowUpdate({ supabase, table: "bank_connections", id: conn.id, companyId: currentCompany.id, patch: { accounts, updated_at: new Date().toISOString() }, label: "bank_connection_from_date" });
+        if (w.ok) { conn = { ...conn, accounts }; logAudit("bank_from_date", `${conn.institution_name || "This bank"} brings in transactions from ${fromDate}`, null, { connection_id: conn.id, from: fromDate }); }
+      }
       const n = (conn.accounts || []).filter((a) => a.kind).length;
       logAudit("bank_connected", `Connected ${conn.institution_name || "a bank"} (${n} account${n === 1 ? "" : "s"}) — read-only`, null, { connection_id: conn.id, accounts: n });
       showNotification(BANK_FEED_COPY.connected(conn.institution_name, n));
