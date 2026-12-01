@@ -13,7 +13,7 @@ import { plan1099ForYear } from "./lib/form1099";
 import { settledFailures } from "./lib/loadFailures";
 import { plainWriteError } from "./lib/plainWriteError";
 import { supabase, getAuthHeaders } from "./lib/supabase";
-import { DEFAULT_CHART_OF_ACCOUNTS, PROJECTS, AI_PROXY_URL, CAPITALIZE_THRESHOLD, shouldCapitalize, VIEW_ONLY_UPLOAD_COPY, CAPITALIZE_CHECK_THRESHOLD, MEALS_DEDUCTIBLE_RATE, DEFAULT_IBR, AI_CONFIDENCE_AUTO_BOOK, AI_CONFIDENCE_REVIEW, PLATFORM_ADMIN_EMAILS } from "./lib/constants";
+import { DEFAULT_CHART_OF_ACCOUNTS, PROJECTS, AI_PROXY_URL, AI_CALL_TIMEOUT_MS, CAPITALIZE_THRESHOLD, shouldCapitalize, VIEW_ONLY_UPLOAD_COPY, CAPITALIZE_CHECK_THRESHOLD, MEALS_DEDUCTIBLE_RATE, DEFAULT_IBR, AI_CONFIDENCE_AUTO_BOOK, AI_CONFIDENCE_REVIEW, PLATFORM_ADMIN_EMAILS } from "./lib/constants";
 import { useAccounts } from "./hooks/useAccounts";
 import { glIsRevenue, glIsExpense, glIsBalSheet, glPLType, calcASC842, isCancelledOrCancelling, settledBases, categoryForCode, entryAmountsByBase, paidByBase, entryBaseOf } from "./lib/gl";
 import { checkToldPurchase, buildToldPurchase, withEntryMetaFlag, RECEIPTS_COPY } from "./lib/toldPurchase";   // C755
@@ -150,7 +150,7 @@ import SettingsView from "./components/views/SettingsView";
 import TeamView from "./components/views/TeamView";
 import BillingView from "./components/views/BillingView";
 import { billingState, isReadOnly, trialReminder, readOnlyCopy, BILLING_OFF_COPY } from "./lib/billing";
-import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, firstPullNext, FIRST_PULL_EVERY_MS, hasLiveBankConnection, feedLineCounts, bankOpeningPlan, bankOpeningRepairPlan, BANK_OPENING_COPY, freshlySyncedAccountIds, BANK_FEED_COPY } from "./lib/bankFeed";
+import { matchBankAccount, feedAccountName, feedGroups, feedPieces, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, firstPullNext, FIRST_PULL_EVERY_MS, hasLiveBankConnection, feedLineCounts, bankOpeningPlan, bankOpeningRepairPlan, BANK_OPENING_COPY, freshlySyncedAccountIds, BANK_FEED_COPY } from "./lib/bankFeed";
 import { openPlaidLink, resumePlaidLink, PENDING_LINK_KEY, BOOT_HREF, pendingLinkRecord, oauthReturnOf, pendingLinkFor, withoutOAuthState } from "./lib/plaidLink";
 import { ownerLinePlan, ownerLineGroups, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
 import { fileKnownMerchants, knownMerchant } from "./lib/merchantDirectory";
@@ -1122,7 +1122,8 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   const [bankConnectionsLoaded, setBankConnectionsLoaded] = useState(false);
   const bankConnectionsRef = useRef([]); bankConnectionsRef.current = bankConnections;   // C798 — read by the bank-match reminder
   const [bankFeedConfigured, setBankFeedConfigured] = useState(null);   // null = not asked yet
-  const [bankFeedLineRows, setBankFeedLineRows] = useState([]);   // C784 — what came in (connection, status, date), for the counts in Settings
+  const [bankFeedLineRows, setBankFeedLineRows] = useState([]);
+  const bankFeedLineRowsRef = useRef([]); bankFeedLineRowsRef.current = bankFeedLineRows;   // C815 — read inside the sync   // C784 — what came in (connection, status, date), for the counts in Settings
   // ★ C781 — the trial (or plan) has ended and billing is on: read-only. Checked at every door that
   // adds to the books — the upload, a statement, the two booking funnels, the assistant.
   const billingNow = billingState(subscription);
@@ -7742,6 +7743,8 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     const categorized = await readInHalves(rawTxns, async (batch) => {
       const res = await fetch(AI_PROXY_URL, {
         method:"POST", headers:getAuthHeaders(),
+        // ★ C815 — a call that hangs (a laptop asleep mid-call) fails after 3 minutes instead of holding the sync forever
+        ...(typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(AI_CALL_TIMEOUT_MS) } : {}),
         body: JSON.stringify({
           profile: "categorize-bank",   // model/max_tokens/system server-owned; chart + transactions via untrusted slots
           slots: { CHART: BOOKABLE_ACCOUNTS.map(a=>`${a.code} - ${a.name} (${a.category})`).join("\n"), TRANSACTIONS: JSON.stringify(batch),
@@ -8080,18 +8083,27 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       onProgress?.(handed, totalLines, "read");
       const account = [...(bankAccountsRef.current || []), ...extraAccounts].find((b) => String(b.id) === g.bankAccountId);
       if (!account) continue;
-      const rawTxns = feedRawTxns(g.lines);
-      const file = new File([feedCsv(rawTxns)], feedFileName(g), { type: "text/csv" });
-      // the first batch proposes this account's starting balance — only when it has none yet
+      // the first piece proposes this account's starting balance — only when it has none yet (from ALL its lines)
       const hasOpening = openingPosted || (openingBalances || []).some((b) => String(b.account_code) === String(account.gl_code) && b.posted);
-      const statedOpening = hasOpening ? null : feedOpening(g);
-      const base = handed, size = g.lines.length;   // C814 — progress while this account's lines are read, then "adding"
-      const onLines = (d) => onProgress?.(base + d, totalLines, d >= size ? "book" : "read");
-      const r = await handleBankFile(file, account, { accountConfirmed: true, feed: { rawTxns, statedOpening, periodStart: g.lines[0].date, periodEnd: g.lines[g.lines.length - 1].date, onLines } });
-      if (!(r && r.ran)) continue;   // not taken in (locked, refused, failed) — the lines stay 'new' for next time
-      const w = await checkedIdsUpdate({ supabase, table: "bank_feed_lines", ids: g.lines.map((l) => l.id), companyId: currentCompany.id, patch: { status: "handed", handed_at: new Date().toISOString() }, label: "bank_feed_handed" });
-      if (w?.ok) handed += g.lines.length;
-      if (!g.feedAccount.opening_given) openingGiven.push(`${g.connectionId}|${g.feedAccount.feed_account_id}`);
+      const groupOpening = hasOpening ? null : feedOpening(g);
+      // ★★ C815 — in pieces of ~40, each taken in and marked before the next; a piece that fails stops this account
+      // (the rest wait, in order, for the next try) instead of throwing away everything read so far
+      let first = true;
+      for (const piece of feedPieces(g.lines)) {
+        const sub = { ...g, lines: piece };
+        const rawTxns = feedRawTxns(piece);
+        const file = new File([feedCsv(rawTxns)], feedFileName(sub), { type: "text/csv" });
+        const base = handed, size = piece.length;   // C814 — progress while this piece is read, then "adding"
+        const onLines = (d) => onProgress?.(base + d, totalLines, d >= size ? "book" : "read");
+        const r = await handleBankFile(file, account, { accountConfirmed: true, feed: { rawTxns, statedOpening: first ? groupOpening : null, periodStart: piece[0].date, periodEnd: piece[piece.length - 1].date, onLines } });
+        if (!(r && r.ran)) break;   // not taken in (locked, refused, failed) — this and the later pieces stay 'new' for next time
+        const w = await checkedIdsUpdate({ supabase, table: "bank_feed_lines", ids: piece.map((l) => l.id), companyId: currentCompany.id, patch: { status: "handed", handed_at: new Date().toISOString() }, label: "bank_feed_handed" });
+        if (!w?.ok) break;   // not marked: stop, so the next try doesn't take a later piece in ahead of this one
+        handed += piece.length;
+        if (first && !g.feedAccount.opening_given) openingGiven.push(`${g.connectionId}|${g.feedAccount.feed_account_id}`);
+        first = false;
+        onProgress?.(handed, totalLines, "read");
+      }
     }
     onProgress?.(handed, totalLines, "book");
     for (const c of conns || []) {
@@ -8367,7 +8379,11 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     const ownsLine = first || !firstPullRef.current;
     try {
       const r = await callBankFeed("sync");
-      if (r.error) { if (!quiet && r.error !== "not_configured") showNotification(r.message || "Couldn't sync your bank just now — please try again.", "error"); return { added: 0, handed: 0, failed: true }; }
+      if (r.error) {
+        if (!quiet && r.error !== "not_configured") showNotification(r.message || "Couldn't reach your bank just now — anything it already sent is still being added.", "error");
+        // ★ C815 — the bank call failing doesn't stop the lines it ALREADY sent from being taken in
+        if (r.error === "not_configured" || !(bankFeedLineRowsRef.current || []).some((l) => l && l.status === "new")) return { added: 0, handed: 0, failed: true };
+      }
       const removedAfter = (r.results || []).reduce((n, x) => n + (Number(x.removedAfterHanded) || 0), 0);
       if (removedAfter) { showNotification(BANK_FEED_COPY.removedAfter(removedAfter), "error"); logAudit("bank_feed_removed_after_booked", `The bank withdrew ${removedAfter} transaction(s) already in the books`, null, { count: removedAfter }); }
       const conns = await loadBankConnections(currentCompany.id);
@@ -8383,7 +8399,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       if (refundsFixed) showNotification(MONEY_IN_COPY.fixed(refundsFixed));
       if (specialFixed) showNotification(SPECIAL_COPY.fixed(specialFixed));
       if (filedKnown) showNotification(`Filed ${filedKnown} more from well-known merchants (meals, travel, software…) — no need to ask you.`);
-      else if (!quiet && !handed) showNotification("Your banks are up to date — nothing new since the last sync.");
+      else if (!quiet && !handed && !r.error) showNotification("Your banks are up to date — nothing new since the last sync.");
       bankReceivedRef.current += Math.max(added, handed);
       return { added, handed };
     } finally {
@@ -8423,6 +8439,22 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     bankAutoSyncedRef.current = currentCompany.id;
     syncBankFeedsRef.current?.({ quiet: true });
   }, [companyDataLoaded, currentCompany?.id, bankConnections, bankFeedLineRows]);
+  // ★ C815 — AND AGAIN WHEN THE PAGE COMES BACK. Lines still waiting (a sync cut off by sleep or a dropped connection)
+  // are picked up when the tab is looked at again or the internet comes back — at most once a minute, never twice at once.
+  const bankResumeAtRef = useRef(0);
+  useEffect(() => {
+    if (!companyDataLoaded || !currentCompany?.id || isViewer || trialLocked) return;
+    const resume = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (bankFeedSyncingRef.current || Date.now() - bankResumeAtRef.current < 60000) return;
+      if (!(bankFeedLineRowsRef.current || []).some((l) => l && l.status === "new")) return;
+      bankResumeAtRef.current = Date.now();
+      syncBankFeedsRef.current?.({ quiet: true });
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    return () => { document.removeEventListener("visibilitychange", resume); window.removeEventListener("online", resume); };
+  }, [companyDataLoaded, currentCompany?.id, isViewer, trialLocked]);
 
   // ★★ C796 — A CONNECTED BANK SETS THE STARTING BALANCES ITSELF. The first sync used to propose the starting
   // balance in memory only (a reload lost it, and the connection was already marked "given"), and a card's was never

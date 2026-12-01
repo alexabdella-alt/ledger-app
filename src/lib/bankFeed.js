@@ -96,6 +96,24 @@ export function feedOpening(group = {}) {
   return round2(Number(a.current) - sum);
 }
 
+// ★★ C815 — A BIG FIRST PULL IS TAKEN IN A PIECE AT A TIME. The first real card's 297 lines went in as ONE piece: four
+// minutes of AI work in the browser, all-or-nothing, so a laptop going to sleep at minute three threw it all away and
+// every retry started from zero (four tries overnight, none finished). Now an account's lines go in pieces of about 40
+// — each one taken in and marked as taken before the next — so an interruption costs at most one piece and the next
+// try carries on. A piece never splits a DATE: the never-twice check (date · amount · direction) would read a line
+// on the same day as one booked in the previous piece as already in the books.
+export const FEED_PIECE = 40;
+export function feedPieces(lines = [], size = FEED_PIECE) {
+  const out = [];
+  let cur = [];
+  for (const l of lines || []) {
+    if (cur.length >= size && String(cur[cur.length - 1].date) !== String(l.date)) { out.push(cur); cur = []; }
+    cur.push(l);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
 // A CSV of exactly what the bank sent — stored in Documents as the record behind the entries.
 const csvCell = (v) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function feedCsv(rawTxns = []) {

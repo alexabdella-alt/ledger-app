@@ -150,7 +150,7 @@ describe("C782 — wired in", () => {
   it("★★★ lines are marked handed ONLY after the statement path took them in — otherwise they wait for next time", () => {
     const i = app.indexOf("const handBankFeedLines = async");
     const block = app.slice(i, app.indexOf("const syncBankFeeds = async", i));
-    const guard = block.search(/\n\s+if \(!\(r && r\.ran\)\) continue;/);
+    const guard = block.search(/\n\s+if \(!\(r && r\.ran\)\) break;/);   // C815 — per piece: a piece not taken in stops the account (the rest wait, in order)
     expect(guard).toBeGreaterThan(0);
     expect(guard).toBeLessThan(block.indexOf('patch: { status: "handed"'));
   });

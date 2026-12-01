@@ -84,6 +84,9 @@ const PROJECTS = ["General", "Marketing Campaign", "Office Renovation", "Product
 // NOTE: the AI model + max_tokens are SERVER-OWNED (ai-proxy/aiProfiles.js). The
 // client never chooses them — it sends only { profile, messages, slots }.
 const AI_PROXY_URL = "https://hhhuvoycumjzcjbawwff.supabase.co/functions/v1/ai-proxy";
+// C815 — the longest a categoriser call may run before the browser gives up on it (a laptop asleep mid-call would
+// otherwise hold the bank sync forever). Above the slowest real call, below "nothing is happening".
+const AI_CALL_TIMEOUT_MS = 180000;
 // O82 — the email channel. `send-mail` is the only path that sends from the app (it holds the
 // Resend key the way ai-proxy holds the Anthropic key). MAIL_DOMAIN is the domain the inbound
 // address lives under; NULL until a domain exists and is set at build time, and every email
@@ -123,6 +126,7 @@ export const VIEW_ONLY_UPLOAD_COPY = "You have view-only access to these books, 
 export {
   DEFAULT_CHART_OF_ACCOUNTS, PROJECTS,
   AI_PROXY_URL,
+  AI_CALL_TIMEOUT_MS,
   SEND_MAIL_URL,
   MAIL_DOMAIN,
   CAPITALIZE_THRESHOLD, CAPITALIZE_CHECK_THRESHOLD, MEALS_DEDUCTIBLE_RATE,

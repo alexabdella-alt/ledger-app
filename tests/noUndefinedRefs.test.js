@@ -19,7 +19,7 @@ const GLOBALS = new Set([
   "Uint8Array","Int8Array","Uint8ClampedArray","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array","BigInt64Array","BigUint64Array","ArrayBuffer","DataView","SharedArrayBuffer",
   "window","document","navigator","location","history","screen","console","localStorage","sessionStorage","fetch","Headers","Request","Response","FormData","Blob","File","FileReader","URL","URLSearchParams",
   "setTimeout","clearTimeout","setInterval","clearInterval","requestAnimationFrame","cancelAnimationFrame","alert","confirm","prompt","atob","btoa","crypto","performance","TextEncoder","TextDecoder","Intl",
-  "HTMLElement","Image","Event","CustomEvent","KeyboardEvent","MouseEvent","AbortController","ResizeObserver","IntersectionObserver","MutationObserver","getComputedStyle","DOMParser","XMLHttpRequest","WebSocket","Notification","CSS",
+  "HTMLElement","Image","Event","CustomEvent","KeyboardEvent","MouseEvent","AbortController","AbortSignal","ResizeObserver","IntersectionObserver","MutationObserver","getComputedStyle","DOMParser","XMLHttpRequest","WebSocket","Notification","CSS",
   "process","module","require","exports","__dirname","__filename","arguments","React","JSX",
 ]);
 
