@@ -1,4 +1,5 @@
 import React from "react";
+import AskHint from "../AskHint";
 import { useERP } from "../ERPContext";
 import { fmtMoney } from "../../lib/format";
 import { glAccountBalance, openPayablesGL, openReceivablesGL, cardBalanceOwed } from "../../lib/reports";
@@ -81,10 +82,7 @@ export default function MoneyView() {
 
       <BooksView embedded />
 
-      <div style={{ marginTop: 14, fontSize: 13, color: "var(--sc-text-2)" }}>
-        {MONEY_PAGE_COPY.askHint}{" "}
-        <button onClick={() => setChatOpen && setChatOpen(true)} style={{ background: "none", border: "none", padding: 0, color: "var(--sc-gold)", fontWeight: 600, cursor: "pointer", fontSize: 13 }}>{MONEY_PAGE_COPY.askButton}</button>
-      </div>
+      <AskHint view="money" />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import React from "react";
 import { useERP } from "./ERPContext";
 import { fmtMoney } from "../lib/format";
-import { BANK_FEED_COPY, homeBankGroups } from "../lib/bankFeed";
+import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY } from "../lib/bankFeed";
 import { agoText, lastSyncedAt, bankFeedStatus, HOME_SYNC_COPY } from "../lib/questionStack";
 import VendorAvatar from "./VendorAvatar";
 import Icon from "./Icon";
@@ -19,7 +19,60 @@ const CSS = `
 @keyframes scSpin{to{transform:rotate(360deg)}}
 .sc-live-dot{animation:scLivePulse 2.2s infinite}
 .sc-spin{animation:scSpin .9s linear infinite}
-@media (prefers-reduced-motion: reduce){ .sc-live-dot,.sc-spin{animation:none} }`;
+@keyframes scIndet{0%{left:-35%}100%{left:100%}}
+.sc-indet{position:absolute;top:0;bottom:0;width:35%;border-radius:3px;background:var(--sc-gold);animation:scIndet 1.4s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){ .sc-live-dot,.sc-spin{animation:none} .sc-indet{animation:none;left:0;width:100%;opacity:.45} }`;
+
+// ★ C810 — the bar: a real % while transactions are being added, otherwise a moving stripe (still working, no % to give).
+function Bar({ pct }) {
+  return (
+    <div data-sync-bar data-sync-pct={pct == null ? "" : pct} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct == null ? undefined : pct}
+      style={{ position: "relative", height: 5, borderRadius: 3, background: "var(--sc-border)", overflow: "hidden" }}>
+      {pct == null ? <div className="sc-indet" /> : <div style={{ width: `${pct}%`, height: "100%", borderRadius: 3, background: "var(--sc-gold)", transition: "width .4s ease" }} />}
+    </div>
+  );
+}
+
+// ★ C810 — what the sync is doing: the steps right after connecting, or one line during a Sync now.
+export function SyncProgress({ progress, onDismiss }) {
+  const v = syncProgressView(progress);
+  if (!v) return null;
+  const dot = (state) => state === "done"
+    ? <span style={{ width: 18, height: 18, borderRadius: "50%", background: "var(--sc-success)", color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, flexShrink: 0 }}>✓</span>
+    : state === "active"
+      ? <span className="sc-spin" style={{ width: 18, height: 18, display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--sc-gold)", flexShrink: 0 }}><Icon name="refresh" size={14} /></span>
+      : <span style={{ width: 18, height: 18, borderRadius: "50%", border: `2px solid ${state === "waiting" ? "var(--sc-warning)" : "var(--sc-border-2)"}`, boxSizing: "border-box", flexShrink: 0 }} />;
+  return (
+    <div data-sync-progress={v.kind} aria-live="polite" style={{ padding: "14px 20px", borderBottom: "1px solid var(--sc-border)", background: "var(--sc-surface-2)" }}>
+      {v.kind === "steps" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 9, marginBottom: v.bar || v.final ? 12 : 0 }}>
+          {v.steps.map((st) => (
+            <div key={st.key} data-sync-step={st.key} data-sync-state={st.state} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+              {dot(st.state)}
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, color: st.state === "todo" ? "var(--sc-text-mut)" : "var(--sc-text)", fontWeight: st.state === "active" ? 600 : 400 }}>
+                  {st.label}{st.detail ? <span style={{ color: "var(--sc-text-2)", fontWeight: 400 }}> · {st.detail}</span> : null}
+                </div>
+                {st.note && <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 2, lineHeight: 1.5 }}>{st.note}</div>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {v.kind === "line" && <div data-sync-line style={{ fontSize: 13, color: "var(--sc-text)", marginBottom: v.bar ? 8 : 0 }}>{v.line}</div>}
+      {v.bar && <Bar pct={v.bar.pct} />}
+      {v.final && (
+        <div data-sync-final={v.final.tone} style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600, color: v.final.tone === "ok" ? "var(--sc-success)" : "var(--sc-warning)" }}>{v.final.title}</div>
+            {v.final.note && <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 2, lineHeight: 1.5 }}>{v.final.note}</div>}
+          </div>
+          {onDismiss && <button data-sync-dismiss onClick={onDismiss} style={{ background: "none", border: "none", padding: 0, color: "var(--sc-gold)", fontWeight: 600, fontSize: 12.5, cursor: "pointer", whiteSpace: "nowrap" }}>{SYNC_PROGRESS_COPY.dismiss}</button>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const TONE = {
   live: { dot: "var(--sc-success)", text: "var(--sc-success)", label: HOME_SYNC_COPY.live, pulse: true },
@@ -28,7 +81,7 @@ const TONE = {
 };
 
 export default function HomeBankSync() {
-  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, isViewer, isOwner, isAdmin, trialLocked } = useERP();
+  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked } = useERP();
   React.useEffect(() => { if (!isViewer) checkBankFeed?.(); }, []); // eslint-disable-line
   const [, tick] = React.useState(0);
   React.useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(t); }, []);   // "27 minutes ago" keeps moving
@@ -82,6 +135,9 @@ export default function HomeBankSync() {
           </button>
         )}
       </div>
+
+      {/* C810 — what the sync is doing right now (or what the first pull found) */}
+      <SyncProgress progress={bankSyncProgress} onDismiss={dismissBankSyncProgress} />
 
       {/* each bank, with its logo, and the accounts it brings in */}
       {groups.map((g, gi) => (

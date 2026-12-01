@@ -343,6 +343,7 @@ button:not(:disabled):active { transform: translateY(1px) scale(0.99); }
   body:has(.sc-tabbar) #main-content .sc-page { padding-bottom: calc(100px + env(safe-area-inset-bottom)) !important; }
   /* C799 — no "Ask" tab any more: the assistant's button stays on a phone, just above the tab bar */
   body:has(.sc-tabbar) .sc-chat-fab { bottom: calc(72px + env(safe-area-inset-bottom)) !important; right: 16px !important; }
+  body:has(.sc-tabbar) .sc-ask-nudge { bottom: calc(136px + env(safe-area-inset-bottom)) !important; right: 16px !important; }   /* C810 */
 
   /* Money's Documents · Vendors · Customers: one compact row of three on a phone, not three tall cards */
   .sc-page [data-money-links] { grid-template-columns: repeat(3, 1fr) !important; gap: 8px !important; }

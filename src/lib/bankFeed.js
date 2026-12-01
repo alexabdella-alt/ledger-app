@@ -109,9 +109,84 @@ export function feedFileName(group = {}) {
 }
 
 // Sync again? Not more than every few hours on its own (the owner can always tap "Sync now").
+// ★ C810 — except in a connection's first day: a bank can take hours to send its older history, so a new
+// connection is checked again every half hour (whenever Shadow is opened) until it is a day old.
 export const AUTO_SYNC_HOURS = 6;
+export const NEW_CONNECTION_HOURS = 24;
+export const NEW_CONNECTION_SYNC_MINUTES = 30;
 export function syncDue(connections = [], now = Date.now(), hours = AUTO_SYNC_HOURS) {
-  return (connections || []).some((c) => c && c.status === "active" && (!c.last_synced_at || now - Date.parse(c.last_synced_at) >= hours * 3600000));
+  return (connections || []).some((c) => {
+    if (!c || c.status !== "active") return false;
+    if (!c.last_synced_at) return true;
+    const since = now - Date.parse(c.last_synced_at);
+    const young = c.created_at && now - Date.parse(c.created_at) < NEW_CONNECTION_HOURS * 3600000;
+    return since >= (young ? NEW_CONNECTION_SYNC_MINUTES * 60000 : hours * 3600000);
+  });
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ★★ C810 — WHAT THE SYNC IS DOING, ON SCREEN (operator, 2026-12-01: "we should maybe put a progress bar or something
+// if that is even possible?" — after connecting a real card showed its balance and no transactions). Plaid sends the
+// balance at once and the transactions when the bank is ready, which on a new connection can be minutes. So:
+//   · right after connecting, Shadow keeps asking every 20 seconds for up to 10 minutes (it used to ask twice, at
+//     2 and 30 seconds, then not again for 6 hours) and shows the steps: connected ✓ → waiting for the bank →
+//     adding them to your books (a real count: "60 of 142") → sorting → done;
+//   · a "Sync now" shows the same stages on one line, with the bar.
+// A bank gives no percentage while it prepares, so that step says "usually 1–5 minutes" instead of faking one.
+// ═════════════════════════════════════════════════════════════════════════════
+export const FIRST_PULL_EVERY_MS = 20000;
+export const FIRST_PULL_FOR_MS = 10 * 60000;
+// After one check of the first pull: keep going, done (something came in), or stop waiting (it's been 10 minutes).
+export function firstPullNext({ startedAt, now = Date.now(), received = 0 }) {
+  if (received > 0) return "done";
+  if (now - startedAt >= FIRST_PULL_FOR_MS) return "timeout";
+  return "again";
+}
+
+export const SYNC_PROGRESS_COPY = {
+  connected: (inst) => `Connected to ${inst || "your bank"}`,
+  waiting: (inst) => `Waiting for ${inst || "your bank"} to send your transactions`,
+  waitingNote: "The first time, banks usually take 1–5 minutes. You can keep using Shadow — they'll come in by themselves.",
+  bring: "Adding them to your books",
+  sort: "Sorting them",
+  asking: (inst) => `Asking ${inst || "your bank"} for anything new…`,
+  bringing: (done, total) => (total ? `Adding ${done} of ${total} to your books…` : "Adding them to your books…"),
+  sorting: "Sorting them…",
+  count: (done, total) => `${done} of ${total}`,
+  done: (n) => `Done — ${n} transaction${n === 1 ? "" : "s"} in.`,
+  doneNote: "Your bank can keep sending older history for a few hours; it comes in by itself whenever you open Shadow, or tap Sync now.",
+  timeout: (inst) => `Nothing from ${inst || "your bank"} yet.`,
+  timeoutNote: "The first time, some banks take a few hours. Shadow checks again whenever you open it — or tap Sync now later.",
+  dismiss: "Got it",
+};
+
+const pct = (done, total) => (total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : null);
+
+// progress = { first, institution, stage: "waiting"|"ask"|"bring"|"sort"|"done"|"timeout", done, total, received }
+// → what to draw: the steps (first pull), the one line (a Sync now), the bar (a % or null = still working, no %),
+//   and the closing message.
+export function syncProgressView(progress) {
+  if (!progress || !progress.stage) return null;
+  const { first, institution, stage, done = 0, total = 0, received = 0 } = progress;
+  const C = SYNC_PROGRESS_COPY;
+  const finished = stage === "done" || stage === "timeout";
+  const bar = finished ? null : { pct: stage === "bring" ? pct(done, total) : null };
+  const final = stage === "done" ? { tone: "ok", title: C.done(received), note: first ? C.doneNote : null }
+    : stage === "timeout" ? { tone: "wait", title: C.timeout(institution), note: C.timeoutNote } : null;
+  if (!first) {
+    const line = stage === "bring" ? C.bringing(done, total) : stage === "sort" ? C.sorting : C.asking(institution);
+    return { kind: "line", line, bar, final };
+  }
+  const order = ["waiting", "bring", "sort"];
+  const at = finished ? (stage === "done" ? 3 : 0) : Math.max(0, order.indexOf(stage === "ask" ? "waiting" : stage));
+  const stateOf = (i) => (i < at ? "done" : i === at && !finished ? "active" : stage === "timeout" && i === 0 ? "waiting" : "todo");
+  const steps = [
+    { key: "connected", label: C.connected(institution), state: "done" },
+    { key: "waiting", label: C.waiting(institution), state: stateOf(0), note: stateOf(0) === "active" ? C.waitingNote : null },
+    { key: "bring", label: C.bring, state: stateOf(1), detail: stage === "bring" && total ? C.count(done, total) : null },
+    { key: "sort", label: C.sort, state: stateOf(2) },
+  ];
+  return { kind: "steps", steps, bar, final };
 }
 
 // ★ C784 — a connection that is on (not disconnected) and feeds at least one company account.

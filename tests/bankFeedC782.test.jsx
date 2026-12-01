@@ -155,7 +155,7 @@ describe("C782 — wired in", () => {
     expect(guard).toBeLessThan(block.indexOf('patch: { status: "handed"'));
   });
   it("★★ a locked company neither syncs nor connects (C781)", () => {
-    expect(app).toContain("if (bankFeedSyncingRef.current || !currentCompany?.id || isViewer || trialLocked) return;");
+    expect(app).toContain("if (bankFeedSyncingRef.current || !currentCompany?.id || isViewer || trialLocked) return null;");   // C810 — null = skipped
     expect(app).toContain(`if (trialLocked) { showNotification(readOnlyCopy(billingNow, "a new bank can't be connected"), "error"); return; }`);
   });
   it("★★ Settings shows the section; Home gets the sign-in-again line", () => {
