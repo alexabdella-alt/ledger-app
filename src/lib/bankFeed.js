@@ -236,7 +236,13 @@ export function bankSaysLines(connections = [], bankAccounts = []) {
 // Read from the stored lines (handed or still waiting — booked or not), so it is right whatever is still being
 // answered. Waits while lines are still being taken in, or while a fed account has no balance yet.
 // -> { asOf, balances {gl_code: amount}, accounts:[{ name, amount, owed }] } | null.
-export function bankOpeningPlan({ connections = [], lines = [], bankAccounts = [], cutoffDate = null, today = null } = {}) {
+//
+// ★★★ C811 — AND IT WAITS FOR THE HISTORY. The first real connection (U.S. Bank, 2026-12-01) set the start date to
+// TODAY 0.3 s after connecting — before the first sync had asked the bank for anything — so the 297 transactions that
+// arrived a moment later were all "before the start" and set aside. With no start date chosen yet, an account that
+// has sent no lines is only taken as genuinely empty once it has been synced AND the connection is a day old.
+export const BANK_OPENING_WAIT_HOURS = 24;
+export function bankOpeningPlan({ connections = [], lines = [], bankAccounts = [], cutoffDate = null, today = null, now = Date.now() } = {}) {
   const fed = [];
   for (const c of connections || []) {
     if (!c || c.status === "disconnected") continue;
@@ -244,6 +250,13 @@ export function bankOpeningPlan({ connections = [], lines = [], bankAccounts = [
   }
   if (!fed.length || fed.some((x) => x.a.current == null)) return null;
   if ((lines || []).some((l) => l && l.status === "new")) return null;   // still being taken in
+  if (!cutoffDate) {
+    for (const x of fed) {
+      const sent = (lines || []).some((l) => l && l.connection_id === x.c.id && String(l.feed_account_id) === String(x.a.feed_account_id));
+      const young = !x.c.created_at || now - Date.parse(x.c.created_at) < BANK_OPENING_WAIT_HOURS * 3600000;
+      if (!sent && (!x.c.last_synced_at || young)) return null;   // the bank may not have sent its history yet
+    }
+  }
   const of = (x) => (lines || []).filter((l) => l && l.connection_id === x.c.id && String(l.feed_account_id) === String(x.a.feed_account_id)
     && (l.status === "handed" || l.status === "new") && (!cutoffDate || String(l.date) >= String(cutoffDate)));
   const dates = fed.flatMap((x) => of(x).map((l) => String(l.date))).sort();
@@ -262,7 +275,26 @@ export function bankOpeningPlan({ connections = [], lines = [], bankAccounts = [
   return accounts.length ? { asOf, balances, accounts } : null;
 }
 const fmtAmt = (n) => `${n < 0 ? "-" : ""}$${Math.abs(Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// ★★ C811 — REPAIR: a start date the BANK chose (the race above) that left the bank's own history set aside.
+// Only when (1) the audit trail says the current start date came from the bank, (2) lines dated before it were set
+// aside, and (3) nothing but the starting entry is in the books — a company with real activity is left for a person.
+// Moves the start back to the earliest set-aside line and recomputes the starting balances from all of them.
+// -> { asOf, balances, accounts, lineIds } | null.
+export function bankOpeningRepairPlan({ connections = [], skipped = [], bankAccounts = [], cutoffDate = null, bankSetCutoff = null, entries = [] } = {}) {
+  if (!cutoffDate || !bankSetCutoff || String(bankSetCutoff) !== String(cutoffDate)) return null;
+  const live = (e) => e && e.status !== "voided" && e.status !== "deleted" && !e.deleted_at;
+  if ((entries || []).some((e) => live(e) && e.source !== "opening_balance")) return null;
+  const fedKeys = new Set();
+  for (const c of connections || []) if (c && c.status !== "disconnected") for (const a of c.accounts || []) if (a && a.kind && a.bank_account_id) fedKeys.add(`${c.id}|${a.feed_account_id}`);
+  const mine = (skipped || []).filter((l) => l && l.status === "skipped" && String(l.date) < String(cutoffDate) && fedKeys.has(`${l.connection_id}|${l.feed_account_id}`));
+  if (!mine.length) return null;
+  const plan = bankOpeningPlan({ connections, lines: mine.map((l) => ({ ...l, status: "handed" })), bankAccounts, cutoffDate: null });
+  if (!plan) return null;
+  return { ...plan, lineIds: mine.map((l) => l.id) };
+}
+
 export const BANK_OPENING_COPY = {
+  redone: (n, asOf) => `We moved your start date back to ${asOf} so your bank's history counts — ${n} transaction${n === 1 ? " is" : "s are"} coming into your books now.`,
   set: (accounts = []) => `Starting balances set from your bank — ${accounts.map((a) => `${a.name}: ${fmtAmt(a.amount)}${a.owed ? " owed" : ""}`).join(", ")}.`,
 };
 

@@ -149,7 +149,7 @@ import SettingsView from "./components/views/SettingsView";
 import TeamView from "./components/views/TeamView";
 import BillingView from "./components/views/BillingView";
 import { billingState, isReadOnly, trialReminder, readOnlyCopy, BILLING_OFF_COPY } from "./lib/billing";
-import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, firstPullNext, FIRST_PULL_EVERY_MS, hasLiveBankConnection, feedLineCounts, bankOpeningPlan, BANK_OPENING_COPY, freshlySyncedAccountIds, BANK_FEED_COPY } from "./lib/bankFeed";
+import { matchBankAccount, feedAccountName, feedGroups, feedRawTxns, feedOpening, feedCsv, feedFileName, syncDue, firstPullNext, FIRST_PULL_EVERY_MS, hasLiveBankConnection, feedLineCounts, bankOpeningPlan, bankOpeningRepairPlan, BANK_OPENING_COPY, freshlySyncedAccountIds, BANK_FEED_COPY } from "./lib/bankFeed";
 import { openPlaidLink, resumePlaidLink, PENDING_LINK_KEY, BOOT_HREF, pendingLinkRecord, oauthReturnOf, pendingLinkFor, withoutOAuthState } from "./lib/plaidLink";
 import { ownerLinePlan, ownerLineGroups, OWNER_LINES_COPY, ASKED_TEAM_REASON } from "./lib/bankLineSort";
 import { fileKnownMerchants, knownMerchant } from "./lib/merchantDirectory";
@@ -8437,6 +8437,35 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       showNotification(BANK_OPENING_COPY.set(plan.accounts));
     })();
   }, [companyDataLoaded, currentCompany?.id, openingPosted, openingBalances, bankConnections, bankFeedLineRows, bankAccounts, cutoffDate]); // eslint-disable-line
+
+  // ★★ C811 — REPAIR A START DATE THE BANK CHOSE TOO EARLY. Before C811 the starting balances could be set from a
+  // brand-new connection before its history arrived, putting the start at TODAY and setting every transaction aside.
+  // When the audit trail shows the current start date came from the bank and nothing but the starting entry is in
+  // the books, move it back to the earliest set-aside line, re-post the starting balances there, and take the lines
+  // in. Once per company per visit; audited; said on screen.
+  const bankOpeningRepairRef = useRef(null);
+  useEffect(() => {
+    if (!companyDataLoaded || !currentCompany?.id || !openingPosted || !cutoffDate || isViewer || trialLocked) return;
+    if (!hasLiveBankConnection(bankConnections) || bankOpeningRepairRef.current === currentCompany.id) return;
+    if ((invoices || []).some((e) => e && e.source !== "opening_balance" && e.status !== "voided" && e.status !== "deleted" && !e.deleted_at)) return;
+    bankOpeningRepairRef.current = currentCompany.id;
+    const cid = currentCompany.id, oldCutoff = cutoffDate;
+    (async () => {
+      const { data: skipped, error: sErr } = await supabase.from("bank_feed_lines").select("id, connection_id, feed_account_id, date, amount, status").eq("company_id", cid).eq("status", "skipped").lt("date", oldCutoff).limit(5000);
+      if (sErr || !(skipped || []).length) return;
+      const { data: au } = await supabase.from("audit_log").select("after_state").eq("company_id", cid).eq("action", "opening_balance_from_bank").order("created_at", { ascending: false }).limit(1);
+      const plan = bankOpeningRepairPlan({ connections: bankConnections, skipped, bankAccounts, cutoffDate: oldCutoff, bankSetCutoff: au?.[0]?.after_state?.asOf || null, entries: invoices });
+      if (!plan) return;
+      if (!(await updateCompanyRow(cid, { cutoff_date: plan.asOf }, "cutoff"))) return;
+      setCutoffDate(plan.asOf);
+      const ok = await postOpeningBalances(plan.balances, { asOf: plan.asOf });
+      if (!ok) { if (await updateCompanyRow(cid, { cutoff_date: oldCutoff }, "cutoff")) setCutoffDate(oldCutoff); return; }
+      const w = await checkedIdsUpdate({ supabase, table: "bank_feed_lines", ids: plan.lineIds, companyId: cid, patch: { status: "new" }, label: "bank_opening_repair_unskip" });
+      logAudit("opening_balance_from_bank_redone", `Start date moved from ${oldCutoff} to ${plan.asOf} so the bank's history counts; starting balances re-set from the bank: ${plan.accounts.map((a) => `${a.name} ${fmtSignedMoney(a.amount)}${a.owed ? " owed" : ""}`).join(", ")}`, { cutoff: oldCutoff }, { cutoff: plan.asOf, balances: plan.balances, lines: plan.lineIds.length, unskipped: !!w?.ok });
+      showNotification(BANK_OPENING_COPY.redone(plan.lineIds.length, plan.asOf));
+      setTimeout(() => syncBankFeedsRef.current?.({ quiet: true }), 1500);   // fresh closures carry the new start date
+    })();
+  }, [companyDataLoaded, currentCompany?.id, openingPosted, cutoffDate, bankConnections]); // eslint-disable-line
 
   // ★ C807 — while Link is open its token is kept (with this company), so a big bank that sends the person
   // back to our address (OAuth on a phone) can pick up where it left off; cleared once Link settles.

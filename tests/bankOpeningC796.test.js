@@ -41,8 +41,10 @@ describe("C796 — the starting balance, from the bank", () => {
     expect(bankOpeningPlan({ connections: [conn([checking], { status: "disconnected" })], lines: [], bankAccounts: accts })).toBe(null);
     expect(bankOpeningPlan({ connections: [conn([{ ...checking, bank_account_id: null }])], lines: [], bankAccounts: accts })).toBe(null);
   });
-  it("★ no history yet: today's balance, as of today", () => {
-    expect(bankOpeningPlan({ connections: [conn([checking])], lines: [], bankAccounts: accts, today: "2026-11-29" })).toMatchObject({ asOf: "2026-11-29", balances: { "1010": 110 } });
+  it("★ no history yet: today's balance, as of today — once synced and a day old (C811: never before the history can arrive)", () => {
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const old = { last_synced_at: "2026-11-29T11:00:00Z", created_at: "2026-11-27T00:00:00Z" };
+    expect(bankOpeningPlan({ connections: [conn([checking], old)], lines: [], bankAccounts: accts, today: "2026-11-29", now })).toMatchObject({ asOf: "2026-11-29", balances: { "1010": 110 } });
   });
   it("★ said back in plain words", () => {
     expect(BANK_OPENING_COPY.set([{ name: "Chase Plaid Checking ••0000", amount: 900, owed: false }, { name: "Card", amount: 2110, owed: true }]))
