@@ -47,6 +47,7 @@ export function qboBankOverlap(rows = [], { entries = [], heldLines = [] } = {})
   for (const e of entries || []) {
     if (!e || e.deleted_at || e.status === "voided" || e.status === "deleted") continue;
     if (!(e.bank_account_id || BANK_SOURCES.has(String(e.source || "")))) continue;
+    if (e.import_metadata && e.import_metadata.kind === "unsorted") continue;   // C823 — "Not sorted yet" is a question still open: its line is matched instead
     const id = String(e.db_entry_id ?? e.id);
     if (seenEntry.has(id) || String(e.id).includes("_")) continue;   // one row per entry
     seenEntry.add(id);

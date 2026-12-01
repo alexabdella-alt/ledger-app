@@ -11,6 +11,7 @@
 // the same days; the existing date | amount | direction check marks those lines already booked.
 // ═════════════════════════════════════════════════════════════════════════════
 import { isBeforeCutoff } from "./openingBalances.js";
+import { unsortedSplit } from "./unsorted.js";   // C823
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 import { bankCategoryLabel } from "./bankCategories.js";
@@ -488,15 +489,19 @@ export function bankTieOut({ connections = [], bankAccounts = [], balanceOf = ()
       const ba = (bankAccounts || []).find((b) => String(b.id) === String(a.bank_account_id));
       if (!ba || !ba.gl_code) continue;
       const owed = a.kind === "credit_card";
+      // C823 — a held line already PARKED in the books ("Not sorted yet") is in the balance; only the rest is waiting outside
+      const held = (heldLines || []).filter((l) => l && l.kind === "line" && String(l.bank_account_id) === String(ba.id));
       const waitingNet = r2c(
         (feedLines || []).filter((l) => l && l.status === "new" && l.connection_id === c.id && String(l.feed_account_id) === String(a.feed_account_id)).reduce((s, l) => s + (Number(l.amount) || 0), 0)
-        + (heldLines || []).filter((l) => l && l.kind === "line" && String(l.bank_account_id) === String(ba.id)).reduce((s, l) => s + (Number(l.amount) || 0), 0));
+        + held.filter((l) => !l.parked).reduce((s, l) => s + (Number(l.amount) || 0), 0));
+      const split = unsortedSplit(held);   // what still needs sorting, by direction (parked or not)
       const books = r2c(balanceOf(String(ba.gl_code)));
       const bankSays = r2c(a.current);
       const expected = r2c(owed ? books - waitingNet : books + waitingNet);
       const diff = r2c(bankSays - expected);
       const started = hasOpening(String(ba.gl_code));
       out.push({ bankAccountId: String(ba.id), name: feedAccountName(a, c.institution_name), kind: a.kind, owed, bankSays, books, waiting: waitingNet, expected, diff,
+        unsortedIn: split.paymentsIn, unsortedOut: split.chargesOut, unsortedInCount: split.nIn, unsortedOutCount: split.nOut,
         status: !started ? "not_started" : Math.abs(diff) < 0.01 ? "match" : "off" });
     }
   }

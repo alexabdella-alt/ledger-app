@@ -234,14 +234,23 @@ export function bankTieSection(tie = []) {
   const rows = (tie || []).filter(Boolean);
   if (!rows.length) return "";
   const money = (n) => `${Number(n) < 0 ? "-" : ""}$${Math.abs(Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  // ★ C823 — what's still to sort, said by DIRECTION ("payments in" and "charges out" for a card; "money in" and "money
+  // out" for a bank account) — one net figure read as that much in charges (operator: "make it say them separately …
+  // it should be clear what is coming from where").
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const lines = rows.map((t) => {
-    const bank = `${t.name}: the bank reports ${money(t.bankSays)}${t.owed ? " owed" : " in the account"} right now`;
-    const waiting = Math.abs(Number(t.waiting) || 0) >= 0.01 ? `; ${money(Math.abs(t.waiting))} of transactions the bank sent are still waiting for the owner to say what they were (on Home), so they aren't in the books yet` : "";
-    const state = t.status === "match" ? " — the books plus what's waiting agree with the bank exactly"
-      : t.status === "off" ? ` — the books plus what's waiting differ from the bank by ${money(Math.abs(t.diff))}` : " — no starting balance in the books yet";
-    return `- ${bank}; the books show ${money(t.books)}${waiting}${state}.`;
+    const bank = `${t.name}: the bank reports ${money(t.bankSays)}${t.owed ? " owed" : " in the account"} right now; the books show ${money(t.books)}`;
+    const inW = t.owed ? ["payment", "payments"] : ["deposit", "deposits"], outW = t.owed ? ["charge", "charges"] : ["payment out", "payments out"];
+    const parts = [];
+    if (Number(t.unsortedIn) >= 0.01) parts.push(`${plural(t.unsortedInCount || 0, ...inW)} coming in (${money(t.unsortedIn)})`);
+    if (Number(t.unsortedOut) >= 0.01) parts.push(`${plural(t.unsortedOutCount || 0, ...outW)} going out (${money(t.unsortedOut)})`);
+    const sort = parts.length ? `; still to be sorted on Home: ${parts.join(" and ")} — they are in the books under "Not sorted yet", so the balance is complete, but they aren't counted as income or costs until the owner says what they were` : "";
+    const outside = Math.abs(Number(t.waiting) || 0) >= 0.01 ? `; ${money(Math.abs(t.waiting))} the bank sent hasn't reached the books yet` : "";
+    const state = t.status === "match" ? " — the books agree with the bank exactly"
+      : t.status === "off" ? ` — the books differ from the bank by ${money(Math.abs(t.diff))}` : " — no starting balance in the books yet";
+    return `- ${bank}${sort}${outside}${state}.`;
   });
-  return `CONNECTED BANK AND CARD ACCOUNTS — LIVE FROM THE BANK. For "how much do I owe on my card" / "how much is in my account", answer with the bank's figure below (it is current and exact); never quote the books' figure as the answer. If the books differ only because transactions are still waiting, say so plainly and point to the questions on Home:\n${lines.join("\n")}`;
+  return `CONNECTED BANK AND CARD ACCOUNTS — LIVE FROM THE BANK. For "how much do I owe on my card" / "how much is in my account", answer with the bank's figure below (it is current and exact); never quote the books' figure as the answer. When something is still to be sorted, say the money coming in and the money going out SEPARATELY, each with its count and amount — never as one net figure — and point to the questions on Home:\n${lines.join("\n")}`;
 }
 
 async function runAIBrain({ userMessage, invoices, rules, projects, chatHistory, memory, contacts, chartOfAccounts, clientProfile, cashBalance, cardsOwed = 0, payFromLabels = [], trackedAccountLabels = [], bankTie = [], taxAssets = null, taxProfile = null, taxProfilePrev = null, cutoffDate = null, estPaidThisYear = 0, estPaidPrevYear = 0, anomalies, businessType, supabase, companyId, getAccountByRole, recurring, onToolCall, aliasIndex = null, legalForm = null }) {

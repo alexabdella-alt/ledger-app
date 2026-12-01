@@ -18,7 +18,7 @@ export default function QBOImportView() {
   const { BOOKABLE_ACCOUNTS,
     currentCompany, session, supabase, CHART_OF_ACCOUNTS, getAccountByRole, getAccountByCode,
     invoices, isAdmin, logAudit, showNotification, setView, loadAllData, flagBookingVisibilityFailure, storeDocument, routeFileToType,
-    cutoffDate, statementExceptions, loadStatementExceptions,
+    cutoffDate, statementExceptions, loadStatementExceptions, sweepParked,
   } = useERP();
 
   const [step, setStep] = React.useState("instructions"); // instructions|upload|columns|accounts|importing|summary
@@ -289,6 +289,7 @@ export default function QBOImportView() {
     } catch (e) { console.error("[qbo] batch counters not saved:", e?.message || e); }
     logAudit && logAudit("qbo_import", `QuickBooks import: ${imported} entries booked, ${skipped} duplicates skipped, ${bankCovered} already in from the bank, ${settledLines} bank question(s) answered, ${money(total)} total (batch ${batchId})`, null, { batch_id: batchId, imported, skipped, bank_covered: bankCovered, settled_lines: settledLines, failed: failedN, total });
     if (settledLines && loadStatementExceptions) { try { await loadStatementExceptions(cid); } catch { /* the list refreshes on the next load */ } }
+    if (settledLines && sweepParked) { try { await sweepParked(); } catch { /* retired on the next visit */ } }   // C823 — QuickBooks' entry is in: the holding entry comes off
 
     // Post-booking visibility invariant (count level): entries inserted must equal
     // entries visible from this batch under the same filters loadAllData uses.

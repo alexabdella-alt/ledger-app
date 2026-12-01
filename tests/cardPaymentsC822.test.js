@@ -51,7 +51,7 @@ describe("C822 — what you owe, the bank's figure everywhere", () => {
   const tie = [{ bankAccountId: "c", name: "U.S. Bank Credit Card ••9314", owed: true, bankSays: 1721.7, books: -2733.62, waiting: -4455.32, diff: 0, status: "match" }];
   it("★★★ the assistant is told the bank's figure, the books', what's waiting — and to answer with the bank's", () => {
     const s = bankTieSection(tie);
-    expect(s).toContain("U.S. Bank Credit Card ••9314: the bank reports $1,721.70 owed right now; the books show -$2,733.62; $4,455.32 of transactions the bank sent are still waiting");
+    expect(s).toContain("U.S. Bank Credit Card ••9314: the bank reports $1,721.70 owed right now; the books show -$2,733.62; $4,455.32 the bank sent hasn't reached the books yet");   // C823 wording
     expect(s).toContain("answer with the bank's figure below");
     expect(s).toContain("never quote the books' figure as the answer");
     expect(s).toContain("agree with the bank exactly");

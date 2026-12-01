@@ -41,6 +41,7 @@ import { checkToldIncome, buildToldIncome } from "./lib/toldIncome";   // C776
 import { paymentSetAsideLine } from "./lib/taxSetAside";   // C780
 import { personalSortPlan, PERSONAL_SORT_COPY } from "./lib/personalSort";   // C779
 import { cleanPct, buildBusinessSplitEntry, SPLIT_COPY } from "./lib/billSplit";   // C819
+import { unsortedAccount, buildUnsortedEntry, isUnsortedEntry, staleParked, UNSORTED_NAME } from "./lib/unsorted";   // C823
 import { applyAccountUse, isUse, refileCandidates, leftOutPlan, leftOutAskText, ACCOUNT_USE_COPY, LEFT_OUT_COPY, BUSINESS_ROLES, EITHER_WAY_ROLES } from "./lib/accountUse";   // C812
 import { findDuplicate, detectRecurringPatterns, runAnomalyDetection, perEntry } from "./lib/insights";
 import { multiLineMetaPatch } from "./lib/entryMetaStamp";
@@ -1223,7 +1224,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     const plain = statementExceptionCopy;   // C195(8) — plain-language copy lives in the lib (tested)
     try {
       const { data: lines } = await supabase.from("bank_statement_lines")
-        .select("id, statement_id, line_date, description, vendor, amount, exception_reason, ai_gl_code, created_at, bank_category")   // C785 — the best guess and when it was asked; C789 — what the bank calls it
+        .select("id, statement_id, line_date, description, vendor, amount, exception_reason, ai_gl_code, created_at, bank_category, journal_entry_id")   // C785 — the best guess and when it was asked; C789 — what the bank calls it
         .eq("company_id", cid).eq("status", "excepted");
       const { data: stmts } = await supabase.from("bank_statements")
         .select("id, source_filename, bank_account_id, period_start, period_end, stated_ending_balance")
@@ -1240,6 +1241,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         kind: "line", id: `sxl_${l.id}`, statement_id: l.statement_id, date: l.line_date,
         amount: l.amount, vendor: l.vendor, description: l.description, reason: l.exception_reason, ai_gl_code: l.ai_gl_code || null, created_at: l.created_at || null, bank_category: l.bank_category || null,
         title: l.vendor || l.description || "Statement line", plain: plain(l.exception_reason),
+        parked: l.journal_entry_id ? String(l.journal_entry_id) : null,   // C823 — already in the books under "Not sorted yet"
       }));
       // An attention statement with NO excepted lines = a balance discrepancy (the ending balance
       // didn't net) — surface it once, plainly, without GL jargon.
@@ -8424,6 +8426,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const moved = await settleMoneyMoves();           // C797
       const refundsFixed = await fixMoneyInBookedAsIncome();   // C801
       const specialFixed = await fixSpecialLinesBooked();      // C803
+      await parkUnsortedLines(); await sweepParked();            // C823 — what's still waiting goes in the books under "Not sorted yet"
       const added = (r.results || []).reduce((n, x) => n + (Number(x.added) || 0), 0);
       logAudit("bank_feed_synced", `Synced ${conns.length} bank connection(s): ${added} new from the bank, ${handed} taken into the books`, null, { added, handed });
       if (moved) showNotification(MONEY_MOVES_COPY.settled(moved));
@@ -8565,6 +8568,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const lineIds = (linked || []).map((l) => l.id);
       const w = await checkedIdsUpdate({ supabase, table: "bank_statement_lines", ids: lineIds, companyId: cid, patch: { status: "excepted", journal_entry_id: null, exception_reason: "low_confidence" }, label: "placeholder_card_payment_lines" });
       if (!w?.ok) return;
+      await parkUnsortedLines({ reload: false });   // C823 — the lines go back in the books under "Not sorted yet" BEFORE the guessed entries come off
       const removed = await softDeleteInvoices(fromBank, true);
       if (!(Array.isArray(removed) && removed.length)) {
         for (const l of linked || []) await checkedRowUpdate({ supabase, table: "bank_statement_lines", id: l.id, companyId: cid, patch: { status: l.status, journal_entry_id: String(l.journal_entry_id), exception_reason: null }, label: "placeholder_card_payment_lines_restore" });
@@ -8714,6 +8718,78 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     }
     catch (e) { console.warn("[statement line] settle after answer skipped:", e?.message || e); }
   };
+  // ★★★ C823 — NOTHING THE BANK SENDS IS LEFT OUT OF THE BOOKS (lib/unsorted.js). PARK: each line still waiting on a
+  // question is put in the books against "Not sorted yet" (balance sheet — not income, not a cost), linked to its line,
+  // so every account's balance equals the bank's. SWEEP: a holding entry is retired only when no line still WAITING
+  // points at it — i.e. after the answer's own entry is in. Never removal without a replacement.
+  const parkingRef = useRef(false), sweepingRef = useRef(false);
+  const parkUnsortedLines = async ({ reload = true } = {}) => {
+    if (parkingRef.current || !currentCompany?.id || isViewer || trialLocked) return 0;
+    parkingRef.current = true;
+    try {
+      const cid = currentCompany.id;
+      const { data: rows, error } = await supabase.from("bank_statement_lines").select("id, statement_id, line_date, description, vendor, amount")
+        .eq("company_id", cid).eq("status", "excepted").is("journal_entry_id", null).order("line_date").limit(2000);
+      if (error || !(rows || []).length) return 0;
+      const { data: st } = await supabase.from("bank_statements").select("id, bank_account_id").eq("company_id", cid).in("id", [...new Set(rows.map((r) => String(r.statement_id)))]);
+      const acctOf = new Map((st || []).map((x) => [String(x.id), x.bank_account_id]));
+      const banks = bankAccountsRef.current || bankAccounts || [];
+      const target = unsortedAccount(CHART_OF_ACCOUNTS);
+      if (!target) return 0;
+      if (target.create && (await addCustomAccount({ code: target.code, name: target.name, category: "Assets" })) === false) return 0;
+      let parked = 0, total = 0;
+      for (const r of rows) {
+        const b = banks.find((x) => String(x.id) === String(acctOf.get(String(r.statement_id)) ?? ""));
+        if (!b || !b.gl_code || !Number(r.amount)) continue;
+        if (cutoffDate && isBeforeCutoff(r.line_date, cutoffDate)) continue;                       // before the books start: not theirs to hold
+        if (signedPeriodForDate(r.line_date, signoffs, { source: "bank_statement" })) continue;      // a signed month is a person's call
+        const entry = buildUnsortedEntry({ amount: Number(r.amount), date: r.line_date, description: r.vendor || r.description, bankCode: b.gl_code, unsortedCode: target.code });
+        if (!entry || !entry.balanced) continue;
+        const jeId = await persistMultiLineEntry(entry, { background: true });
+        if (!jeId) continue;
+        const w = await checkedRowUpdate({ supabase, table: "bank_statement_lines", id: r.id, companyId: cid, patch: { journal_entry_id: String(jeId) }, label: "park_unsorted_line" });
+        if (!w.ok) continue;   // unlinked: the sweep retires it (no waiting line points at it), and the line is parked next time
+        await checkedRowUpdate({ supabase, table: "journal_entries", id: String(jeId), companyId: cid, patch: { bank_account_id: b.id }, label: "park_unsorted_stamp" });
+        parked += 1; total += Math.abs(Number(r.amount) || 0);
+      }
+      if (parked) {
+        logAudit("unsorted_parked", `${parked} bank transaction(s) still to be sorted (${fmtMoney(total)}) put in the books under "${UNSORTED_NAME}" — the balances now match the bank; answering moves each to where it belongs`, null, { count: parked, total });
+        if (reload) { await loadAllData(); await loadStatementExceptions(cid); }
+      }
+      return parked;
+    } finally { parkingRef.current = false; }
+  };
+  const sweepParked = async ({ reload = true } = {}) => {
+    if (sweepingRef.current || !currentCompany?.id || isViewer || trialLocked) return 0;
+    const parkedIds = [...new Set((invoicesRef.current || []).filter((e) => isUnsortedEntry(e) && !e.deleted_at && e.status !== "voided").map((e) => String(e.db_entry_id ?? e.id)))];
+    if (!parkedIds.length) return 0;
+    sweepingRef.current = true;
+    try {
+      const cid = currentCompany.id;
+      const links = [];
+      for (let i = 0; i < parkedIds.length; i += 200) {   // in pieces: a truncated read must never make a live holding entry look stale
+        const { data, error } = await supabase.from("bank_statement_lines").select("id, status, journal_entry_id").eq("company_id", cid).in("journal_entry_id", parkedIds.slice(i, i + 200));
+        if (error) return 0;
+        links.push(...(data || []));
+      }
+      const stale = staleParked({ parkedIds, links });
+      if (!stale.length) return 0;
+      const dangling = links.filter((l) => l.status !== "excepted" && stale.includes(String(l.journal_entry_id))).map((l) => l.id);   // settled with no entry of its own
+      if (dangling.length) await checkedIdsUpdate({ supabase, table: "bank_statement_lines", ids: dangling, companyId: cid, patch: { journal_entry_id: null }, label: "unsorted_unlink_settled" });
+      const w = await checkedIdsUpdate({ supabase, table: "journal_entries", ids: stale, companyId: cid, patch: { deleted_at: new Date().toISOString(), deleted_by: session?.user?.id || null }, label: "unsorted_retire" });
+      if (!w?.ok) return 0;
+      logAudit("unsorted_retired", `${stale.length} "${UNSORTED_NAME}" holding entr${stale.length === 1 ? "y" : "ies"} replaced by the answer's own entry`, null, { ids: stale });
+      if (reload) await loadAllData();
+      return stale.length;
+    } finally { sweepingRef.current = false; }
+  };
+  const parkSweepRef = useRef(null);
+  useEffect(() => {
+    if (!companyDataLoaded || !currentCompany?.id || isViewer || trialLocked || parkSweepRef.current === currentCompany.id) return;
+    parkSweepRef.current = currentCompany.id;
+    (async () => { await parkUnsortedLines(); await sweepParked(); })();
+  }, [companyDataLoaded, currentCompany?.id]); // eslint-disable-line
+
   // ★ C785 — THE OWNER'S ANSWERS TO "WHAT WERE THESE FOR?", SAVED IN ONE GO (lib/bankLineSort.js). Each
   // line is booked under the chosen category against the account it came from (the same invoice shape
   // C641's question card books), its statement line is linked, and each vendor gets a rule so the next
@@ -8765,6 +8841,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       if (w?.ok) asked = plan.askTeam.length;
     }
     await loadStatementExceptions(currentCompany.id);
+    if (booked) await sweepParked();   // C823 — the answers' own entries are in: their "Not sorted yet" holding entries come off
     const still = plan.left + (plan.booked - booked) + (plan.askTeam.length - asked);
     logAudit("bank_lines_answered", `Owner answered ${plan.rules.length} vendor(s): ${booked} bank line(s) booked, ${asked} sent to our team, ${still} still waiting`, null, { booked, asked, still, vendors: plan.rules.map((r) => `${r.vendor} → ${r.gl_name}`) });
     if (!quiet) showNotification(OWNER_LINES_COPY.done(booked, asked, still));
@@ -8805,7 +8882,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     try {
       const offsetCode = (account && account.gl_code) || rc("cash");
       const { data: pend } = await supabase.from("bank_statement_lines")
-        .select("id, fingerprint, status").eq("company_id", currentCompany.id).eq("statement_id", stmtId).in("status", ["pending", "excepted"]);   // C195(1) — EXCEPTED lines resolved by manual booking were never picked up
+        .select("id, fingerprint, status").eq("company_id", currentCompany.id).eq("statement_id", stmtId).in("status", ["pending", "excepted"]).is("journal_entry_id", null);   // C195(1) — EXCEPTED lines resolved by manual booking were never picked up; C823 — a line parked under "Not sorted yet" is already linked (its question still stands)
       if (!pend || !pend.length) return;
       // ★ C631 — AN ENTRY ALREADY LINKED TO A STATEMENT LINE IS TAKEN. Two same-day, same-amount
       // charges share a fingerprint; this handed a pending line the FIRST matching entry even when
@@ -10799,7 +10876,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
 
   // C784 — per connection: received from the bank, and how many still wait for a look (Settings)
   const bankFeedCounts = useMemo(() => feedLineCounts(bankFeedLineRows, statementExceptions, bankConnections), [bankFeedLineRows, statementExceptions, bankConnections]);
-  const erpCtx = { bankTie, splitReady, sortPersonalCharges, saveAccountUse, sortLeftOut, answerBankLines, interpretBankLineAnswer, settleBankLineGroup, bankFeedCounts, bankConnections, bankConnectionsLoaded, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, bankFeedMaxDays, bankSyncProgress, dismissBankSyncProgress, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear: estPaidEffective, estPaidTyped: estPaidThisYear, estPaidFound, recordPayoutFees, referral, setEstPaidThisYear, estPaidPrevYear: estPaidPrevEffective, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, isPlatformAdmin, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
+  const erpCtx = { parkUnsortedLines, sweepParked, bankTie, splitReady, sortPersonalCharges, saveAccountUse, sortLeftOut, answerBankLines, interpretBankLineAnswer, settleBankLineGroup, bankFeedCounts, bankConnections, bankConnectionsLoaded, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, bankFeedMaxDays, bankSyncProgress, dismissBankSyncProgress, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear: estPaidEffective, estPaidTyped: estPaidThisYear, estPaidFound, recordPayoutFees, referral, setEstPaidThisYear, estPaidPrevYear: estPaidPrevEffective, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, isPlatformAdmin, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
 
   const SETTINGS_VIEWS = ["settings","team","coa","opening-balances","onboard","rules","recurring","tax1099","tax","audit"];
   // (`isPlatformAdmin` is derived once at the top of ERP, alongside the seat — C197.)
