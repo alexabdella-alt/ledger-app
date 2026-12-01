@@ -1,7 +1,8 @@
 import React from "react";
 import { useERP } from "./ERPContext";
 import { fmtMoney } from "../lib/format";
-import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY, fromChoices, FROM_COPY, BANK_DAYS_DEFAULT, qboThroughDate } from "../lib/bankFeed";
+import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY, fromChoices, FROM_COPY, BANK_DAYS_DEFAULT, qboThroughDate, tieOutLean, possibleDoubles, TIE_OUT_COPY } from "../lib/bankFeed";
+import { fmtDate } from "../lib/format";
 import { todayLocal } from "../lib/format";
 import { agoText, lastSyncedAt, bankFeedStatus, HOME_SYNC_COPY } from "../lib/questionStack";
 import VendorAvatar from "./VendorAvatar";
@@ -82,7 +83,8 @@ const TONE = {
 };
 
 export default function HomeBankSync() {
-  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked, cutoffDate, bankFeedMaxDays, invoices } = useERP();
+  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked, cutoffDate, bankFeedMaxDays, invoices, bankTie, bankAccounts } = useERP();
+  const [doublesOpen, setDoublesOpen] = React.useState(null);   // C820 — which account's possible doubles are shown
   // C817 — how far back to bring transactions in; C818 — never before the books' start, and from where QuickBooks stops
   const qboThrough = React.useMemo(() => qboThroughDate(invoices || []), [invoices]);
   const choices = React.useMemo(() => fromChoices(todayLocal(), bankFeedMaxDays || BANK_DAYS_DEFAULT, { floor: cutoffDate || null, qboThrough }), [cutoffDate, bankFeedMaxDays, qboThrough]);
@@ -178,7 +180,31 @@ export default function HomeBankSync() {
                 {a.owed && a.amount != null && <div style={{ fontSize: 11.5, color: "var(--sc-text-mut)" }}>{HOME_SYNC_COPY.owed}</div>}
               </div>
             </div>
-          ))}
+          )).flatMap((row, i) => {
+            // ★★★ C820 — does this account agree with the bank? (books + what's still waiting = the bank's balance)
+            const acc = g.accounts[i];
+            const t = (bankTie || []).find((x) => acc.bankAccountId && x.bankAccountId === acc.bankAccountId);
+            if (!t) return [row];
+            const lean = tieOutLean(t);
+            const gl = (bankAccounts || []).find((b) => String(b.id) === t.bankAccountId)?.gl_code;
+            const doubles = lean === "more" && doublesOpen === t.bankAccountId ? possibleDoubles(invoices || [], gl) : [];
+            return [row, (
+              <div key={`${acc.key}-tie`} data-bank-tie={t.status} style={{ margin: "-2px 0 6px 65px", fontSize: 12, lineHeight: 1.5 }}>
+                {t.status === "match" && <span style={{ color: "var(--sc-success)" }}>{TIE_OUT_COPY.match}</span>}
+                {t.status === "not_started" && <span style={{ color: "var(--sc-text-mut)" }}>{TIE_OUT_COPY.notStarted}</span>}
+                {t.status === "off" && (<>
+                  <div style={{ color: "var(--sc-warning)", fontWeight: 600 }}>{TIE_OUT_COPY.off(fmtMoney(Math.abs(t.diff)))}</div>
+                  <div style={{ color: "var(--sc-text-2)" }}>{lean === "more" ? TIE_OUT_COPY.more : TIE_OUT_COPY.less}</div>
+                  {lean === "more" && <button data-bank-tie-doubles onClick={() => setDoublesOpen(doublesOpen === t.bankAccountId ? null : t.bankAccountId)} style={{ background: "none", border: "none", padding: 0, marginTop: 2, color: "var(--sc-gold)", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>{TIE_OUT_COPY.doubles} →</button>}
+                  {doubles.map((p, j) => (
+                    <div key={j} data-bank-tie-double style={{ color: "var(--sc-text)", marginTop: 3 }}>
+                      {fmtMoney(p.amount)} · {p.a.vendor || p.a.description} ({fmtDate(p.a.date)}) and {p.b.vendor || p.b.description} ({fmtDate(p.b.date)})
+                    </div>
+                  ))}
+                </>)}
+              </div>
+            )];
+          })}
         </div>
       ))}
 

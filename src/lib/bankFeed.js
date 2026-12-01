@@ -421,7 +421,7 @@ export function homeBankGroups(connections = []) {
   for (const c of connections || []) {
     if (!c || c.status === "disconnected") continue;
     const accounts = (c.accounts || []).filter((a) => a && a.kind).map((a) => ({
-      key: `${c.id}|${a.feed_account_id}`, name: a.name || "Account", mask: a.mask || null, kind: a.kind,
+      key: `${c.id}|${a.feed_account_id}`, name: a.name || "Account", mask: a.mask || null, kind: a.kind, bankAccountId: a.bank_account_id ? String(a.bank_account_id) : null,
       amount: a.current == null ? null : Number(a.current), owed: a.kind === "credit_card",
     }));
     out.push({ id: c.id, institution: c.institution_name || "Your bank", status: c.status, lastSynced: c.last_synced_at || null, accounts });
@@ -464,3 +464,80 @@ export const BANK_FEED_COPY = {
   bankSays: "What your bank says",
   counts: ({ received, waiting, since }, fmtSince = (d) => d) => `${received} transaction${received === 1 ? "" : "s"} received${since ? ` since ${fmtSince(since)}` : ""}${waiting ? ` · ${waiting} waiting for a look` : " · all in your books"}`,
 };
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ★★★ C820 — EVERY CONNECTED ACCOUNT IS CHECKED AGAINST WHAT THE BANK SAYS IT HOLDS (operator, 2026-12-01: "how can we be
+// sure that nothing is missed or duplicated during these syncs? I'm worried because there are potentially 2 at times
+// (QBO and bank)"). Until now a connection that had synced in the last three days COUNTED as matched (C798) — the
+// sync's recency stood in for proof. The proof is arithmetic: the books' balance for the account, plus what the bank
+// sent that is still waiting on a question, must equal the balance the bank reports. Money booked twice pushes the
+// books past the bank; money missed leaves them short. Either way the figure says so, by how much, and which way.
+//   checking/savings: bank = books + (waiting money in − waiting money out)
+//   card (what is owed): bank = books − (waiting money in − waiting money out)   [a charge raises what is owed]
+// A bank can include charges still PENDING in its balance (posted lines only come through), so a small gap for a few
+// days can be that — said in the words, never hidden. No starting balance for the account yet → nothing to compare.
+// Pure. → [{ bankAccountId, name, kind, bankSays, books, waiting, expected, diff, status: "match"|"off"|"not_started" }]
+// ═════════════════════════════════════════════════════════════════════════════
+const r2c = (n) => Math.round((Number(n) || 0) * 100) / 100;
+export function bankTieOut({ connections = [], bankAccounts = [], balanceOf = () => 0, hasOpening = () => true, feedLines = [], heldLines = [] } = {}) {
+  const out = [];
+  for (const c of connections || []) {
+    if (!c || c.status === "disconnected") continue;
+    for (const a of c.accounts || []) {
+      if (!a || !a.kind || !a.bank_account_id || a.current == null) continue;
+      const ba = (bankAccounts || []).find((b) => String(b.id) === String(a.bank_account_id));
+      if (!ba || !ba.gl_code) continue;
+      const owed = a.kind === "credit_card";
+      const waitingNet = r2c(
+        (feedLines || []).filter((l) => l && l.status === "new" && l.connection_id === c.id && String(l.feed_account_id) === String(a.feed_account_id)).reduce((s, l) => s + (Number(l.amount) || 0), 0)
+        + (heldLines || []).filter((l) => l && l.kind === "line" && String(l.bank_account_id) === String(ba.id)).reduce((s, l) => s + (Number(l.amount) || 0), 0));
+      const books = r2c(balanceOf(String(ba.gl_code)));
+      const bankSays = r2c(a.current);
+      const expected = r2c(owed ? books - waitingNet : books + waitingNet);
+      const diff = r2c(bankSays - expected);
+      const started = hasOpening(String(ba.gl_code));
+      out.push({ bankAccountId: String(ba.id), name: feedAccountName(a, c.institution_name), kind: a.kind, owed, bankSays, books, waiting: waitingNet, expected, diff,
+        status: !started ? "not_started" : Math.abs(diff) < 0.01 ? "match" : "off" });
+    }
+  }
+  return out;
+}
+// Which way it's off, in words. For a card, the books owing MORE than the bank means more charges in the books.
+export function tieOutLean(t = {}) {
+  if (!t || t.status !== "off") return null;
+  return t.diff < 0 ? "more" : "less";   // diff = bank − books (with what's waiting): below zero, the books carry more (owed or held)
+}
+export const TIE_OUT_COPY = {
+  match: "✓ Matches your books",
+  off: (amt) => `Your books differ from the bank by ${amt}`,
+  notStarted: "Set a starting balance to check this against your bank",
+  more: "Your books show more than the bank — something may be counted twice. The possible doubles are listed.",
+  less: "Your books show less than the bank — something may be missing, or a charge may still be pending at the bank (pending ones come in once they post).",
+  doubles: "Possible doubles",
+};
+
+// ★ C820 — when the books show more than the bank: entries on this account with the same amount within a few days of
+// each other — the likeliest doubles (a QuickBooks row and a bank line, or a statement uploaded twice). Newest first.
+export function possibleDoubles(entries = [], glCode, { days = 10, max = 6 } = {}) {
+  const live = (entries || []).filter((e) => e && !e.deleted_at && e.status !== "voided" && e.status !== "deleted" && !String(e.id).includes("_")
+    && e.source !== "opening_balance" && (String(e.secondary_gl_code) === String(glCode) || String(e.gl_code) === String(glCode)));
+  const byAmt = new Map();
+  for (const e of live) { const k = Math.round(Math.abs(Number(e.amount) || 0) * 100); if (!byAmt.has(k)) byAmt.set(k, []); byAmt.get(k).push(e); }
+  const pairs = [];
+  for (const list of byAmt.values()) {
+    if (list.length < 2) continue;
+    list.sort((x, y) => String(x.date).localeCompare(String(y.date)));
+    for (let i = 1; i < list.length; i++) {
+      const a = list[i - 1], b = list[i];
+      const gap = Math.abs((Date.parse(b.date) - Date.parse(a.date)) / 86400000);
+      if (Number.isFinite(gap) && gap <= days && (a.debit_credit === b.debit_credit)) pairs.push({ a, b, amount: Math.abs(Number(a.amount) || 0), mixed: a.source !== b.source });
+    }
+  }
+  return pairs.sort((x, y) => Number(y.mixed) - Number(x.mixed) || String(y.b.date).localeCompare(String(x.b.date))).slice(0, max);
+}
+
+// ★ C820 — the accounts that count as matched to the bank: synced in the last few days AND agreeing with it (was: synced).
+export function matchedConnectedIds(connections = [], tieOut = [], now = Date.now()) {
+  const ok = new Set((tieOut || []).filter((t) => t && t.status === "match").map((t) => String(t.bankAccountId)));
+  return new Set([...freshlySyncedAccountIds(connections, now)].filter((id) => ok.has(String(id))));
+}

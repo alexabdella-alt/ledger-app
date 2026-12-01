@@ -32,8 +32,9 @@ describe("C798 — a connected bank is matched by its sync", () => {
     expect([...freshlySyncedAccountIds([c("needs_reauth", 1)], t)]).toEqual([]);
   });
   it("★ Home, the trust line and the bell all read it (one source)", () => {
-    expect(app).toContain("liveAccountIds: freshlySyncedAccountIds(bankConnections) }");
-    expect(app).toContain("liveAccountIds: freshlySyncedAccountIds(bankConnectionsRef.current || []) });   // C455; C798");
+    // C820 — a synced connection counts as matched only when its account also agrees with the bank's balance
+    expect(app).toContain("liveAccountIds: matchedConnectedIds(bankConnections, bankTie) }");
+    expect(app).toContain("liveAccountIds: matchedConnectedIds(bankConnectionsRef.current || [], bankTieRef.current || []) });");
   });
 });
 
