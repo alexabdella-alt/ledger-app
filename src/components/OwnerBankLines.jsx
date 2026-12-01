@@ -1,7 +1,7 @@
 import React from "react";
 import { useERP } from "./ERPContext";
 import { ownerLineGroups } from "../lib/bankLineSort";
-import { bankLineQuestion, BANK_CHAT_COPY } from "../lib/bankLineChat";
+import { bankLineQuestion, BANK_CHAT_COPY, groupLines, groupSubset, GROUP_DETAIL_MIN, GROUP_DETAIL_COPY } from "../lib/bankLineChat";
 import { specialChoices } from "../lib/specialLines";
 import { bankCategoryLabel } from "../lib/bankCategories";
 import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY, answerRecord, addToAnswerLog, freshAnswerLog, changePrompt, ANSWER_LOG_COPY, chargeLabel } from "../lib/questionStack";
@@ -32,7 +32,7 @@ import Icon from "./Icon";
 // before the books say so: the line under the meter reads "Filing it under Utilities…" until the write lands, then
 // "✓ Got it — filed…". A save that fails brings its card BACK to the front, saying so — never a silent drop.
 // ═════════════════════════════════════════════════════════════════════════════
-function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote, autoFocus, legalForm = "" }) {
+export function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote, autoFocus, legalForm = "" }) {
   const [thread, setThread] = React.useState([]);   // { who: "owner"|"cfo", text }
   const [text, setText] = React.useState("");
   const [busy, setBusy] = React.useState(false);     // only while reading typed words — an answer itself never waits
@@ -40,6 +40,15 @@ function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote
   const input = React.useRef(null);
   React.useEffect(() => { if (autoFocus && input.current) try { input.current.focus({ preventScroll: true }); } catch { /* old browsers */ } }, []); // eslint-disable-line
   const guessName = g.guess ? (chart.find((a) => String(a.code) === String(g.guess))?.name || null) : null;
+  // ★ C816 — "See all 36": the payments behind the question; untick the ones that were something else
+  const [listOpen, setListOpen] = React.useState(false);
+  const [unticked, setUnticked] = React.useState(() => new Set());
+  const rows = React.useMemo(() => groupLines(g), [g]);
+  const tickedIds = unticked.size ? rows.filter((r) => !unticked.has(r.id)).map((r) => r.id) : null;   // null = all of them
+  const scope = tickedIds ? groupSubset(g, tickedIds) : g;
+  const toggle = (id) => setUnticked((u) => { const n = new Set(u); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const none = tickedIds && tickedIds.length === 0;
+  React.useEffect(() => { setUnticked(new Set()); }, [g.count]);   // the ticked ones were answered: what's left starts ticked again
   // ★ C803 — cash, a tax, big equipment: one tap for each thing it could be, in place of the guess and "personal"
   const special = g.special ? specialChoices(g, { chart, legalForm }) : [];
 
@@ -49,20 +58,45 @@ function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote
     const next = [...thread, { who: "owner", text: words }];
     setThread(next); setText(""); setNote(null); setBusy(true);
     let result = null;
-    try { result = await interpret(g, next); } catch { result = { kind: "error" }; }
+    try { result = await interpret(scope, next); } catch { result = { kind: "error" }; }
     setBusy(false);
     if (!result || result.kind === "error") { setNote(BANK_CHAT_COPY.couldNot); return; }
     if (result.kind === "question") { setThread([...next, { who: "cfo", text: result.text }]); return; }
-    onAnswer(result, words, true);
+    onAnswer(result, words, true, tickedIds);
   };
-  const tap = (result, said) => onAnswer(result, said, false);
+  const tap = (result, said) => { if (!none) onAnswer(result, said, false, tickedIds); };
   const chip = { padding: "7px 12px", borderRadius: 999, fontSize: 13, border: "1px solid var(--sc-border-2)", background: "transparent", color: "var(--sc-text)", cursor: "pointer" };
 
   return (
     <div data-owner-line-group={g.key}>
       {note && <div data-card-note style={{ fontSize: 12.5, color: "var(--sc-warning)", marginBottom: 8 }}>{note}</div>}
-      <div data-cfo-question style={{ fontSize: 16, fontWeight: 600, color: "var(--sc-text)", lineHeight: 1.4, letterSpacing: -0.2 }}>{bankLineQuestion(g)}</div>
+      <div data-cfo-question style={{ fontSize: 16, fontWeight: 600, color: "var(--sc-text)", lineHeight: 1.4, letterSpacing: -0.2 }}>{bankLineQuestion(scope)}</div>
       {bankCategoryLabel(g.bankCategory) && <div data-bank-calls style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 3 }}>{BANK_CHAT_COPY.bankCalls(bankCategoryLabel(g.bankCategory))}</div>}
+      {(g.count || 0) >= GROUP_DETAIL_MIN && (
+        <div data-group-detail style={{ marginTop: 8 }}>
+          <button data-group-see-all onClick={() => setListOpen((o) => !o)} style={{ background: "none", border: "none", padding: 0, fontSize: 12.5, color: "var(--sc-gold)", fontWeight: 600, cursor: "pointer" }}>
+            {listOpen ? GROUP_DETAIL_COPY.hide : GROUP_DETAIL_COPY.seeAll(g.count)}{tickedIds ? ` · ${GROUP_DETAIL_COPY.selected(tickedIds.length, g.count)}` : ""}
+          </button>
+          {listOpen && (
+            <div style={{ marginTop: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12, color: "var(--sc-text-2)", marginBottom: 4 }}>
+                <span style={{ flex: "1 1 220px" }}>{GROUP_DETAIL_COPY.hint}</span>
+                <button onClick={() => setUnticked(unticked.size ? new Set() : new Set(rows.map((r) => r.id)))} style={{ background: "none", border: "none", padding: 0, fontSize: 12, color: "var(--sc-gold)", cursor: "pointer" }}>{unticked.size ? GROUP_DETAIL_COPY.all : GROUP_DETAIL_COPY.none}</button>
+              </div>
+              <div style={{ maxHeight: 260, overflowY: "auto", borderTop: "1px solid var(--sc-surface-2)" }}>
+                {rows.map((r) => (
+                  <label key={r.id} data-group-line={r.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 2px", borderBottom: "1px solid var(--sc-surface-2)", cursor: "pointer" }}>
+                    <input type="checkbox" checked={!unticked.has(r.id)} onChange={() => toggle(r.id)} style={{ width: 16, height: 16, accentColor: "var(--sc-gold)", flexShrink: 0 }} />
+                    <span style={{ fontSize: 12.5, color: "var(--sc-text-2)", width: 48, flexShrink: 0 }}>{r.when}</span>
+                    <span style={{ fontSize: 12.5, color: "var(--sc-text)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.words}</span>
+                    <span style={{ fontSize: 12.5, fontFamily: "'DM Mono',monospace", color: "var(--sc-text)", flexShrink: 0 }}>{fmtMoney(r.amount)}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {thread.map((x, i) => (
         <div key={i} data-chat-line={x.who} className="sc-qline" style={{ fontSize: 13.5, marginTop: 8, lineHeight: 1.45, color: x.who === "owner" ? "var(--sc-text-2)" : "var(--sc-text)", paddingLeft: x.who === "owner" ? 12 : 0, borderLeft: x.who === "owner" ? "2px solid var(--sc-border-2)" : "none" }}>{x.text}</div>
       ))}
@@ -149,7 +183,10 @@ export default function OwnerBankLines() {
   const clearLog = () => { setAnswerLog([]); writeLog(cid, []); };
   const askToChange = (rec) => { if (setChatPrefill) setChatPrefill({ at: Date.now(), text: changePrompt(rec) }); if (setChatOpen) setChatOpen(true); };
   const chart = CHART_OF_ACCOUNTS || [];
-  const groups = React.useMemo(() => ownerLineGroups(statementExceptions || [], { chart }), [statementExceptions, chart]);
+  // C816 — payments answered on their own (part of a group) leave the group at once, before the lines reload
+  const [answeredIds, setAnsweredIds] = React.useState(() => new Set());
+  React.useEffect(() => { setAnsweredIds(new Set()); }, [cid]);
+  const groups = React.useMemo(() => ownerLineGroups((statementExceptions || []).filter((e) => !answeredIds.has(String(e.id))), { chart }), [statementExceptions, chart, answeredIds]);
   // C796 — the rest of what Home asks: repeating charges, the weekly personal sort, receipts still to add
   const personal = React.useMemo(() => { const all = personalCandidates({ invoices: invoices || [], rules: rules || [], today: todayLocal() }); return sortPersonalCharges && personalSortDue(all) ? all.slice(0, PERSONAL_SHOW) : []; }, [invoices, rules, sortPersonalCharges]);
   // C812 — what each account is used for, and the charges left out of the business
@@ -216,7 +253,20 @@ export default function OwnerBankLines() {
     setPending((p) => p.filter((x) => x.key !== it.key));
     setFailed((f) => ({ ...f, [it.key]: why }));
   };
-  const answerBank = (it, result, said, typed) => {
+  // ★ C816 — an answer for SOME of a group's payments: those are filed and leave the card; the rest stay on it
+  const answerBankPart = (it, result, said, ids) => {
+    const sub = groupSubset(it.g, ids);
+    const idSet = new Set(sub.lines.map((l) => String(l.id)));
+    setAnsweredIds((prev) => new Set([...prev, ...idSet]));
+    chain.current = chain.current.then(async () => {
+      let r = null;
+      try { r = await settleBankLineGroup(sub, result, said); } catch { r = null; }
+      if (r) logAnswer({ ...it, key: `${it.key}#${[...idSet][0]}`, g: sub, total: sub.total, count: sub.count }, bankOutcomeText(result, sub.count));
+      else { setAnsweredIds((prev) => { const n = new Set(prev); for (const id of idSet) n.delete(id); return n; }); setFailed((f) => ({ ...f, [it.key]: STACK_COPY.didNotSave })); }
+    });
+  };
+  const answerBank = (it, result, said, typed, ids = null) => {
+    if (ids && ids.length && ids.length < (it.g.count || 0)) return answerBankPart(it, result, said, ids);
     begin(it, savingText(result), typed);
     chain.current = chain.current.then(async () => {
       let r = null;
@@ -322,7 +372,7 @@ export default function OwnerBankLines() {
               : top.type === "leftOut" ? <LeftOutCard items={top.items} note={failed[top.key] || null} onAnswer={(list, ids) => answerLeftOut(top, list, ids)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : top.type === "personal" ? <PersonalCard items={top.items} note={failed[top.key] || null} onAnswer={(list, ids) => answerPersonal(top, list, ids)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : <GroupChat g={top.g} chart={chart} legalForm={companySettings?.legalForm || ""} interpret={interpretBankLineAnswer} initialNote={failed[top.key] || null} autoFocus={typedLast}
-                  onAnswer={(result, said, typed) => answerBank(top, result, said, typed)} onSkip={() => onSkip(top.key)} canSkip={open.length > 1} />}
+                  onAnswer={(result, said, typed, ids) => answerBank(top, result, said, typed, ids)} onSkip={() => onSkip(top.key)} canSkip={open.length > 1} />}
           </div>
         )}
         {leaving && (

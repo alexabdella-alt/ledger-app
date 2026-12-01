@@ -50,6 +50,6 @@ describe("C807 — wired in", () => {
   });
   it("★★★ the server reads PLAID_REDIRECT_URI and passes it on every link token", () => {
     expect(fn).toContain('const PLAID_REDIRECT_URI = (Deno.env.get("PLAID_REDIRECT_URI") || "").trim() || null;');
-    expect(fn).toContain("linkTokenBody({ clientUserId: user.id, accessToken, redirectUri: PLAID_REDIRECT_URI })");
+    expect(fn).toContain("linkTokenBody({ clientUserId: user.id, accessToken, redirectUri: PLAID_REDIRECT_URI, ...(accessToken ? {} : { daysRequested: daysRequestedFrom(body.daysRequested) }) })");   // C817 — and how far back
   });
 });

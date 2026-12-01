@@ -1,7 +1,8 @@
 import React from "react";
 import { useERP } from "./ERPContext";
 import { fmtMoney } from "../lib/format";
-import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY } from "../lib/bankFeed";
+import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY, fromChoices, FROM_COPY, BANK_DAYS_DEFAULT } from "../lib/bankFeed";
+import { todayLocal } from "../lib/format";
 import { agoText, lastSyncedAt, bankFeedStatus, HOME_SYNC_COPY } from "../lib/questionStack";
 import VendorAvatar from "./VendorAvatar";
 import Icon from "./Icon";
@@ -81,7 +82,11 @@ const TONE = {
 };
 
 export default function HomeBankSync() {
-  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked } = useERP();
+  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked, cutoffDate, openingPosted, bankFeedMaxDays } = useERP();
+  // C817 — before the books have a start date: how far back to bring transactions in
+  const choices = React.useMemo(() => (!cutoffDate && !openingPosted ? fromChoices(todayLocal(), bankFeedMaxDays || BANK_DAYS_DEFAULT) : []), [cutoffDate, openingPosted, bankFeedMaxDays]);
+  const [fromKey, setFromKey] = React.useState(null);
+  const picked = choices.find((c) => c.key === fromKey) || choices[0] || null;
   React.useEffect(() => { if (!isViewer) checkBankFeed?.(); }, []); // eslint-disable-line
   const [, tick] = React.useState(0);
   React.useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(t); }, []);   // "27 minutes ago" keeps moving
@@ -104,7 +109,19 @@ export default function HomeBankSync() {
           <div style={{ fontSize: 15, fontWeight: 600, color: "var(--sc-text)" }}>{HOME_SYNC_COPY.connectTitle}</div>
           <div style={{ fontSize: 12.5, color: "var(--sc-text-2)", marginTop: 2, lineHeight: 1.5 }}>{HOME_SYNC_COPY.connectSub}</div>
         </div>
-        <button data-home-bank-connect-btn onClick={() => connectBank()} disabled={busy} style={primary}>{bankFeedBusy === "connect" ? BANK_FEED_COPY.connecting : BANK_FEED_COPY.connect}</button>
+        <button data-home-bank-connect-btn onClick={() => connectBank({ from: picked ? picked.from : null })} disabled={busy} style={primary}>{bankFeedBusy === "connect" ? BANK_FEED_COPY.connecting : BANK_FEED_COPY.connect}</button>
+        {choices.length > 0 && (
+          <fieldset data-bank-from style={{ flex: "1 1 100%", border: "none", margin: 0, padding: "4px 0 0 56px", minWidth: 0 }}>
+            <legend style={{ fontSize: 13, fontWeight: 600, color: "var(--sc-text)", padding: 0, marginBottom: 6 }}>{FROM_COPY.title}</legend>
+            {choices.map((c) => (
+              <label key={c.key} data-bank-from-choice={c.key} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--sc-text)", padding: "4px 0", cursor: "pointer" }}>
+                <input type="radio" name="bank-from" checked={picked?.key === c.key} onChange={() => setFromKey(c.key)} style={{ accentColor: "var(--sc-gold)" }} />
+                {c.label}
+              </label>
+            ))}
+            <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 4, lineHeight: 1.5 }}>{FROM_COPY.sub}</div>
+          </fieldset>
+        )}
       </section>
     );
   }

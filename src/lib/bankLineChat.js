@@ -37,6 +37,36 @@ export function bankLineQuestion(g = {}) {
     : `What were the ${g.count} payments to ${who} (${fmtMoney(g.total)}${span}) for?`;
 }
 
+// ★★ C816 — "SEE ALL 36". A group of many payments to one vendor (36 Ubers) is one question, but the owner may not
+// know they were all the same thing (operator: "the user might not know which exactly were for what if there were 36
+// of them … maybe we have a button that says 'see details of the 36?'"). The card can open the list — each payment's
+// date, amount and the bank's own words — with every one ticked; the answer covers the ticked ones and the rest stay
+// on the card, to answer separately. Pure: the list, the subset as a group of its own, and the words.
+export const GROUP_DETAIL_MIN = 2;
+export function groupLines(g = {}) {
+  return [...(g.lines || [])].sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).map((l) => ({
+    id: String(l.id), date: l.date || null, when: shortDate(l.date), amount: Math.abs(Number(l.amount) || 0),
+    words: String(l.description || l.vendor || "").replace(/\s+/g, " ").trim(),
+  }));
+}
+// The ticked payments as a group of their own (same vendor, same key — so the answer is filed the same way).
+export function groupSubset(g = {}, ids = null) {
+  if (!ids) return g;
+  const keep = new Set([...ids].map(String));
+  const lines = (g.lines || []).filter((l) => keep.has(String(l.id)));
+  if (!lines.length || lines.length === (g.lines || []).length) return g;
+  const dates = lines.map((l) => String(l.date || "")).filter(Boolean).sort();
+  return { ...g, lines, count: lines.length, total: Math.round(lines.reduce((s, l) => s + Math.abs(Number(l.amount) || 0), 0) * 100) / 100, first: dates[0] || null, last: dates[dates.length - 1] || null };
+}
+export const GROUP_DETAIL_COPY = {
+  seeAll: (n) => `See all ${n} →`,
+  hide: "Hide the list",
+  hint: "Untick any that were for something else — your answer covers the ticked ones, and the rest stay here to answer next.",
+  selected: (n, of) => `${n} of ${of} ticked`,
+  all: "Tick all",
+  none: "Untick all",
+};
+
 const PERSONAL_WORDS = /\b(personal|for me\b|for myself|my own|myself|household|for (my|the) (family|kids|wife|husband|partner|house|home)|not (for )?(the )?business|wasn'?t (for )?(the )?business|groceries for (home|the house))\b/i;
 
 // The owner's words, read without the AI. → { kind: "personal" } | { kind: "account", code, name } |

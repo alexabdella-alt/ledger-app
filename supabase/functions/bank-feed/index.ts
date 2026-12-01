@@ -24,7 +24,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { plaidBase, linkTokenBody, accountsFromPlaid, planSync, statusFromPlaidError, subscriptionLocked, WRITER_ROLES, MANAGER_ROLES } from "../_shared/bankFeedCore.js";
+import { plaidBase, linkTokenBody, daysRequestedFrom, MAX_DAYS_REQUESTED, accountsFromPlaid, planSync, statusFromPlaidError, subscriptionLocked, WRITER_ROLES, MANAGER_ROLES } from "../_shared/bankFeedCore.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -64,7 +64,7 @@ serve(async (req) => {
   const { data: { user }, error: userErr } = await admin.auth.getUser(jwt);
   if (userErr || !user) return json(401, { error: "unauthorized", message: "Please sign in again." });
 
-  let body: { action?: string; companyId?: string; connectionId?: string; publicToken?: string; institution?: { id?: string; name?: string } } = {};
+  let body: { action?: string; companyId?: string; connectionId?: string; publicToken?: string; institution?: { id?: string; name?: string }; daysRequested?: number } = {};
   try { body = await req.json(); } catch { return json(400, { error: "bad_request" }); }
   const action = String(body.action || "");
   const companyId = String(body.companyId || "");
@@ -76,7 +76,7 @@ serve(async (req) => {
   const managing = ["link_token", "exchange", "reconnected", "disconnect"].includes(action);
   if (managing && !MANAGER_ROLES.includes(role)) return json(403, { error: "forbidden", message: "Only the owner or an admin can connect or disconnect a bank." });
 
-  if (action === "status") return json(200, { ok: true, env: PLAID_ENV });
+  if (action === "status") return json(200, { ok: true, env: PLAID_ENV, maxDays: MAX_DAYS_REQUESTED });   // C817 — how far back a new connection can go
 
   // A company whose trial or plan has ended adds nothing new (C781) — so no new connection and no sync.
   if (action === "link_token" || action === "exchange" || action === "sync") {
@@ -99,7 +99,8 @@ serve(async (req) => {
         if (!found?.s) return json(404, { error: "not_found" });
         accessToken = found.s.access_token;
       }
-      const r = await plaid("/link/token/create", linkTokenBody({ clientUserId: user.id, accessToken, redirectUri: PLAID_REDIRECT_URI }));
+      // C817 — a new connection asks for as much history as the owner chose (an existing one re-signing in asks for none)
+      const r = await plaid("/link/token/create", linkTokenBody({ clientUserId: user.id, accessToken, redirectUri: PLAID_REDIRECT_URI, ...(accessToken ? {} : { daysRequested: daysRequestedFrom(body.daysRequested) }) }));
       return json(200, { linkToken: r.link_token, redirect: !!PLAID_REDIRECT_URI });
     }
 

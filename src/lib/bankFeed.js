@@ -273,12 +273,12 @@ export function bankOpeningPlan({ connections = [], lines = [], bankAccounts = [
   }
   if (!fed.length || fed.some((x) => x.a.current == null)) return null;
   if ((lines || []).some((l) => l && l.status === "new")) return null;   // still being taken in
-  if (!cutoffDate) {
-    for (const x of fed) {
-      const sent = (lines || []).some((l) => l && l.connection_id === x.c.id && String(l.feed_account_id) === String(x.a.feed_account_id));
-      const young = !x.c.created_at || now - Date.parse(x.c.created_at) < BANK_OPENING_WAIT_HOURS * 3600000;
-      if (!sent && (!x.c.last_synced_at || young)) return null;   // the bank may not have sent its history yet
-    }
+  // C817 — with a start date chosen too: the owner can now pick one BEFORE connecting, and the balance at that date
+  // still needs the lines since it, which haven't arrived yet
+  for (const x of fed) {
+    const sent = (lines || []).some((l) => l && l.connection_id === x.c.id && String(l.feed_account_id) === String(x.a.feed_account_id));
+    const young = !x.c.created_at || now - Date.parse(x.c.created_at) < BANK_OPENING_WAIT_HOURS * 3600000;
+    if (!sent && (!x.c.last_synced_at || young)) return null;   // the bank may not have sent its history yet
   }
   const of = (x) => (lines || []).filter((l) => l && l.connection_id === x.c.id && String(l.feed_account_id) === String(x.a.feed_account_id)
     && (l.status === "handed" || l.status === "new") && (!cutoffDate || String(l.date) >= String(cutoffDate)));
@@ -303,8 +303,9 @@ const fmtAmt = (n) => `${n < 0 ? "-" : ""}$${Math.abs(Number(n) || 0).toLocaleSt
 // aside, and (3) nothing but the starting entry is in the books — a company with real activity is left for a person.
 // Moves the start back to the earliest set-aside line and recomputes the starting balances from all of them.
 // -> { asOf, balances, accounts, lineIds } | null.
-export function bankOpeningRepairPlan({ connections = [], skipped = [], bankAccounts = [], cutoffDate = null, bankSetCutoff = null, entries = [] } = {}) {
+export function bankOpeningRepairPlan({ connections = [], skipped = [], bankAccounts = [], cutoffDate = null, bankSetCutoff = null, ownerChoseCutoff = null, entries = [] } = {}) {
   if (!cutoffDate || !bankSetCutoff || String(bankSetCutoff) !== String(cutoffDate)) return null;
+  if (ownerChoseCutoff && String(ownerChoseCutoff) === String(cutoffDate)) return null;   // C817 — "Bring in from…" was the owner's choice
   const live = (e) => e && e.status !== "voided" && e.status !== "deleted" && !e.deleted_at;
   if ((entries || []).some((e) => live(e) && e.source !== "opening_balance")) return null;
   const fedKeys = new Set();
@@ -314,6 +315,60 @@ export function bankOpeningRepairPlan({ connections = [], skipped = [], bankAcco
   const plan = bankOpeningPlan({ connections, lines: mine.map((l) => ({ ...l, status: "handed" })), bankAccounts, cutoffDate: null });
   if (!plan) return null;
   return { ...plan, lineIds: mine.map((l) => l.id) };
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ★★ C817 — "BRING IN TRANSACTIONS FROM…" (operator, 2026-12-01: "Is there any way to choose which months sync in for
+// the first sync?" → "yes build the from-when choice"). Before the first connection — while the books have no start
+// date yet — the owner picks how far back: the start of this year, the last 3 or 6 months, or everything the bank
+// will send. That date becomes the books' start date (anything earlier is set aside), and the connection asks the bank
+// for that much history. Only choices the bank-feed service can reach are offered (`maxDays` from its status; 180
+// before C817's redeploy). Pure.
+// ═════════════════════════════════════════════════════════════════════════════
+export const BANK_DAYS_DEFAULT = 180;
+const pad2 = (n) => String(n).padStart(2, "0");
+const ymd = (d) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;   // d is a UTC calendar day, built from one
+const parseDay = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "")); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null; };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const nice = (s) => { const d = parseDay(s); return d ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}` : ""; };
+export const daysSince = (from, today) => { const a = parseDay(from), b = parseDay(today); return a && b ? Math.round((b - a) / 86400000) : null; };
+// → [{ key, label, from }] — earliest last; the default first.
+export function fromChoices(today, maxDays = BANK_DAYS_DEFAULT) {
+  const t = parseDay(today);
+  if (!t) return [];
+  const monthStart = (back) => ymd(new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - back, 1)));
+  const all = ymd(new Date(t.getTime() - Number(maxDays) * 86400000));
+  const raw = [
+    { key: "year", from: `${t.getUTCFullYear()}-01-01`, label: `The start of ${t.getUTCFullYear()}` },
+    { key: "m6", from: monthStart(5), label: "The last 6 months" },
+    { key: "m3", from: monthStart(2), label: "The last 3 months" },
+    { key: "all", from: all, label: `Everything your bank will send (about ${Math.round(Number(maxDays) / 30.4)} months)` },
+  ];
+  const seen = new Set(), out = [];
+  for (const c of raw) {
+    const d = daysSince(c.from, today);
+    if (d == null || d < 0 || d > Number(maxDays) || seen.has(c.from)) continue;
+    seen.add(c.from); out.push({ ...c, label: `${c.label} — from ${nice(c.from)}` });
+  }
+  return out;
+}
+// How many days of history to ask the bank for: back to the date, a week's margin, within what the service allows.
+export function daysToRequest(from, today, maxDays = BANK_DAYS_DEFAULT) {
+  const d = daysSince(from, today);
+  if (d == null) return null;
+  return Math.min(Number(maxDays), Math.max(30, d + 7));
+}
+export const FROM_COPY = {
+  title: "Bring in transactions from",
+  sub: "Anything earlier stays out of your books. Most people start at the beginning of the year, so the year's taxes are complete.",
+};
+// Kept between "Connect" and the bank's own sign-in page (a phone's big-bank sign-in reloads the page — C807), as
+// "companyId|date|time" — for this company, within the hour.
+export const BANK_FROM_KEY = "sc.bankFrom";
+export const keepFrom = (companyId, from, now = Date.now()) => `${companyId}|${from}|${now}`;
+export function storedFrom(raw, companyId, now = Date.now()) {
+  const [cid, from, at] = String(raw || "").split("|");
+  return cid && cid === String(companyId) && /^\d{4}-\d{2}-\d{2}$/.test(from || "") && now - Number(at) < 3600000 ? from : null;
 }
 
 export const BANK_OPENING_COPY = {

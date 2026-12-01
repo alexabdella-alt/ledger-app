@@ -13,6 +13,13 @@
 
 export const PLAID_HOSTS = { sandbox: "https://sandbox.plaid.com", production: "https://production.plaid.com" };
 export const DAYS_REQUESTED = 180;   // history asked for on a new connection (free; Plaid bills per login per month)
+// ★ C817 — the owner may choose how far back ("Bring in transactions from…"); Plaid allows up to two years. Anything
+// unreadable falls back to the default; the app clamps too, and only offers what the service says it can do.
+export const MAX_DAYS_REQUESTED = 730;
+export function daysRequestedFrom(v) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(MAX_DAYS_REQUESTED, Math.max(30, n)) : DAYS_REQUESTED;
+}
 
 export function plaidBase(env = "") {
   return PLAID_HOSTS[String(env || "sandbox").toLowerCase()] || null;

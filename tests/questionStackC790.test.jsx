@@ -213,7 +213,7 @@ describe("C793 — instant, and still exact", () => {
     expect(bankOutcomeText({ kind: "personal" }, 1)).toBe(BANK_CHAT_COPY.filedPersonal(1));   // the same words the card used before
   });
   it("★★★ a bank answer: the card moves on first, the save runs after — in order — and only a landed save is 'done'", () => {
-    const i = src.indexOf("const answerBank = (it, result, said, typed) => {");
+    const i = src.indexOf("const answerBank = (it, result, said, typed, ids = null) => {");   // C816 — ids: part of a group
     const block = src.slice(i, src.indexOf("};", src.indexOf("});", i)) + 2);
     expect(block.indexOf("begin(it, savingText(result), typed);")).toBeLessThan(block.indexOf("await settleBankLineGroup"));
     expect(block).toContain("chain.current = chain.current.then(async () => {");
@@ -235,7 +235,7 @@ describe("C793 — instant, and still exact", () => {
     expect(src).toContain("{saving ? saving.label : last ? `✓ ${last}` : STACK_COPY.sub}");
   });
   it("★ fluid: no waiting on taps, a typing indicator while reading words, and the next box focused for a typist", () => {
-    expect(src).toContain("const tap = (result, said) => onAnswer(result, said, false);");
+    expect(src).toContain("const tap = (result, said) => { if (!none) onAnswer(result, said, false, tickedIds); };");   // C816 — the ticked payments
     expect(src).not.toMatch(/await settle\(g/);                  // the card never waits on the save
     expect(src).toContain("data-chat-typing");
     expect(src).toContain("autoFocus={typedLast}");

@@ -22,8 +22,10 @@ describe("C811 — the starting balance waits for the bank's history", () => {
     const p = bankOpeningPlan({ connections: [conn()], lines: [line("1", "2026-06-04", -50, "handed")], bankAccounts: accts, now });
     expect(p.asOf).toBe("2026-06-04");
   });
-  it("★ a start date the owner chose is used as-is (no waiting)", () => {
-    expect(bankOpeningPlan({ connections: [conn()], lines: [], bankAccounts: accts, cutoffDate: "2026-12-01", now })).toMatchObject({ asOf: "2026-12-01" });
+  it("★ C817: a start date the owner chose is used — but a brand-new connection still waits for the lines since it", () => {
+    expect(bankOpeningPlan({ connections: [conn()], lines: [], bankAccounts: accts, cutoffDate: "2026-07-01", now })).toBeNull();
+    const old = conn({ created_at: "2026-11-20T00:00:00Z", last_synced_at: "2026-12-01T07:00:00Z" });
+    expect(bankOpeningPlan({ connections: [old], lines: [], bankAccounts: accts, cutoffDate: "2026-12-01", now })).toMatchObject({ asOf: "2026-12-01" });
   });
 });
 
