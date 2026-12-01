@@ -40,6 +40,7 @@ import { routeAIActions, buildPendingConfirmation, resolveActionTargets, resolve
 import { checkToldIncome, buildToldIncome } from "./lib/toldIncome";   // C776
 import { paymentSetAsideLine } from "./lib/taxSetAside";   // C780
 import { personalSortPlan, PERSONAL_SORT_COPY } from "./lib/personalSort";   // C779
+import { cleanPct, buildBusinessSplitEntry, SPLIT_COPY } from "./lib/billSplit";   // C819
 import { applyAccountUse, isUse, refileCandidates, leftOutPlan, leftOutAskText, ACCOUNT_USE_COPY, LEFT_OUT_COPY, BUSINESS_ROLES, EITHER_WAY_ROLES } from "./lib/accountUse";   // C812
 import { findDuplicate, detectRecurringPatterns, runAnomalyDetection, perEntry } from "./lib/insights";
 import { multiLineMetaPatch } from "./lib/entryMetaStamp";
@@ -1073,6 +1074,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // C734 — the owner's words (C444/C583): "burn rate" and "P&L" were still in the chat's first message
   const CHAT_GREETING = "Hi — I'm Shadow. Drop your bills, receipts and bank statements on Home and I'll keep your books. Ask me anything about your money — what you're spending, whether you made money, who owes you — or tell me what happened and I'll record it.";
   const [chatOpen, setChatOpen] = useState(false);
+  const [splitReady, setSplitReady] = useState(null);   // C819 — can a rule hold a business % (migration 109)? null = not known yet
   // C810 — the first-visit "Questions? Just ask." bubble beside the button: once per browser.
   const [askNudgeSeen, setAskNudgeSeen] = useState(() => { try { return !!localStorage.getItem(ASK_NUDGE_KEY); } catch { return true; } });
   const dismissAskNudge = () => { setAskNudgeSeen(true); try { localStorage.setItem(ASK_NUDGE_KEY, "1"); } catch { /* storage blocked */ } };
@@ -1390,7 +1392,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     setInvoices([]); invoicesRef.current = [];
     setLoadFailures({});
     setVisibilityAlert(false); pendingVerifyRef.current.clear();
-    setRules([]); setContacts([]); setCustomProjects([]);
+    setRules([]); setContacts([]); setCustomProjects([]); setSplitReady(null);   // C819
     setContracts([]); setRecurring([]); setAuditLog([]); setAuditTotal(null); setDocLibrary([]);
     setBankTransactions([]); setUnknownDocs([]); setUploadQueue([]);
     setPendingOpeningProposal(null); setOpeningDiscrepancyFlag(null);
@@ -1615,8 +1617,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       if (rulesData) {
         setRules(rulesData.map(r => ({
           id: r.id, vendor: r.contacts?.name, gl_code: r.accounts?.code,
-          gl_name: r.accounts?.name, project: r.project
+          gl_name: r.accounts?.name, project: r.project, ...(cleanPct(r.business_pct) ? { business_pct: cleanPct(r.business_pct) } : {})   // C819
         })));
+        setSplitReady(rulesData.length ? Object.prototype.hasOwnProperty.call(rulesData[0], "business_pct") : null);
       }
 
       // Load company settings
@@ -1940,6 +1943,22 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
             const a = await ensureAccount(l.code, l.code === stCode ? "Sales Tax Payable" : (l.code === arCode ? "Accounts Receivable" : invoice.gl_name));
             if (!a) { resolved.length = 0; break; }
             resolved.push({ account_id: a.id, debit: l.debit, credit: l.credit, memo });
+          }
+          if (resolved.length === built.lines.length) lines = resolved;
+        }
+      }
+
+      // ★★ C819 — A BILL SPLIT BETWEEN THE BUSINESS AND THE OWNER (a vendor rule's business share): one entry, three
+      // lines — the business share to its category, the rest to Owner's Draw, the whole amount out of the bank or card.
+      if (lines.length === 0 && isDebit && secondaryAcct && cleanPct(invoice.business_pct) && glIsExpense(String(invoice.gl_code || ""))) {
+        const drawCode = getAccountByRole("owners_draw")?.code;
+        const built = drawCode ? buildBusinessSplitEntry({ amount: amt, pct: invoice.business_pct, expenseCode: invoice.gl_code, drawCode, offsetCode: invoice.secondary_gl_code || secondaryAcct.code }) : null;
+        if (built && built.balanced) {
+          const resolved = [];
+          for (const l of built.lines) {
+            const a = l.code === String(invoice.gl_code) ? primaryAcct : l.code === String(drawCode) ? await ensureAccount(l.code, "Owner's Draw") : secondaryAcct;
+            if (!a) { resolved.length = 0; break; }
+            resolved.push({ account_id: a.id, debit: l.debit, credit: l.credit, memo: `${memo || ""}${memo ? " · " : ""}${SPLIT_COPY.memo(cleanPct(invoice.business_pct))}` });
           }
           if (resolved.length === built.lines.length) lines = resolved;
         }
@@ -4073,15 +4092,16 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   };
 
   // add_rule / set_contact_rule (rule part): one active vendor→account rule per contact.
-  const persistChatRule = async ({ vendor, gl_code, gl_name, project }) => {
+  const persistChatRule = async ({ vendor, gl_code, gl_name, project, business_pct = null }) => {
     if (!currentCompany?.id) return { ok: false, error: "no company" };
     const contactId = await resolveContactId(vendor, "vendor", true);
     const accountId = await resolveAccountId(gl_code, gl_name);
     if (!contactId || !accountId) return { ok: false, error: "couldn't resolve vendor or account" };
     // replace any existing active rule for this contact, then insert+verify the new one.
     await deleteVerified(supabase, "vendor_rules", { company_id: currentCompany.id, contact_id: contactId });
-    const res = await insertVerified(supabase, "vendor_rules", buildVendorRuleRow({ companyId: currentCompany.id, contactId, accountId, project }));
-    if (res.ok) setRules(prev => [...prev.filter(r => _norm(r.vendor) !== _norm(vendor)), { id: res.row.id, vendor, gl_code, gl_name, project: project || null }]);
+    const pct = cleanPct(business_pct);   // C819 — a bill split between the business and the owner (migration 109)
+    const res = await insertVerified(supabase, "vendor_rules", { ...buildVendorRuleRow({ companyId: currentCompany.id, contactId, accountId, project }), ...(pct ? { business_pct: pct } : {}) });
+    if (res.ok) setRules(prev => [...prev.filter(r => _norm(r.vendor) !== _norm(vendor)), { id: res.row.id, vendor, gl_code, gl_name, project: project || null, ...(pct ? { business_pct: pct } : {}) }]);
     return res;
   };
   // delete_rule: scoped delete (O51) of this vendor's rule — verified gone, resynced.
@@ -7828,7 +7848,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // C651 — a transfer / card payoff / owner draw / loan line is held, not booked (after rules: a rule wins)
       const withRules = holdNotProfitAndLoss(categorized.map(t => {
         const rule = ruleForVendor(rules, t.vendor, { aliasIndex });
-        if (rule) return { ...t, gl_code: rule.gl_code, gl_name: rule.gl_name, confidence: 99, needs_review: false, rule_applied: true };
+        if (rule) return { ...t, gl_code: rule.gl_code, gl_name: rule.gl_name, confidence: 99, needs_review: false, rule_applied: true, ...(rule.business_pct ? { business_pct: rule.business_pct } : {}) };   // C819 — a split rule splits every bill
         return t;
       }), { account });   // C653 — on a card's own statement, its payment arrives as money in
       // ★ C787 — a well-known merchant (McDonald's, Uber, Adobe…) is filed, not asked about; whether it was personal is asked after (C779)
@@ -8492,6 +8512,11 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // When the audit trail shows the current start date came from the bank and nothing but the starting entry is in
   // the books, move it back to the earliest set-aside line, re-post the starting balances there, and take the lines
   // in. Once per company per visit; audited; said on screen.
+  // ★ C819 — with no rules to look at, ask the table directly whether a rule can hold a business share yet
+  useEffect(() => {
+    if (splitReady !== null || !currentCompany?.id || !companyDataLoaded) return;
+    supabase.from("vendor_rules").select("business_pct").limit(1).then(({ error }) => setSplitReady(!error)).catch(() => {});
+  }, [splitReady, currentCompany?.id, companyDataLoaded]); // eslint-disable-line
   const bankOpeningRepairRef = useRef(null);
   useEffect(() => {
     if (!companyDataLoaded || !currentCompany?.id || !openingPosted || !cutoffDate || isViewer || trialLocked) return;
@@ -8658,7 +8683,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // line is booked under the chosen category against the account it came from (the same invoice shape
   // C641's question card books), its statement line is linked, and each vendor gets a rule so the next
   // one books itself. Lines left unanswered stay for our team.
-  const answerBankLines = async (groups, answers, { quiet = false, why = "You told us what this was for." } = {}) => {
+  const answerBankLines = async (groups, answers, { quiet = false, why = "You told us what this was for.", splits = {} } = {}) => {
     if (!currentCompany?.id || isViewer) return null;
     const draw = getAccountByRole?.("owners_draw") || null;
     // ★ C803 — money IN answered "my own money": the owner's contributions (the account is made when the chart has none)
@@ -8681,6 +8706,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         type: moneyIn ? "revenue" : "expense", money_in: moneyIn, gl_code: b.gl_code, gl_name: b.gl_name,
         secondary_gl_code: offset, secondary_gl_name: offName, debit_credit: moneyIn ? "credit" : "debit",
         confidence: 100, status: "booked", source: "bank_statement", payment_status: "paid", reasoning: (b.group.why || why), booked_at: new Date().toISOString(),
+        ...(!moneyIn && cleanPct(splits[b.group.key]) ? { business_pct: cleanPct(splits[b.group.key]) } : {}),   // C819
       };
       setInvoices((prev) => [inv, ...prev]);
       const jeId = await bookToDb(inv);   // a refusal rolls the row back and says why
@@ -8693,7 +8719,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         if (!res || !res.ok) logAudit("fixed_asset_schedule_failed", `Recorded ${inv.vendor || "a purchase"} ${fmtMoney(inv.amount)} as equipment, but couldn't set up spreading its cost — our team will finish it`, null, { entry_id: String(jeId) });
       }
     }
-    for (const r of plan.rules) { try { await persistChatRule(r); } catch (e) { console.warn("[bank lines] rule not saved:", r.vendor, e?.message || e); } }
+    for (const r of plan.rules) {
+      const g0 = (groups || []).find((g) => g && String(g.vendor) === String(r.vendor) && cleanPct(splits[g.key]));   // C819 — the split is remembered with the rule
+      try { await persistChatRule({ ...r, ...(g0 ? { business_pct: cleanPct(splits[g0.key]) } : {}) }); } catch (e) { console.warn("[bank lines] rule not saved:", r.vendor, e?.message || e); }
+    }
     // C786 — "Not sure — ask our team": the ONLY way one of these reaches the team's queue
     let asked = 0;
     if (plan.askTeam.length) {
@@ -8711,7 +8740,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // it was personal, or asks ONE follow-up. → { kind: "account"|"personal"|"team"|"question"|"error", … }
   const interpretBankLineAnswer = async (g, thread = []) => {
     const last = [...(thread || [])].reverse().find((x) => x && x.who === "owner")?.text || "";
-    const local = readAnswerLocally(last, g, { getAccountByRole, rules, chart: CHART_OF_ACCOUNTS });
+    const local = readAnswerLocally(last, g, { getAccountByRole, rules, chart: CHART_OF_ACCOUNTS, split: splitReady === true });
     if (local) return local;
     const extra = specialAccounts(g, { chart: CHART_OF_ACCOUNTS, legalForm: companySettings?.legalForm || "" });   // C803 — a tax or equipment question may file to its own accounts
     const CHART = converseChart(CHART_OF_ACCOUNTS, g.moneyIn, extra);
@@ -8730,9 +8759,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   };
   // An answer that settles a group: book it (account / personal) or send it to our team.
   const settleBankLineGroup = async (g, result, text = "") => {
-    const answer = result.kind === "account" ? result.code : result.kind === "personal" ? PERSONAL_CHOICE : result.kind === "team" ? ASK_TEAM_CHOICE : null;
+    const answer = result.kind === "account" || result.kind === "split" ? result.code : result.kind === "personal" ? PERSONAL_CHOICE : result.kind === "team" ? ASK_TEAM_CHOICE : null;
     if (!answer) return null;
-    return answerBankLines([g], { [g.key]: answer }, { quiet: true, why: text ? `From what you told us: "${String(text).slice(0, 160)}".` : "You told us what this was for." });
+    const splits = result.kind === "split" && cleanPct(result.pct) ? { [g.key]: cleanPct(result.pct) } : {};   // C819
+    return answerBankLines([g], { [g.key]: answer }, { quiet: true, splits, why: text ? `From what you told us: "${String(text).slice(0, 160)}".` : "You told us what this was for." });
   };
 
   const linkStatementLinesAfterBooking = async (stmtId, account) => {
@@ -10733,7 +10763,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
 
   // C784 — per connection: received from the bank, and how many still wait for a look (Settings)
   const bankFeedCounts = useMemo(() => feedLineCounts(bankFeedLineRows, statementExceptions, bankConnections), [bankFeedLineRows, statementExceptions, bankConnections]);
-  const erpCtx = { sortPersonalCharges, saveAccountUse, sortLeftOut, answerBankLines, interpretBankLineAnswer, settleBankLineGroup, bankFeedCounts, bankConnections, bankConnectionsLoaded, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, bankFeedMaxDays, bankSyncProgress, dismissBankSyncProgress, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear: estPaidEffective, estPaidTyped: estPaidThisYear, estPaidFound, recordPayoutFees, referral, setEstPaidThisYear, estPaidPrevYear: estPaidPrevEffective, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, isPlatformAdmin, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
+  const erpCtx = { splitReady, sortPersonalCharges, saveAccountUse, sortLeftOut, answerBankLines, interpretBankLineAnswer, settleBankLineGroup, bankFeedCounts, bankConnections, bankConnectionsLoaded, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, disconnectBank, syncBankFeeds, bankFeedMaxDays, bankSyncProgress, dismissBankSyncProgress, subscription, startCheckout, openBillingPortal, billingStateNow: billingNow, trialLocked, attachReceipt, waiveReceipt, disposeAsset, giveBankAccountOwnCategory, taxAssets, filedDeadlinesPrev, estPaidThisYear: estPaidEffective, estPaidTyped: estPaidThisYear, estPaidFound, recordPayoutFees, referral, setEstPaidThisYear, estPaidPrevYear: estPaidPrevEffective, settleStatementLine, paymentSourceGlCodes, CHART_OF_ACCOUNTS, BOOKABLE_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyGaapAnswer, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditTotal, readFullAuditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, setChatPrefill, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, createOrUpdateContact, currentCompany, customCOA, customProjects, getAccountByRole, getAccountByCode, getAccountById, reloadAccounts, rc, rn, addCustomAccount, persistAccountEdit, deleteAccount, accountHasTransactions, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, booksFilter, setBooksFilter, handleBankFile, handleBookInvoice, handleChatSend, pendingAIActions, confirmAIActions, cancelAIActions, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, handlePayrollFile, postPayroll, payrollCodes, persistContact, persistContract, persistJournalEntry, persistMultiLineEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, reconciliations, setReconciliations, recurring, recurringNewRec, createRecurring, recordRecurringRun, removeRule: deleteChatRule, setRecurringActive, removeRecurring, removeBankAccount, persistUnknownDocPatch, recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, persistBankAccounts, createBankAccountInline, glCash, glCashOnHand, cashGlCodes, pendingOpeningProposal, confirmOpeningFromStatement, dismissOpeningProposal, openingProposalCopy, openingDiscrepancyFlag, dismissOpeningDiscrepancy, anomalies, dismissAnomaly, anomalyComments, addAnomalyComment, filedDeadlines, setFiledDeadlines, loadFailures, accountsLoadOk, anomaliesLoadOk, intakeLoadOk, attachDepreciationToExistingAsset, aliasIndex, validateAlias, aliasExplainer, notifications, notifOpen, setNotifOpen, unreadNotifs, markNotifRead, markAllNotifsRead, clearAllNotifs, openNotification, onboardingUploadDone, companyDataLoaded, businessModalOpen, setBusinessModalOpen, saveBusinessProfile, saveLegalForm, applyCoaTemplate, readBankStatement, fileStatementTo, fileHeldStatementTo, saveVendorRule: persistChatRule, completeOnboarding, reportDateFrom, reportDateTo, reportRange, reportType, plDrill, setPlDrill, drill, setDrill, drillSel, setDrillSel, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, cutoffDate, saveCutoffDate, postOpeningBalances, openingPosted, redoOpeningPlan, redoOpeningSetup, preCutoffActivity, assertBookable, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, returnTo, setReturnTo, goBackFromDetail, softDeleteInvoice, softDeleteInvoices, voidInvoiceWithUndo, removeEntry, removalPlanFor, softDeleteContract, softDeleteContracts, restoreJournalEntries, dismissNotification, enterSupport, exitSupport, supportMode, view, legalTab, setLegalTab, userRole, isOwner, isAdmin, isMember, isViewer, isReviewer, navSeat, isPlatformAdmin, flagBookingVisibilityFailure, markBillPaid, guardImport, routeFileToType, pendingImportFile, setPendingImportFile, reconcileDroppedDocs, flagsForReview, reviewFlagSummary, reviewApprove, reviewOverride, resolveIntakeItem, controlTotals, reviewedThrough, signoffsLoadOk, ownerTrust, bankMatch, signOffPeriod, reopenPeriod, signOffReadinessFor, signoffs, hasAttester, canSoloAttest: canSelfAttest({ role: userRole, hasAttester }), selfAttestAcknowledgement, pendingSignedPeriodBooking, reopenSignedPeriodAndBook, rebookHeldIntoOpenMonth, sendHeldToCPA, dismissSignedPeriodBooking, statementExceptions, statementExceptionsLoadFailed, loadStatementExceptions, reconcileOffer, setReconcileOffer, offerReconciliation, reevaluateStatement, logIntake, markIntake, intakeRows, reloadHeldIntake, heldQuestions, heldUnreadable, heldPartial, settleClarification, runDrain, drainStatus, mailChannel, heldInbound, refreshMailState, setupMailChannel, allowMailSender, releaseHeldInbound, ignoreHeldInbound, sendChannelMail, aiDegraded, setAiDegraded, aiBudget, budgetCopy, runShadowCalibration, shadowResult };
 
   const SETTINGS_VIEWS = ["settings","team","coa","opening-balances","onboard","rules","recurring","tax1099","tax","audit"];
   // (`isPlatformAdmin` is derived once at the top of ERP, alongside the seat — C197.)

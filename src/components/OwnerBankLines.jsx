@@ -1,6 +1,7 @@
 import React from "react";
 import { useERP } from "./ERPContext";
-import { ownerLineGroups } from "../lib/bankLineSort";
+import { ownerLineGroups, categoryChoices } from "../lib/bankLineSort";
+import { SPLIT_COPY, cleanPct } from "../lib/billSplit";   // C819
 import { bankLineQuestion, BANK_CHAT_COPY, groupLines, groupSubset, GROUP_DETAIL_MIN, GROUP_DETAIL_COPY } from "../lib/bankLineChat";
 import { specialChoices } from "../lib/specialLines";
 import { bankCategoryLabel } from "../lib/bankCategories";
@@ -32,7 +33,7 @@ import Icon from "./Icon";
 // before the books say so: the line under the meter reads "Filing it under Utilities…" until the write lands, then
 // "✓ Got it — filed…". A save that fails brings its card BACK to the front, saying so — never a silent drop.
 // ═════════════════════════════════════════════════════════════════════════════
-export function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote, autoFocus, legalForm = "" }) {
+export function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, initialNote, autoFocus, legalForm = "", canSplit = false }) {
   const [thread, setThread] = React.useState([]);   // { who: "owner"|"cfo", text }
   const [text, setText] = React.useState("");
   const [busy, setBusy] = React.useState(false);     // only while reading typed words — an answer itself never waits
@@ -49,6 +50,12 @@ export function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, init
   const toggle = (id) => setUnticked((u) => { const n = new Set(u); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const none = tickedIds && tickedIds.length === 0;
   React.useEffect(() => { setUnticked(new Set()); }, [g.count]);   // the ticked ones were answered: what's left starts ticked again
+  // ★ C819 — "Part business, part personal": how much, and what the business part was for
+  const [splitOpen, setSplitOpen] = React.useState(false);
+  const [splitPct, setSplitPct] = React.useState(50);
+  const spendCats = React.useMemo(() => categoryChoices(chart, false).filter((c) => !/^71[05]0$/.test(c.code)), [chart]);
+  const [splitCode, setSplitCode] = React.useState(() => (g.guess && !g.moneyIn ? String(g.guess) : ""));
+  const splitOk = canSplit && !g.moneyIn && !g.special;
   // ★ C803 — cash, a tax, big equipment: one tap for each thing it could be, in place of the guess and "personal"
   const special = g.special ? specialChoices(g, { chart, legalForm }) : [];
 
@@ -62,6 +69,7 @@ export function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, init
     setBusy(false);
     if (!result || result.kind === "error") { setNote(BANK_CHAT_COPY.couldNot); return; }
     if (result.kind === "question") { setThread([...next, { who: "cfo", text: result.text }]); return; }
+    if (result.kind === "split" && !result.code) { setSplitPct(result.pct); setSplitOpen(true); return; }   // C819 — the share was said; which category is asked below
     onAnswer(result, words, true, tickedIds);
   };
   const tap = (result, said) => { if (!none) onAnswer(result, said, false, tickedIds); };
@@ -106,7 +114,30 @@ export function GroupChat({ g, chart, interpret, onAnswer, onSkip, canSkip, init
           {special.map((c) => <button key={c.key} data-chat-special={c.key} onClick={() => tap(c.result, c.label)} style={chip}>{c.label}</button>)}
           {!special.length && guessName && !thread.length && <button data-chat-guess onClick={() => tap({ kind: "account", code: String(g.guess), name: guessName }, guessName)} style={{ ...chip, borderColor: "var(--sc-gold)" }}>{BANK_CHAT_COPY.guess(guessName)}</button>}
           {!special.length && !g.moneyIn && <button data-chat-personal onClick={() => tap({ kind: "personal" }, "personal")} style={chip}>{BANK_CHAT_COPY.personal}</button>}
+          {splitOk && <button data-chat-split onClick={() => setSplitOpen((o) => !o)} style={{ ...chip, ...(splitOpen ? { borderColor: "var(--sc-gold)" } : {}) }}>{SPLIT_COPY.chip}</button>}
           <button data-chat-team onClick={() => tap({ kind: "team" }, "")} style={{ ...chip, color: "var(--sc-text-mut)" }}>{BANK_CHAT_COPY.askTeam}</button>
+        </div>
+      )}
+      {splitOk && splitOpen && !busy && (
+        <div data-split-panel style={{ marginTop: 10, padding: "12px", borderRadius: 10, border: "1px solid var(--sc-border-2)", background: "var(--sc-surface-2)" }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--sc-text)", marginBottom: 8 }}>{SPLIT_COPY.ask}</div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            {SPLIT_COPY.presets.map((p) => <button key={p} data-split-preset={p} onClick={() => setSplitPct(p)} style={{ ...chip, ...(Number(splitPct) === p ? { borderColor: "var(--sc-gold)", fontWeight: 600 } : {}) }}>{p}%</button>)}
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, color: "var(--sc-text-2)" }}>
+              <input data-split-pct type="number" min="1" max="99" step="1" value={splitPct} onChange={(e) => setSplitPct(e.target.value)} style={{ width: 64, background: "var(--sc-surface)", border: "1px solid var(--sc-border-2)", borderRadius: 8, padding: "6px 8px", color: "var(--sc-text)", fontSize: 13 }} />%
+            </label>
+          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: "var(--sc-text-2)", marginTop: 10 }}>
+            {SPLIT_COPY.forWhat}
+            <select data-split-category value={splitCode} onChange={(e) => setSplitCode(e.target.value)} style={{ background: "var(--sc-surface)", border: "1px solid var(--sc-border-2)", borderRadius: 8, padding: "6px 8px", color: "var(--sc-text)", fontSize: 13, maxWidth: "100%" }}>
+              <option value="">Choose…</option>
+              {spendCats.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+            </select>
+          </label>
+          <button data-split-save disabled={!cleanPct(splitPct) || !splitCode || none} onClick={() => { const c = spendCats.find((x) => x.code === splitCode); tap({ kind: "split", pct: cleanPct(splitPct), code: splitCode, name: c ? c.name : null }, `${cleanPct(splitPct)}% business`); }}
+            style={{ marginTop: 10, padding: "8px 14px", borderRadius: 9, fontSize: 13, fontWeight: 600, border: "none", background: cleanPct(splitPct) && splitCode ? "var(--sc-gold)" : "var(--sc-border)", color: cleanPct(splitPct) && splitCode ? "var(--sc-on-accent)" : "var(--sc-text-mut)", cursor: cleanPct(splitPct) && splitCode ? "pointer" : "default" }}>
+            {cleanPct(splitPct) ? SPLIT_COPY.save(cleanPct(splitPct)) : SPLIT_COPY.ask}
+          </button>
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); send(text); }} style={{ display: "flex", gap: 8, marginTop: 10 }}>
@@ -175,7 +206,7 @@ const PERSONAL_TITLE = "Were these personal?";   // the slide-away; the next car
 export default function OwnerBankLines() {
   const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, clarificationQueue, setClarificationQueue, uploadQueue,
     recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, invoices, docLibrary, attachReceipt, waiveReceipt, rules, sortPersonalCharges,
-    currentCompany, setChatPrefill, setChatOpen, companySettings, bankAccounts, bankConnections, saveAccountUse, sortLeftOut, getAccountByRole } = useERP();
+    currentCompany, setChatPrefill, setChatOpen, companySettings, splitReady, bankAccounts, bankConnections, saveAccountUse, sortLeftOut, getAccountByRole } = useERP();
   const cid = currentCompany?.id || null;
   const [answerLog, setAnswerLog] = React.useState(() => readLog(cid));
   React.useEffect(() => { setAnswerLog(readLog(cid)); }, [cid]);
@@ -371,7 +402,7 @@ export default function OwnerBankLines() {
               : top.type === "accountUse" ? <AccountUseCard acct={top.acct} note={failed[top.key] || null} onAnswer={(u) => answerAccountUse(top, u)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : top.type === "leftOut" ? <LeftOutCard items={top.items} note={failed[top.key] || null} onAnswer={(list, ids) => answerLeftOut(top, list, ids)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : top.type === "personal" ? <PersonalCard items={top.items} note={failed[top.key] || null} onAnswer={(list, ids) => answerPersonal(top, list, ids)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
-              : <GroupChat g={top.g} chart={chart} legalForm={companySettings?.legalForm || ""} interpret={interpretBankLineAnswer} initialNote={failed[top.key] || null} autoFocus={typedLast}
+              : <GroupChat g={top.g} chart={chart} canSplit={splitReady === true} legalForm={companySettings?.legalForm || ""} interpret={interpretBankLineAnswer} initialNote={failed[top.key] || null} autoFocus={typedLast}
                   onAnswer={(result, said, typed, ids) => answerBank(top, result, said, typed, ids)} onSkip={() => onSkip(top.key)} canSkip={open.length > 1} />}
           </div>
         )}

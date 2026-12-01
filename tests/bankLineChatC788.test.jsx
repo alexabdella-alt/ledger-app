@@ -86,8 +86,8 @@ describe("C788 — wired in", () => {
   it("★★ a settled group is filed through the owner's save path (booked, linked, vendor remembered)", () => {
     const i = app.indexOf("const settleBankLineGroup = async");
     const block = app.slice(i, app.indexOf("const linkStatementLinesAfterBooking", i));
-    expect(block).toContain('result.kind === "account" ? result.code : result.kind === "personal" ? PERSONAL_CHOICE : result.kind === "team" ? ASK_TEAM_CHOICE : null');
-    expect(block).toContain("return answerBankLines([g], { [g.key]: answer }, { quiet: true, why:");
+    expect(block).toContain('result.kind === "account" || result.kind === "split" ? result.code : result.kind === "personal" ? PERSONAL_CHOICE : result.kind === "team" ? ASK_TEAM_CHOICE : null');   // C819 — a split files its business part the same way
+    expect(block).toContain("return answerBankLines([g], { [g.key]: answer }, { quiet: true, splits, why:");
   });
 });
 

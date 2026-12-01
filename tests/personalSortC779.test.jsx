@@ -90,7 +90,7 @@ describe("C779 — wired in", () => {
     expect(block).toContain('getAccountByRole?.("owners_draw")');
     expect(block).toContain("await persistRecode(plan.move, String(draw.code), draw.name)");
     expect(block).toContain("await persistChatRule(r)");
-    expect(a).toContain("const erpCtx = { sortPersonalCharges,");
+    expect(a).toMatch(/const erpCtx = \{[^}]*\bsortPersonalCharges,/);
   });
 });
 

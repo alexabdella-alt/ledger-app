@@ -16,6 +16,7 @@ import { notExpenseAnswer, notIncomeAnswer } from "./bookingDirection.js";
 import { glIsExpense, glIsRevenue } from "./gl.js";
 import { bankCategoryLabel } from "./bankCategories.js";
 import { specialQuestion } from "./specialLines.js";
+import { readSplitPct } from "./billSplit.js";   // C819
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const shortDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${MON[Number(m[2]) - 1]} ${Number(m[3])}` : ""; };
@@ -71,10 +72,21 @@ const PERSONAL_WORDS = /\b(personal|for me\b|for myself|my own|myself|household|
 
 // The owner's words, read without the AI. → { kind: "personal" } | { kind: "account", code, name } |
 // { kind: "team", why } (a transfer, card payoff or loan — not spending; our team matches those up) | null.
-export function readAnswerLocally(text, g = {}, { getAccountByRole = () => null, rules = [], chart = [] } = {}) {
+export function readAnswerLocally(text, g = {}, { getAccountByRole = () => null, rules = [], chart = [], split = false } = {}) {
   const t = String(text || "").trim();
   if (!t) return null;
   const onChart = (code) => (chart || []).find((a) => String(a.code) === String(code)) || null;
+  // ★ C819 — "60% business", "half for work", "40% personal": a split, when a rule can hold one. The business part goes to
+  // the category the words name, else the group's guess; with neither, the card asks which (kind "split" without a code).
+  if (split && !g.moneyIn && !g.special) {
+    const pct = readSplitPct(t);
+    if (pct) {
+      const m = answerToAccount(t, { getAccountByRole, rules, vendor: g.vendor });
+      const named = m && m.gl_code ? onChart(m.gl_code) : null;
+      const a = named && glIsExpense(String(named.code)) ? named : (g.guess ? onChart(g.guess) : null);
+      return a && glIsExpense(String(a.code)) ? { kind: "split", pct, code: String(a.code), name: a.name } : { kind: "split", pct, code: null, name: null };
+    }
+  }
   if (!g.moneyIn) {
     if (PERSONAL_WORDS.test(t) || notExpenseAnswer(t) === "owner") return { kind: "personal" };
     const other = notExpenseAnswer(t);

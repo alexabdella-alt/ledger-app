@@ -11,6 +11,7 @@
 // the back; it never blocks. Pure here: the order, the meter, the "synced … ago" line, the words.
 // ═════════════════════════════════════════════════════════════════════════════
 import { fmtMoney, fmtDate } from "./format.js";
+import { SPLIT_COPY } from "./billSplit.js";   // C819
 import { sortByUrgency } from "./cardUrgency.js";
 import { BANK_CHAT_COPY } from "./bankLineChat.js";
 
@@ -112,11 +113,13 @@ export function lastSyncedAt(connections = []) {
 // and what it says once the save has landed (read from the answer that was saved).
 export function savingText(result = {}) {
   if (result.kind === "account") return `Filing it under ${result.name || "that category"}…`;
+  if (result.kind === "split") return SPLIT_COPY.saving;   // C819
   if (result.kind === "personal") return result.moneyIn ? "Recording it as money you put in…" : "Recording it as money you took out…";
   return "Sending it to our team…";
 }
 export function bankOutcomeText(result = {}, count = 1) {
   if (result.kind === "account") return BANK_CHAT_COPY.filed(result.name, count);
+  if (result.kind === "split") return SPLIT_COPY.done(result.pct, count);   // C819
   if (result.kind === "personal") return result.moneyIn ? BANK_CHAT_COPY.filedOwnIn(count) : BANK_CHAT_COPY.filedPersonal(count);
   return (result.why && BANK_CHAT_COPY.teamWhy[result.why]) || BANK_CHAT_COPY.sentTeam;
 }

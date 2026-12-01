@@ -324,6 +324,7 @@ export function buildBankLineEntry(txn, { offsetCode = "1000", offsetName = "Cas
     confidence: txn && txn.confidence,
     reasoning: classifyBankReason(txn),
     status: "booked", source: "bank_statement",
+    ...(!moneyIn && txn && txn.business_pct ? { business_pct: txn.business_pct } : {}),   // C819 — a split rule's business share rides to the booking
     payment_status: "paid", payment_method_used: "bank_transfer",
     matched: true, auto_matched: true, matched_bank_date: date,
     paid_at: date ? new Date(date + "T12:00:00").toISOString() : null,

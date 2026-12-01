@@ -96,7 +96,7 @@ describe("C785 — wired in", () => {
     expect(block).toContain("const jeId = await bookToDb(inv);");
     expect(block).toContain("secondary_gl_code: offset");
     expect(block).toContain("await settleStatementLine({ statementId: b.line.statement_id, lineId, accountId: acct ? acct.id : null, accountCode: offset, jeId, reload: false });");
-    expect(block).toContain("await persistChatRule(r);");
+    expect(block).toContain("await persistChatRule({ ...r, ...(g0 ? { business_pct: cleanPct(splits[g0.key]) } : {}) });");   // C819 — with a split, the rule remembers it
     expect(block.indexOf("await loadStatementExceptions(currentCompany.id);")).toBeGreaterThan(block.indexOf("for (const r of plan.rules)"));
     expect(block).toContain('getAccountByRole?.("owners_draw")');
   });
