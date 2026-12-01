@@ -32,7 +32,7 @@ describe("C816 — the payments behind a grouped question", () => {
     expect(src).toContain("if (ids && ids.length && ids.length < (it.g.count || 0)) return answerBankPart(it, result, said, ids);");
     expect(src).toContain("try { r = await settleBankLineGroup(sub, result, said); } catch { r = null; }");
     expect(src).toContain("setAnsweredIds((prev) => { const n = new Set(prev); for (const id of idSet) n.delete(id); return n; });");
-    expect(src).toContain("ownerLineGroups((statementExceptions || []).filter((e) => !answeredIds.has(String(e.id))), { chart })");
+    expect(src).toContain("ownerLineGroups((statementExceptions || []).filter((e) => !answeredIds.has(String(e.id))), { chart, cardIds:");   // C822 — and which accounts are cards
     expect(src).toContain("try { result = await interpret(scope, next); } catch { result = { kind: \"error\" }; }");   // typed words read for the ticked ones
     expect(src).toContain("React.useEffect(() => { setUnticked(new Set()); }, [g.count]);");
   });

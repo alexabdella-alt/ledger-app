@@ -217,7 +217,7 @@ export default function OwnerBankLines() {
   // C816 — payments answered on their own (part of a group) leave the group at once, before the lines reload
   const [answeredIds, setAnsweredIds] = React.useState(() => new Set());
   React.useEffect(() => { setAnsweredIds(new Set()); }, [cid]);
-  const groups = React.useMemo(() => ownerLineGroups((statementExceptions || []).filter((e) => !answeredIds.has(String(e.id))), { chart }), [statementExceptions, chart, answeredIds]);
+  const groups = React.useMemo(() => ownerLineGroups((statementExceptions || []).filter((e) => !answeredIds.has(String(e.id))), { chart, cardIds: new Set((bankAccounts || []).filter((b) => b && b.type === "credit_card").map((b) => String(b.id))) }), [statementExceptions, chart, answeredIds, bankAccounts]);
   // C796 — the rest of what Home asks: repeating charges, the weekly personal sort, receipts still to add
   const personal = React.useMemo(() => { const all = personalCandidates({ invoices: invoices || [], rules: rules || [], today: todayLocal() }); return sortPersonalCharges && personalSortDue(all) ? all.slice(0, PERSONAL_SHOW) : []; }, [invoices, rules, sortPersonalCharges]);
   // C812 — what each account is used for, and the charges left out of the business

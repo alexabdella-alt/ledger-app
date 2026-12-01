@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import { holdNotProfitAndLoss, isCardAccount, notProfitAndLossKind } from "./lib/bankNotPL";
-import { planHeldLine, findExistingMoves, pickUnclaimed, heldLineOutcome, planMoneyMoves, MONEY_MOVES_COPY, ownerEquityAccount } from "./lib/balanceSheetMoves";   // C797
+import { planHeldLine, findExistingMoves, pickUnclaimed, heldLineOutcome, planMoneyMoves, MONEY_MOVES_COPY, ownerEquityAccount, placeholderCardPayments } from "./lib/balanceSheetMoves";   // C797; C822
 import { refFromSearch, storedRef, REF_KEY, referralSummary, claimStoredReferral, REFERRAL_COPY } from "./lib/referral";   // C805
 import { fileSpecialLines, estimatedTaxPaidInBooks, effectiveEstPaid, specialAccounts, SPECIAL_COPY } from "./lib/specialLines";   // C803
 import { platformDeposits, payoutFees, buildPayoutFeesEntry, payoutFeesDate, FEE_PLATFORMS, PAYOUT_COPY } from "./lib/platformPayouts";   // C804
@@ -8388,7 +8388,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     const acctOf = new Map((st || []).map((x) => [String(x.id), x.bank_account_id]));
     const exc = rows.map((r) => ({ kind: "line", id: `sxl_${r.id}`, statement_id: r.statement_id, bank_account_id: acctOf.get(String(r.statement_id)) ?? null, date: r.line_date, amount: r.amount, vendor: r.vendor, description: r.description, reason: r.exception_reason, ai_gl_code: r.ai_gl_code, created_at: r.created_at }));
     const answers = {}, known = [];
-    for (const g of ownerLineGroups(exc, { chart: CHART_OF_ACCOUNTS })) {
+    for (const g of ownerLineGroups(exc, { chart: CHART_OF_ACCOUNTS, cardIds: new Set((bankAccountsRef.current || []).filter((b) => b && b.type === "credit_card").map((b) => String(b.id))) })) {
       if (g.moneyIn || g.special) continue;   // C803 — cash, a tax or big equipment is asked, even at a well-known shop
       const m = knownMerchant(`${g.vendor} ${g.lines[0]?.description || ""}`);
       const acct = m ? (getAccountByRole?.(m.role) || (m.fallback ? getAccountByRole?.(m.fallback) : null)) : null;   // C801 — fuel: the car, else travel
@@ -8546,6 +8546,36 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       setTimeout(() => syncBankFeedsRef.current?.({ quiet: true }), 1500);   // fresh closures carry the new start date
     })();
   }, [companyDataLoaded, currentCompany?.id, openingPosted, cutoffDate, bankConnections]); // eslint-disable-line
+
+  // ★★ C822 — card payments booked to the placeholder "Primary Checking" (before C822): taken back off the books, and
+  // their bank lines asked about instead ("Where did you pay your card from?"). Once per company per visit; audited.
+  const placeholderPayRepairRef = useRef(null);
+  useEffect(() => {
+    if (!companyDataLoaded || !currentCompany?.id || isViewer || trialLocked || placeholderPayRepairRef.current === currentCompany.id) return;
+    const list = placeholderCardPayments({ entries: invoices, bankAccounts, isLocked: (e) => !!signedPeriodForDate(e.date, signoffs, { source: e.source }) });
+    if (!list.length) return;
+    placeholderPayRepairRef.current = currentCompany.id;
+    const cid = currentCompany.id;
+    (async () => {
+      const ids = list.map((e) => String(e.db_entry_id ?? e.id));
+      const { data: linked, error } = await supabase.from("bank_statement_lines").select("id, journal_entry_id, status").eq("company_id", cid).in("journal_entry_id", ids);
+      if (error) return;
+      const fromBank = list.filter((e) => (linked || []).some((l) => String(l.journal_entry_id) === String(e.db_entry_id ?? e.id)));   // a person's own entry is left alone
+      if (!fromBank.length) return;
+      const lineIds = (linked || []).map((l) => l.id);
+      const w = await checkedIdsUpdate({ supabase, table: "bank_statement_lines", ids: lineIds, companyId: cid, patch: { status: "excepted", journal_entry_id: null, exception_reason: "low_confidence" }, label: "placeholder_card_payment_lines" });
+      if (!w?.ok) return;
+      const removed = await softDeleteInvoices(fromBank, true);
+      if (!(Array.isArray(removed) && removed.length)) {
+        for (const l of linked || []) await checkedRowUpdate({ supabase, table: "bank_statement_lines", id: l.id, companyId: cid, patch: { status: l.status, journal_entry_id: String(l.journal_entry_id), exception_reason: null }, label: "placeholder_card_payment_lines_restore" });
+        return;
+      }
+      const total = fromBank.reduce((t, e) => t + Math.abs(Number(e.amount) || 0), 0);
+      logAudit("placeholder_card_payments_undone", `${fromBank.length} card payment(s) (${fmtMoney(total)}) had been recorded as paid from a placeholder checking account nobody set up — taken back off the books; you'll be asked where they came from`, null, { count: fromBank.length, total, entry_ids: fromBank.map((e) => String(e.db_entry_id ?? e.id)) });
+      await loadStatementExceptions(cid);
+      showNotification(`${fromBank.length} card payment${fromBank.length === 1 ? " was" : "s were"} recorded as coming from a checking account you never set up — we've taken ${fromBank.length === 1 ? "it" : "them"} back off. Tell us on Home where you paid your card from.`);
+    })();
+  }, [companyDataLoaded, currentCompany?.id, invoices, bankAccounts]); // eslint-disable-line
 
   // ★ C807 — while Link is open its token is kept (with this company), so a big bank that sends the person
   // back to our address (OAuth on a phone) can pick up where it left off; cleared once Link settles.
@@ -10424,6 +10454,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
         cardsOwed: cardBalanceOwed(invoices, bankAccounts),   // C672 — what's owed on cards, now that it isn't hidden in cash
         payFromLabels: payFromOptions({ bankAccounts: bankAccounts || [], getAccountByRole, chart: CHART_OF_ACCOUNTS, legalForm: companySettings?.legalForm || "" }).map(o => o.label),   // C676
         trackedAccountLabels: (bankAccounts || []).filter(b => b && String(b.name || "").trim()).map(b => b.type === "credit_card" ? `${b.name} (card)` : b.name),   // C778
+        bankTie,   // C822 — what the bank says each connected account holds, for "how much do I owe"
         businessType: companySettings.businessType,
         legalForm: companySettings.legalForm || null,   // C559 — the tax tool names this company's deadlines
         // Function-calling: give the AI direct, RLS-scoped database access via tools.

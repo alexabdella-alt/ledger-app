@@ -31,13 +31,13 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // owe-to-vendors spot … How can we make sure it's all very clear?" Three figures, each saying exactly what it counts:
 // UNPAID BILLS (bills from vendors still to pay), CREDIT CARDS (what you owe the card company — shown only when you have
 // a card; the same figure as Home), and OWED TO YOU. "You owe" alone read as everything owed, and said $0 over a card.
-export function moneySummary({ owe = 0, billsOpen = 0, owed = 0, invoicesOpen = 0, onCards = null } = {}, { money = fmtMoney } = {}) {
+export function moneySummary({ owe = 0, billsOpen = 0, owed = 0, invoicesOpen = 0, onCards = null, cardsNote = null } = {}, { money = fmtMoney } = {}) {
   const out = [
     { filter: "unpaid", label: "Unpaid bills", figure: money(owe),
       sub: billsOpen ? `${plural(billsOpen, "bill", "bills")} from vendors to pay` : "No bills from vendors waiting", attention: billsOpen > 0 },
   ];
   if (onCards != null) out.push({ filter: null, label: "Credit cards", figure: money(Math.max(0, Number(onCards) || 0)),
-    sub: Number(onCards) > 0.005 ? "What you owe the card company" : "Nothing owed on your cards", attention: false });
+    sub: cardsNote || (Number(onCards) > 0.005 ? "What you owe the card company" : "Nothing owed on your cards"), attention: false });
   out.push({ filter: "owed", label: "Owed to you", figure: money(owed),
     sub: invoicesOpen ? `${plural(invoicesOpen, "invoice", "invoices")} not paid yet` : "Nothing outstanding", attention: false });
   return out;
@@ -55,4 +55,21 @@ export function moneyLinks({ contacts = [], docs = [] } = {}) {
     { view: "vendors", icon: "store", label: "Vendors", count: vendors, sub: "Who you pay" },
     { view: "customers", icon: "users", label: "Customers", count: customers, sub: "Who pays you" },
   ];
+}
+
+// ★★ C822 — WHAT YOU OWE ON YOUR CARDS, THE SAME FIGURE HOME SHOWS. A connected card's figure is what the bank says is owed
+// (live, exact); the books' figure for it can be short while charges wait on "What were these for?" — Test Plaid Real's
+// Transactions tab read "$0" (the books' −$2,733.62, floored) while Home and the bank said $1,721.70. A card that isn't
+// connected keeps its books figure. Pure. → { onCards, cardsNote }
+export function cardsOwedFigure({ tie = [], bankAccounts = [], booksOwedFor = () => 0 } = {}) {
+  const cards = (bankAccounts || []).filter((b) => b && b.type === "credit_card");
+  if (!cards.length) return { onCards: null, cardsNote: null };
+  const live = (tie || []).filter((t) => t && t.owed);
+  const liveIds = new Set(live.map((t) => String(t.bankAccountId)));
+  const liveGl = new Set(cards.filter((b) => liveIds.has(String(b.id))).map((b) => String(b.gl_code)));
+  const rest = [...new Set(cards.filter((b) => !liveIds.has(String(b.id)) && b.gl_code && !liveGl.has(String(b.gl_code))).map((b) => String(b.gl_code)))];
+  const total = live.reduce((s, t) => s + (Number(t.bankSays) || 0), 0) + rest.reduce((s, c) => s + (Number(booksOwedFor(c)) || 0), 0);
+  const waiting = live.some((t) => Math.abs(Number(t.waiting) || 0) >= 0.01);
+  const cardsNote = !live.length ? null : waiting ? "What you owe, per your bank — some charges still need sorting on Home" : "What you owe, per your bank";
+  return { onCards: Math.round(total * 100) / 100, cardsNote };
 }

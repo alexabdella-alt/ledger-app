@@ -182,7 +182,12 @@ export const effectiveEstPaid = (typed, found) => Math.max(Number(typed) || 0, N
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const shortDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${MON[Number(m[2]) - 1]} ${Number(m[3])}` : ""; };
 const shortMonth = (d) => { const m = /^(\d{4})-(\d{2})/.exec(String(d || "")); return m ? MON[Number(m[2]) - 1] : ""; };
+// ★ C822 — money coming IN on a card's own statement that reads as a payment to it ("PAYMENT THANK YOU", the bank's
+// card-payment label): the question is where it came from, not what it was for.
+const CARD_PAID_RE = /\b(payment|pymt|thank you|autopay|auto pay|online pmt|mobile pmt)\b/i;
+const CARD_PAID_CATEGORY = /CREDIT_CARD_PAYMENT|TRANSFER_IN/;
 export function groupSpecialKind(g = {}) {
+  if (g.onCard && g.moneyIn && (g.lines || []).length && (g.lines || []).every((l) => CARD_PAID_RE.test(T(l)) || CARD_PAID_CATEGORY.test(String(l.bank_category || "").toUpperCase()))) return "card_paid";
   const kinds = new Set((g.lines || []).map((l) => specialKind({ ...l, money_in: Number(l.amount) > 0, gl_code: l.ai_gl_code })));
   if (kinds.size !== 1) return null;
   const [k] = kinds;
@@ -199,6 +204,7 @@ export function specialQuestion(g = {}) {
   const who = g.vendor || "them";
   switch (k) {
     case "atm_out": return one ? `What was the ${total} cash you took out${when} for?` : `What was the cash you took out for${span}?`;
+    case "card_paid": return one ? `Where did the ${total} card payment${when} come from?` : `Where did your card payments come from${span}?`;   // C822
     case "cash_in": return one ? `Where did the ${total} cash you deposited${when} come from?` : `Where did the cash you deposited come from${span}?`;
     case "equipment": return `Is the ${one ? total : `${g.count} purchases (${total})`} at ${who}${when} equipment you'll use for more than a year — like a camera or a computer?`;
     case "tax_irs": return `Was the ${one ? total : `${g.count} payments (${total})`} to ${who}${when} your own income tax, or payroll taxes?`;
@@ -225,6 +231,8 @@ export function specialChoices(g = {}, { chart = [], legalForm = "" } = {}) {
   const add = (key, label, result) => { if (result) out.push({ key, label, result }); };
   switch (g.special) {
     case "atm_out": add("me", "It was for me", { kind: "personal" }); break;
+    // ★ C822 — from the owner's own money (recorded as money put into the business), or from a business account
+    case "card_paid": add("mine", "My personal account", { kind: "personal", moneyIn: true }); add("biz", "A business bank account", acctResult(byRole(chart, "cash", "1000"))); break;
     case "cash_in": add("sales", "Cash from sales", acctResult(sales)); add("mine", "My own money", { kind: "personal", moneyIn: true }); break;
     case "equipment": add("equipment", "Yes — equipment", fixed ? { kind: "account", code: String(fixed.code), name: fixed.name, capitalize: true } : null); add("not", "No — supplies or a one-off cost", acctResult(supplies)); break;
     case "tax_irs": add("own", "My own income tax", ownTax); add("payroll", "Payroll taxes", payroll); break;

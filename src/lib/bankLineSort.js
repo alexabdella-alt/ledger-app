@@ -28,7 +28,7 @@ const vkey = (s) => String(s || "").toLowerCase().replace(/\d+/g, "").replace(/[
 
 // The lines to ask the owner about, grouped by vendor, money direction and account; newest group first.
 // Each: { key, vendor, moneyIn, accountId, lines, total, count, first, last, guess }.
-export function ownerLineGroups(exceptions = [], { chart = [] } = {}) {
+export function ownerLineGroups(exceptions = [], { chart = [], cardIds = null } = {}) {
   const groups = new Map();
   for (const e of ownerAnswerableLines(exceptions)) {
     const amt = Number(e.amount) || 0;
@@ -36,7 +36,7 @@ export function ownerLineGroups(exceptions = [], { chart = [] } = {}) {
     const moneyIn = amt > 0;
     const vendor = e.vendor || e.description || "Bank transaction";
     const key = `${vkey(vendor) || vendor}|${moneyIn ? "in" : "out"}|${e.bank_account_id ?? ""}`;
-    if (!groups.has(key)) groups.set(key, { key, vendor, moneyIn, accountId: e.bank_account_id ?? null, lines: [] });
+    if (!groups.has(key)) groups.set(key, { key, vendor, moneyIn, accountId: e.bank_account_id ?? null, onCard: !!(cardIds && e.bank_account_id != null && cardIds.has(String(e.bank_account_id))), lines: [] });   // C822
     groups.get(key).lines.push(e);
   }
   const fits = (code, moneyIn) => (moneyIn ? glIsRevenue : glIsExpense)(String(code || ""));

@@ -17,6 +17,7 @@
 // moves net income except a loan payment's interest line.
 // ═════════════════════════════════════════════════════════════════════════════
 import { buildJournalEntry } from "./journalEntries.js";
+import { isPlaceholderBank } from "./onboarding.js";
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const line = (code, name, debit, credit) => ({ code: String(code), name: name || null, debit, credit });
@@ -56,7 +57,10 @@ export function buildLoanPaymentEntry({ amount, interest, date, bankCode, bankNa
 // ── Which accounts. Each answers from the company's own chart, by role first (§4). ─────────
 const isCard = (b) => b && (b.type === "credit_card" || /^2\d{3}$/.test(String(b.gl_code || "")));
 export function otherAccountsFor(kind, { lineAccount = null, moneyIn = false, bankAccounts = [] } = {}) {
-  const others = (bankAccounts || []).filter((b) => b && b.gl_code && String(b.id) !== String(lineAccount?.id ?? ""));
+  // ★ C822 — never the "Primary Checking" seeded at company setup that no person has filled in: it isn't an account of
+  // theirs, and a card's payments booked to it made a checking account nobody has go −$9,612 (Test Plaid Real, 2026-12-01).
+  // With no real account to name, the payment is asked about ("Where did you pay your card from?").
+  const others = (bankAccounts || []).filter((b) => b && b.gl_code && String(b.id) !== String(lineAccount?.id ?? "") && !isPlaceholderBank(b));
   if (kind === "card") {
     // on checking, money out → which card; on the card's own statement, money in → which account paid it
     return isCard(lineAccount) && moneyIn ? others.filter((b) => !isCard(b)) : others.filter(isCard);
@@ -260,4 +264,18 @@ export function pickUnclaimed(candidates = [], claims = [], { lineAccountId = nu
     if (twoSided && !mine.some((c) => String(c.accountId) === String(lineAccountId))) return jeId;
   }
   return null;
+}
+
+// ★★ C822 — CARD PAYMENTS BOOKED TO THE PLACEHOLDER, UNDONE. Before C822 a card's payments with no other real account
+// went to the seeded "Primary Checking" (Test Plaid Real: 8 payments, that "checking" at −$9,612.29, and the assistant
+// quoting it). Nobody chose that, so those entries are taken back off the books and their bank lines become the
+// question "Where did you pay your card from?". Only entries made automatically as card payments whose cash side is a
+// placeholder's category — and no real account shares that category — and never in a signed month. Pure.
+export function placeholderCardPayments({ entries = [], bankAccounts = [], isLocked = () => false } = {}) {
+  const real = new Set((bankAccounts || []).filter((b) => b && b.gl_code && !isPlaceholderBank(b)).map((b) => String(b.gl_code)));
+  const ph = new Set((bankAccounts || []).filter((b) => b && b.gl_code && isPlaceholderBank(b)).map((b) => String(b.gl_code)).filter((c) => !real.has(c)));
+  if (!ph.size) return [];
+  return (entries || []).filter((e) => e && !e.deleted_at && e.status !== "voided" && e.status !== "deleted" && !String(e.id).includes("_")
+    && e.import_metadata && e.import_metadata.kind === "card_payment" && !e.reversed_by
+    && (ph.has(String(e.gl_code)) || ph.has(String(e.secondary_gl_code))) && !isLocked(e));
 }

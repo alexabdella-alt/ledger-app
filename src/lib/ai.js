@@ -226,7 +226,25 @@ async function classifyIntent(userMessage, recentHistory) {
   }
 }
 
-async function runAIBrain({ userMessage, invoices, rules, projects, chatHistory, memory, contacts, chartOfAccounts, clientProfile, cashBalance, cardsOwed = 0, payFromLabels = [], trackedAccountLabels = [], taxAssets = null, taxProfile = null, taxProfilePrev = null, cutoffDate = null, estPaidThisYear = 0, estPaidPrevYear = 0, anomalies, businessType, supabase, companyId, getAccountByRole, recurring, onToolCall, aliasIndex = null, legalForm = null }) {
+// ★★ C822 — WHAT THE BANK SAYS, FOR "HOW MUCH DO I OWE ON MY CARD?" Asked that, the assistant read the card's balance in
+// the books — −$2,733.62 — while the bank and Home said $1,721.70 owed: 143 charges the owner hadn't said what they were
+// for weren't in the books yet. Each connected account's live balance, what the books hold and what's still waiting, so
+// the answer to "what do I owe / have" is the bank's figure, and any gap is explained instead of guessed at. Pure.
+export function bankTieSection(tie = []) {
+  const rows = (tie || []).filter(Boolean);
+  if (!rows.length) return "";
+  const money = (n) => `${Number(n) < 0 ? "-" : ""}$${Math.abs(Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const lines = rows.map((t) => {
+    const bank = `${t.name}: the bank reports ${money(t.bankSays)}${t.owed ? " owed" : " in the account"} right now`;
+    const waiting = Math.abs(Number(t.waiting) || 0) >= 0.01 ? `; ${money(Math.abs(t.waiting))} of transactions the bank sent are still waiting for the owner to say what they were (on Home), so they aren't in the books yet` : "";
+    const state = t.status === "match" ? " — the books plus what's waiting agree with the bank exactly"
+      : t.status === "off" ? ` — the books plus what's waiting differ from the bank by ${money(Math.abs(t.diff))}` : " — no starting balance in the books yet";
+    return `- ${bank}; the books show ${money(t.books)}${waiting}${state}.`;
+  });
+  return `CONNECTED BANK AND CARD ACCOUNTS — LIVE FROM THE BANK. For "how much do I owe on my card" / "how much is in my account", answer with the bank's figure below (it is current and exact); never quote the books' figure as the answer. If the books differ only because transactions are still waiting, say so plainly and point to the questions on Home:\n${lines.join("\n")}`;
+}
+
+async function runAIBrain({ userMessage, invoices, rules, projects, chatHistory, memory, contacts, chartOfAccounts, clientProfile, cashBalance, cardsOwed = 0, payFromLabels = [], trackedAccountLabels = [], bankTie = [], taxAssets = null, taxProfile = null, taxProfilePrev = null, cutoffDate = null, estPaidThisYear = 0, estPaidPrevYear = 0, anomalies, businessType, supabase, companyId, getAccountByRole, recurring, onToolCall, aliasIndex = null, legalForm = null }) {
   // ── 1. Truncate history to last 10 turns (5 user + 5 assistant) ───────────────
   const truncatedHistory = chatHistory.slice(-10);
 
@@ -307,6 +325,7 @@ ${contacts.map(c =>
 ${coaList}
 
 ACCOUNTS THE BOOKS TRACK (their statements come in here): ${tracked.length ? tracked.join("; ") : "none named yet"}
+${bankTieSection(bankTie)}
 
 Available Projects: ${projectsList}
 ${businessType ? `\nBUSINESS TYPE: ${businessType}. Tailor your guidance to this kind of business (e.g. SaaS → MRR/runway; Consulting → AR/collections; Restaurant/Retail → COGS/margins).` : ""}

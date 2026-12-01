@@ -2,8 +2,8 @@ import React from "react";
 import AskHint from "../AskHint";
 import { useERP } from "../ERPContext";
 import { fmtMoney } from "../../lib/format";
-import { glAccountBalance, openPayablesGL, openReceivablesGL, cardBalanceOwed } from "../../lib/reports";
-import { moneySummary, moneyLinks, MONEY_PAGE_COPY } from "../../lib/moneyPage";
+import { glAccountBalance, openPayablesGL, openReceivablesGL } from "../../lib/reports";
+import { moneySummary, moneyLinks, MONEY_PAGE_COPY, cardsOwedFigure } from "../../lib/moneyPage";
 import BooksView from "./BooksView";
 import Icon from "../Icon";
 
@@ -16,8 +16,9 @@ import Icon from "../Icon";
 // list as its own screen.
 // ═════════════════════════════════════════════════════════════════════════════
 export default function MoneyView() {
-  const { invoices, contacts, docLibrary, getAccountByRole, setView, booksFilter, setBooksFilter, setVendorFilter, setChatOpen, setSendInvoiceDraftState, isViewer, bankAccounts } = useERP();
-  const hasCard = (bankAccounts || []).some((b) => b && b.type === "credit_card");   // C799 — the card figure only when there is a card
+  const { invoices, contacts, docLibrary, getAccountByRole, setView, booksFilter, setBooksFilter, setVendorFilter, setChatOpen, setSendInvoiceDraftState, isViewer, bankAccounts, bankTie } = useERP();
+  // C799 — the card figure only when there is a card; C822 — a connected card's is what the bank says (as Home shows)
+  const cards = cardsOwedFigure({ tie: bankTie || [], bankAccounts: bankAccounts || [], booksOwedFor: (code) => glAccountBalance(code, invoices || []) });
   const apCode = getAccountByRole?.("accounts_payable")?.code;
   const arCode = getAccountByRole?.("accounts_receivable")?.code;
   const summary = moneySummary({
@@ -25,7 +26,7 @@ export default function MoneyView() {
     billsOpen: openPayablesGL(invoices || [], apCode).length,
     owed: arCode ? glAccountBalance(arCode, invoices || []) : 0,
     invoicesOpen: openReceivablesGL(invoices || [], arCode).length,
-    onCards: hasCard ? cardBalanceOwed(invoices || [], bankAccounts || []) : null,
+    onCards: cards.onCards, cardsNote: cards.cardsNote,
   });
   const links = moneyLinks({ contacts, docs: docLibrary });
   const pick = (filter) => { setVendorFilter && setVendorFilter("all"); setBooksFilter && setBooksFilter(booksFilter === filter ? "all" : filter); };

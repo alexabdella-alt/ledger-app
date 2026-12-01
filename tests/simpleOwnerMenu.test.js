@@ -63,7 +63,7 @@ describe("the Money page is one list (C637)", () => {
     expect(moneySummary({ onCards: 0 })[1].sub).toBe("Nothing owed on your cards");
     expect(moneySummary({}).map((x) => x.label)).toEqual(["Unpaid bills", "Owed to you"]);   // no card, no card figure
     const v = readFileSync("src/components/views/MoneyView.jsx", "utf8");
-    expect(v).toContain("onCards: hasCard ? cardBalanceOwed(invoices || [], bankAccounts || []) : null,");   // the same figure as Home
+    expect(v).toContain("onCards: cards.onCards, cardsNote: cards.cardsNote,");   // the same figure as Home (C822 — a connected card's is the bank's)
   });
 
   it("★ the owner's filters are named the way an owner would", () => {
