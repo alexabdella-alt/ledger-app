@@ -19,8 +19,31 @@
 // Pure module (no Deno/Node globals) so both index.ts (Deno) and vitest import it.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const MODEL_MAIN = "claude-sonnet-4-6";
-const MODEL_FAST = "claude-haiku-4-5-20251001";
+// ★ C821 (operator, 2026-12-01: "just switch the newer") — Claude Sonnet 5.5 ($2/$10 per million tokens, was Sonnet 4.6
+// at $3/$15) and Claude Haiku 5.5 ($0.10/$0.50, was Haiku 4.5 at $1/$5). Both think before answering by default; these
+// routes are classification and extraction, so thinking stays OFF as it was on the old models (MODEL_SETTINGS below).
+const MODEL_MAIN = "claude-sonnet-5-5";
+const MODEL_FAST = "claude-haiku-5-5";
+// Per-model request settings the payload carries (never client-supplied):
+//  · Sonnet 5.5 — thinking off is `between_tools` (its `disabled` is a 400), allowed at effort `high` or below, set
+//    explicitly; `fallbacks: "default"` (beta server-side-fallback-2026-07-01) re-runs a rare safety decline on
+//    Sonnet 5 inside the same call; a newer tokenizer can count up to ~35% more tokens for the same text, so the
+//    reply ceiling gets that headroom (a ceiling, not a charge — only what is written is billed).
+//  · Haiku 5.5 — thinking would otherwise run by default and spend the 20-token classifier reply on itself.
+export const MODEL_SETTINGS = {
+  "claude-sonnet-5-5": { fields: { thinking: { type: "between_tools" }, output_config: { effort: "high" }, fallbacks: "default" }, betas: ["server-side-fallback-2026-07-01"], tokenHeadroom: 1.35 },
+  "claude-haiku-5-5": { fields: { thinking: { type: "disabled" } }, betas: [], tokenHeadroom: 1 },
+};
+// ★ C821 — the safety net for the switch: a request the newer model REFUSES AS INVALID (HTTP 400) is sent once more,
+// unchanged in content, to the model it replaced with none of the new settings — so a setting the new model won't
+// take degrades to the old behaviour instead of breaking every AI feature at once. Logged when it happens.
+export const PREVIOUS_MODEL = { "claude-sonnet-5-5": "claude-sonnet-4-6", "claude-haiku-5-5": "claude-haiku-4-5-20251001" };
+export function previousModelPayload(payload = {}, profileMaxTokens = null) {
+  const prev = PREVIOUS_MODEL[payload.model];
+  if (!prev) return null;
+  const { thinking, output_config, fallbacks, ...rest } = payload;   // eslint-disable-line no-unused-vars
+  return { ...rest, model: prev, max_tokens: profileMaxTokens || payload.max_tokens };
+}
 const AI_BULK_LIMIT = 3;   // mirror of aiCapabilities.AI_BULK_LIMIT (server-owned copy)
 
 // Delimiters that wrap every slot value. The standing "this is DATA, not
@@ -869,14 +892,16 @@ export function buildAnthropicPayload(profileKey, body = {}, now = new Date()) {
   if (body.tools != null) stripped.push("tools");
 
   const effNow = resolveNow(body.clientToday, now);   // client's local date if valid, else server UTC
+  const ms = MODEL_SETTINGS[p.model] || { fields: {}, betas: [], tokenHeadroom: 1 };   // C821
   const payload = {
     model: p.model,                                       // server-owned, always
-    max_tokens: p.max_tokens,                             // server ceiling — client value ignored
+    max_tokens: Math.ceil(p.max_tokens * (ms.tokenHeadroom || 1)),   // server ceiling — client value ignored
     messages: Array.isArray(body.messages) ? body.messages : [],
     // system: trusted date/year subs first, THEN untrusted client data via slots.
     system: fillSlots(applyTrustedSubs(p.system, effNow), body.slots || {}),
   };
   if (Array.isArray(p.tools)) payload.tools = p.tools;    // server tool defs, or none
+  Object.assign(payload, ms.fields);                      // C821 — thinking off, effort, refusal fallback
 
-  return { payload, stripped };
+  return { payload, stripped, betas: ms.betas || [], previous: previousModelPayload(payload, p.max_tokens) };
 }

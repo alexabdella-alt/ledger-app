@@ -101,7 +101,7 @@ describe("chat-brain is now FULLY owned — model + tokens + instructions + tool
   });
   it("model + max_tokens are server-owned", () => {
     expect(built.payload.model).toBe(PROFILES["chat-brain"].model);
-    expect(built.payload.max_tokens).toBe(4000);
+    expect(built.payload.max_tokens).toBe(5400);   // C821 — 4000 with the newer tokenizer's headroom (×1.35) on Sonnet 5.5
   });
   it("the instructions are the server's CFO prompt, not the client system", () => {
     expect(built.payload.system).toContain("You are Shadow");

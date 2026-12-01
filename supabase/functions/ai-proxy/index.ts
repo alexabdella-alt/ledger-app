@@ -172,18 +172,28 @@ serve(async (req) => {
       return json({ error: (built as { error: string }).error }, 400);   // unknown profile
     }
     const outbound = (built as { payload: unknown }).payload;
+    const betas = (built as { betas?: string[] }).betas || [];   // C821 — e.g. the refusal fallback
     const stripped = (built as { stripped?: string[] }).stripped || [];
     if (stripped.length) console.warn(`[ai-proxy] profile=${profileKey} ignored client-supplied: ${stripped.join(", ")}`);
 
-    const upstream = await fetch("https://api.anthropic.com/v1/messages", {
+    const send = (body: unknown, withBetas: string[]) => fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-api-key": ANTHROPIC_API_KEY,
         "anthropic-version": "2023-06-01",
+        ...(withBetas.length ? { "anthropic-beta": withBetas.join(",") } : {}),
       },
-      body: JSON.stringify(outbound),
+      body: JSON.stringify(body),
     });
+    let upstream = await send(outbound, betas);
+    // C821 — the newer model refused the request as invalid: once more on the model it replaced, without the new settings
+    const previous = (built as { previous?: unknown }).previous;
+    if (upstream.status === 400 && previous) {
+      const why = await upstream.text();
+      console.warn(`[ai-proxy] profile=${profileKey} ${(outbound as { model?: string }).model} refused the request (400) — retrying on the previous model: ${why.slice(0, 300)}`);
+      upstream = await send(previous, []);
+    }
     // Report the remaining budget on SUCCESS, not only on refusal. The limiter computed
     // these to make its decision, so surfacing them costs nothing — and a caller that can
     // see "3 left" can pace itself, where one that only learns at zero cannot. This is a
