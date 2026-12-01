@@ -128,6 +128,8 @@ export function syncDue(connections = [], now = Date.now(), hours = AUTO_SYNC_HO
 // ★★ C810 — WHAT THE SYNC IS DOING, ON SCREEN (operator, 2026-12-01: "we should maybe put a progress bar or something
 // if that is even possible?" — after connecting a real card showed its balance and no transactions). Plaid sends the
 // balance at once and the transactions when the bank is ready, which on a new connection can be minutes. So:
+//   · ★ C814: the count moves while the AI works out what each charge is (per batch of 80) — it used to move only
+//     when a whole account finished, so one card's 297 lines sat at "0 of 297" and then jumped.
 //   · right after connecting, Shadow keeps asking every 20 seconds for up to 10 minutes (it used to ask twice, at
 //     2 and 30 seconds, then not again for 6 hours) and shows the steps: connected ✓ → waiting for the bank →
 //     adding them to your books (a real count: "60 of 142") → sorting → done;
@@ -147,11 +149,13 @@ export const SYNC_PROGRESS_COPY = {
   connected: (inst) => `Connected to ${inst || "your bank"}`,
   waiting: (inst) => `Waiting for ${inst || "your bank"} to send your transactions`,
   waitingNote: "The first time, banks usually take 1–5 minutes. You can keep using Shadow — they'll come in by themselves.",
+  read: "Working out what each charge is",
   bring: "Adding them to your books",
-  sort: "Sorting them",
+  sort: "Final checks",
   asking: (inst) => `Asking ${inst || "your bank"} for anything new…`,
+  reading: (done, total) => `Working out what each charge is — ${done} of ${total}…`,
   bringing: (done, total) => (total ? `Adding ${done} of ${total} to your books…` : "Adding them to your books…"),
-  sorting: "Sorting them…",
+  sorting: "Final checks…",
   count: (done, total) => `${done} of ${total}`,
   done: (n) => `Done — ${n} transaction${n === 1 ? "" : "s"} in.`,
   doneNote: "Your bank can keep sending older history for a few hours; it comes in by itself whenever you open Shadow, or tap Sync now.",
@@ -170,21 +174,22 @@ export function syncProgressView(progress) {
   const { first, institution, stage, done = 0, total = 0, received = 0 } = progress;
   const C = SYNC_PROGRESS_COPY;
   const finished = stage === "done" || stage === "timeout";
-  const bar = finished ? null : { pct: stage === "bring" ? pct(done, total) : null };
+  const bar = finished ? null : { pct: stage === "read" || (stage === "bring" && total) ? pct(done, total) : null };
   const final = stage === "done" ? { tone: "ok", title: C.done(received), note: first ? C.doneNote : null }
     : stage === "timeout" ? { tone: "wait", title: C.timeout(institution), note: C.timeoutNote } : null;
   if (!first) {
-    const line = stage === "bring" ? C.bringing(done, total) : stage === "sort" ? C.sorting : C.asking(institution);
+    const line = stage === "read" ? C.reading(done, total) : stage === "bring" ? C.bringing(done, total) : stage === "sort" ? C.sorting : C.asking(institution);
     return { kind: "line", line, bar, final };
   }
-  const order = ["waiting", "bring", "sort"];
-  const at = finished ? (stage === "done" ? 3 : 0) : Math.max(0, order.indexOf(stage === "ask" ? "waiting" : stage));
+  const order = ["waiting", "read", "bring", "sort"];
+  const at = finished ? (stage === "done" ? 4 : 0) : Math.max(0, order.indexOf(stage === "ask" ? "waiting" : stage));
   const stateOf = (i) => (i < at ? "done" : i === at && !finished ? "active" : stage === "timeout" && i === 0 ? "waiting" : "todo");
   const steps = [
     { key: "connected", label: C.connected(institution), state: "done" },
     { key: "waiting", label: C.waiting(institution), state: stateOf(0), note: stateOf(0) === "active" ? C.waitingNote : null },
-    { key: "bring", label: C.bring, state: stateOf(1), detail: stage === "bring" && total ? C.count(done, total) : null },
-    { key: "sort", label: C.sort, state: stateOf(2) },
+    { key: "read", label: C.read, state: stateOf(1), detail: stage === "read" && total ? C.count(done, total) : null },
+    { key: "bring", label: C.bring, state: stateOf(2) },
+    { key: "sort", label: C.sort, state: stateOf(3) },
   ];
   return { kind: "steps", steps, bar, final };
 }

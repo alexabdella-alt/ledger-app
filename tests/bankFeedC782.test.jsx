@@ -143,7 +143,7 @@ describe("C782 — wired in", () => {
   it("★★★ the SAME path as a statement: handleBankFile takes the bank's lines, skips only the reading", () => {
     expect(app).toContain("const handleBankFile = async (file, account = null, { intakeId: callerIntakeId = null, accountConfirmed = false, feed = null } = {}) => {");
     expect(app).toContain('if (!feed && !(await guardImport(file, "bank_statement"))) return;');
-    expect(app).toContain("categorized: (await categorizeBankLines(feed.rawTxns || [], onStage)).map((c, i) => { const r = feed.rawTxns[i] || {};");   // C789 — the bank's label re-attached; C798 — and everything else it said
+    expect(app).toContain("categorized: (await categorizeBankLines(feed.rawTxns || [], onStage, feed.onLines || null)).map((c, i) => { const r = feed.rawTxns[i] || {};");   // C814 — with the count for the progress bar   // C789 — the bank's label re-attached; C798 — and everything else it said
     expect(app).toContain("bank_category: r.bank_category ?? null, bank_category_confidence: r.bank_category_confidence ?? null }; }) }");
     expect(app).toContain("return { ...parsed, rawTxns, categorized: await categorizeBankLines(rawTxns, onStage) };");
   });

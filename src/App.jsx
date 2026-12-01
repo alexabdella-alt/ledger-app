@@ -7734,9 +7734,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   };
   // C782 — categorising a statement's lines, on its own, so lines a CONNECTED bank sent (already dated
   // and signed — nothing to read) take the same step as a statement's.
-  const categorizeBankLines = async (rawTxns, onStage = null) => {
+  const categorizeBankLines = async (rawTxns, onStage = null, onLines = null) => {
     if (!(rawTxns || []).length) return [];
     onStage?.("categorizing", 70);
+    let read = 0; const total = rawTxns.length;   // C814 — counted per batch that comes back, so a progress bar can move
     // C565 — batches of 80; a batch whose reply runs out of room is halved and read again, in order.
     const categorized = await readInHalves(rawTxns, async (batch) => {
       const res = await fetch(AI_PROXY_URL, {
@@ -7748,7 +7749,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
           messages:[{role:"user",content:`Categorize the ${batch.length} bank transactions provided in the instructions.`}]
         })
       });
-      return aiJson(await okAIResponse(res), []);
+      const got = aiJson(await okAIResponse(res), []);
+      read = Math.min(total, read + batch.length); onLines?.(read, total);
+      return got;
     });
     // C630 — the statement's lines are the record; the reply contributes only the classification.
     return mergeCategorized(rawTxns, categorized);
@@ -7801,7 +7804,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         ? { rawTxns: feed.rawTxns || [], statedOpening: feed.statedOpening ?? null, statedPeriodStart: feed.periodStart || null, statedPeriodEnd: feed.periodEnd || null,
             // C789 — the bank's own label rides on each line (the categoriser's merge keeps only the statement's facts, so it is re-attached by position)
             // C798 — and everything else the bank said; its cleaned merchant name is the vendor when it has one
-            categorized: (await categorizeBankLines(feed.rawTxns || [], onStage)).map((c, i) => { const r = feed.rawTxns[i] || {}; const { merchant, counterparty, counterparty_type, website, channel, original_description, check_number, bank_hints } = r;
+            categorized: (await categorizeBankLines(feed.rawTxns || [], onStage, feed.onLines || null)).map((c, i) => { const r = feed.rawTxns[i] || {}; const { merchant, counterparty, counterparty_type, website, channel, original_description, check_number, bank_hints } = r;
               return { ...c, ...(merchant ? { vendor: merchant } : {}), merchant: merchant || null, counterparty: counterparty || null, counterparty_type: counterparty_type || null, website: website || null, channel: channel || null, original_description: original_description || null, check_number: check_number || null, bank_hints: bank_hints || null,
                 bank_category: r.bank_category ?? null, bank_category_confidence: r.bank_category_confidence ?? null }; }) }
         : await readBankStatement(file, { onStage });
@@ -8074,7 +8077,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     const openingGiven = [];
     const totalLines = groups.reduce((n, g) => n + g.lines.length, 0);
     for (const g of groups) {
-      onProgress?.(handed, totalLines);
+      onProgress?.(handed, totalLines, "read");
       const account = [...(bankAccountsRef.current || []), ...extraAccounts].find((b) => String(b.id) === g.bankAccountId);
       if (!account) continue;
       const rawTxns = feedRawTxns(g.lines);
@@ -8082,13 +8085,15 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // the first batch proposes this account's starting balance — only when it has none yet
       const hasOpening = openingPosted || (openingBalances || []).some((b) => String(b.account_code) === String(account.gl_code) && b.posted);
       const statedOpening = hasOpening ? null : feedOpening(g);
-      const r = await handleBankFile(file, account, { accountConfirmed: true, feed: { rawTxns, statedOpening, periodStart: g.lines[0].date, periodEnd: g.lines[g.lines.length - 1].date } });
+      const base = handed, size = g.lines.length;   // C814 — progress while this account's lines are read, then "adding"
+      const onLines = (d) => onProgress?.(base + d, totalLines, d >= size ? "book" : "read");
+      const r = await handleBankFile(file, account, { accountConfirmed: true, feed: { rawTxns, statedOpening, periodStart: g.lines[0].date, periodEnd: g.lines[g.lines.length - 1].date, onLines } });
       if (!(r && r.ran)) continue;   // not taken in (locked, refused, failed) — the lines stay 'new' for next time
       const w = await checkedIdsUpdate({ supabase, table: "bank_feed_lines", ids: g.lines.map((l) => l.id), companyId: currentCompany.id, patch: { status: "handed", handed_at: new Date().toISOString() }, label: "bank_feed_handed" });
       if (w?.ok) handed += g.lines.length;
       if (!g.feedAccount.opening_given) openingGiven.push(`${g.connectionId}|${g.feedAccount.feed_account_id}`);
     }
-    onProgress?.(handed, totalLines);
+    onProgress?.(handed, totalLines, "book");
     for (const c of conns || []) {
       if (!(c.accounts || []).some((a) => openingGiven.includes(`${c.id}|${a.feed_account_id}`))) continue;
       const accounts = c.accounts.map((a) => (openingGiven.includes(`${c.id}|${a.feed_account_id}`) ? { ...a, opening_given: true } : a));
@@ -8366,7 +8371,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       const removedAfter = (r.results || []).reduce((n, x) => n + (Number(x.removedAfterHanded) || 0), 0);
       if (removedAfter) { showNotification(BANK_FEED_COPY.removedAfter(removedAfter), "error"); logAudit("bank_feed_removed_after_booked", `The bank withdrew ${removedAfter} transaction(s) already in the books`, null, { count: removedAfter }); }
       const conns = await loadBankConnections(currentCompany.id);
-      const { handed } = await handBankFeedLines(conns, extraAccounts, ownsLine ? (done, total) => { if (total) stage({ stage: "bring", done, total }); } : null);
+      const { handed } = await handBankFeedLines(conns, extraAccounts, ownsLine ? (done, total, phase) => { if (total) stage(phase === "read" ? { stage: "read", done, total } : { stage: "bring", done: 0, total: 0 }); } : null);
       if (ownsLine && handed) stage({ stage: "sort" });
       const filedKnown = await fileKnownHeldLines();   // C787
       const moved = await settleMoneyMoves();           // C797
