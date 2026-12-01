@@ -114,7 +114,7 @@ export function lastSyncedAt(connections = []) {
 export function savingText(result = {}) {
   if (result.kind === "account") return `Filing it under ${result.name || "that category"}…`;
   if (result.kind === "split") return SPLIT_COPY.saving;   // C819
-  if (result.kind === "personal") return result.moneyIn ? "Recording it as money you put in…" : "Recording it as money you took out…";
+  if (result.kind === "personal") return result.moneyIn ? "Recording it as money you put in…" : "Marking it as personal…";   // C824
   return "Sending it to our team…";
 }
 export function bankOutcomeText(result = {}, count = 1) {

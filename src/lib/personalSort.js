@@ -94,5 +94,5 @@ export const PERSONAL_SORT_COPY = {
   sub: "They look like everyday personal spending. Untick anything that was for the business, then save — we'll remember each one, so you're only asked once.",
   save: (n) => (n ? `Save — ${n} personal` : "Save — all business"),
   separate: "Tip: a separate free checking account just for the business makes this list disappear — and makes taxes much simpler.",
-  done: (p, b) => `Saved: ${p} personal (counted as money you took out)${b ? `, ${b} kept as business` : ""}. We'll remember these.`,
+  done: (p, b) => `Saved: ${p} marked personal (not business costs)${b ? `, ${b} kept as business` : ""}. We'll remember these.`,   // C824
 };

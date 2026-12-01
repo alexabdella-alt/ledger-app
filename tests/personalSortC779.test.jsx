@@ -75,7 +75,7 @@ describe("C779 — what the answer writes", () => {
     expect(PERSONAL_SORT_COPY.title(3)).toBe("Were these personal?");
     expect(PERSONAL_SORT_COPY.save(2)).toBe("Save — 2 personal");
     expect(PERSONAL_SORT_COPY.save(0)).toBe("Save — all business");
-    expect(PERSONAL_SORT_COPY.done(2, 1)).toBe("Saved: 2 personal (counted as money you took out), 1 kept as business. We'll remember these.");
+    expect(PERSONAL_SORT_COPY.done(2, 1)).toBe("Saved: 2 marked personal (not business costs), 1 kept as business. We'll remember these.");   // C824
   });
 });
 

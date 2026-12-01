@@ -51,7 +51,7 @@ describe("C819 — the owner's words", () => {
   });
   it("★ said back", () => {
     expect(savingText({ kind: "split", pct: 60 })).toBe(SPLIT_COPY.saving);
-    expect(bankOutcomeText({ kind: "split", pct: 60 }, 3)).toBe("Split all 3: 60% business, the rest as money you took out. Future bills from them split the same way.");
+    expect(bankOutcomeText({ kind: "split", pct: 60 }, 3)).toBe("Split all 3: 60% business, the rest personal. Future bills from them split the same way.");   // C824
   });
 });
 

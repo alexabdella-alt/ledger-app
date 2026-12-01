@@ -117,6 +117,8 @@ describe("C788 — the conversation on Home", () => {
   });
   it("★ the words said back", () => {
     expect(BANK_CHAT_COPY.filed("Utilities", 6)).toBe("Got it — filed all 6 under Utilities. We'll remember this one.");
-    expect(BANK_CHAT_COPY.filedPersonal(1)).toBe("Got it — it's recorded as money you took out (not business spending).");
+    // C824 — a personal purchase is "personal", not "money you took out" (which reads as a cash withdrawal)
+    expect(BANK_CHAT_COPY.filedPersonal(1)).toBe("Got it — marked as personal, so it doesn't count as a business cost.");
+    expect(BANK_CHAT_COPY.filedPersonal(3)).toBe("Got it — all 3 marked as personal, so they don't count as a business cost.");
   });
 });

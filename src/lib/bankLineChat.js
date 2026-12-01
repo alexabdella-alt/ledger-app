@@ -156,7 +156,9 @@ export const BANK_CHAT_COPY = {
   personal: "It was personal",
   askTeam: "Not sure — ask our team",
   filed: (name, n) => `Got it — filed ${n === 1 ? "it" : `all ${n}`} under ${name}. We'll remember this one.`,
-  filedPersonal: (n) => `Got it — ${n === 1 ? "it's" : `all ${n} are`} recorded as money you took out (not business spending).`,
+  // C824 — "money you took out" read as a cash withdrawal for a purchase like an Xbox charge (operator: "could be confusing
+  // to users"); a personal purchase is just personal — it doesn't count as a business cost (the books' Owner's Draw).
+  filedPersonal: (n) => `Got it — ${n === 1 ? "marked" : `all ${n} marked`} as personal, so ${n === 1 ? "it doesn't" : "they don't"} count as a business cost.`,
   filedOwnIn: (n) => `Got it — ${n === 1 ? "it's" : `all ${n} are`} recorded as money you put into the business (not income).`,   // C803
   sentTeam: "Sent to our team — we'll sort it out.",
   teamWhy: { card: "That's paying off a card, not new spending — our team will match it up.", loan: "That's a loan payment — our team will split out any interest.", transfer: "That's money moved between your accounts — our team will match it up.", owner: "That's money you put in or took out — our team will record it.", loan_in: "That's loan money — our team will record it.", refund: "A refund — our team will match it to what it refunds." },

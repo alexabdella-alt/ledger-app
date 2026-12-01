@@ -56,7 +56,7 @@ export const SPLIT_COPY = {
   forWhat: "The business part was for",
   save: (p) => `Save — ${p}% business`,
   presets: [25, 50, 75],
-  done: (p, n) => `Split ${n === 1 ? "it" : `all ${n}`}: ${p}% business, the rest as money you took out. Future bills from them split the same way.`,
+  done: (p, n) => `Split ${n === 1 ? "it" : `all ${n}`}: ${p}% business, the rest personal. Future bills from them split the same way.`,   // C824
   saving: "Splitting…",
   ruleLabel: (p) => `${p}% business`,
   memo: (p) => `${p}% business · ${100 - p}% personal`,

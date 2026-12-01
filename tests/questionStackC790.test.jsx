@@ -205,7 +205,7 @@ describe("C793 — instant, and still exact", () => {
   const cf = readFileSync("src/components/ClarificationFlow.jsx", "utf8");
   it("★★★ while saving, the words are present tense; once saved, past tense from the answer that was saved", () => {
     expect(savingText({ kind: "account", name: "Utilities" })).toBe("Filing it under Utilities…");
-    expect(savingText({ kind: "personal" })).toBe("Recording it as money you took out…");
+    expect(savingText({ kind: "personal" })).toBe("Marking it as personal…");   // C824
     expect(savingText({ kind: "team" })).toBe("Sending it to our team…");
     for (const r of [{ kind: "account", name: "Utilities" }, { kind: "personal" }, { kind: "team" }]) expect(savingText(r)).not.toMatch(/\b(filed|recorded|sent)\b/i);
     expect(bankOutcomeText({ kind: "account", name: "Utilities" }, 6)).toBe("Got it — filed all 6 under Utilities. We'll remember this one.");
