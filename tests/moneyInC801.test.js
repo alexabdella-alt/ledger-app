@@ -95,7 +95,8 @@ describe("C801 — wired in", () => {
   const app = readFileSync("src/App.jsx", "utf8");
   it("★★ runs on every statement and connected-bank line, after the merchant list and the bank's label", () => {
     expect(app).toContain("const withMoneyIn0 = fileMoneyIn(withBank, {");
-    expect(app).toContain("const withMoneyIn = fileSpecialLines(withMoneyIn0, specialLinesContext());");   // C803 — then the special lines
+    expect(app).toContain("const withMoneyIn1 = fileSpecialLines(withMoneyIn0, specialLinesContext());");   // C803 — then the special lines
+    expect(app).toContain("const withMoneyIn = applyAccountUse(withMoneyIn1, accountUseContext(account));");   // C812 — then what the account is used for
     expect(app).toContain("const deduped = markAlreadyBooked(withMoneyIn, invoicesRef.current, { offsetCode: dedupOffset });");
   });
   it("★★★ deposits already booked as income are fixed in place — guarded, audited, on sync and once per visit", () => {

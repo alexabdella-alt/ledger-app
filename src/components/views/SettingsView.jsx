@@ -1,4 +1,5 @@
 import React from "react";
+import { ACCOUNT_USE_COPY, USES } from "../../lib/accountUse";   // C812
 import Icon from "../Icon";
 import { toCSV, journalLinesForExport } from "../../lib/insights";
 import { categoryLabel } from "../../lib/categoryLabel";
@@ -17,6 +18,7 @@ export default function SettingsView() {
   const { bankConnections } = useERP();   // C795
   const liveBalances = connectedBalances(bankConnections || []);
   const { BOOKABLE_ACCOUNTS, CHART_OF_ACCOUNTS, CONTRACT_TYPES, aiStep, aiSuggestion, allProjects, allVendorNames, apView, applyMatch, arAgingLoading, arAgingNarration, arView, auditActionFilter, auditLog, auditSearch, bankAccounts, bankDragOver, bankFileName, bankProcessing, bankProgress, bankStep, bankTransactions, basisMode, bookBankTransactions, bookToDb, chatBottomRef, chatHistory, chatLoading, chatOpen, checkWatchTriggers, clarificationQueue, classifyFile, coaAddDraft, coaEditDraft, coaEditingCode, coaShowAdd, companies, setCompanies, setCurrentCompany, companySettings, contacts, contractDragOver, contractProcessing, contractView, contracts, currentCompany, customCOA, customProjects, customersEditDraft, customersEditingId, deleteConfirm, deleteJournalEntry, dismissMatch, docLibrary, docsFilterType, docsPreview, dragOver, fileStoreRef, fileToBase64, filteredInvoices, form, getAccountByRole, handleBankFile, handleBookInvoice, handleChatSend, handleContractFile, handleFileSelect, handleFormChange, handleUniversalUpload, hasUnread, inputStyle, invoices, isAILoading, labelStyle, loadAllData, loadContractsFromDB, logAudit, mainContentRef, markPaid, matchHistory, matchQueue, netIncome, notification, onNewCompany, onSignOut, onSwitchCompany, onViewChange, openingBalBalances, openingBalances, payrollDragOver, payrollImports, payrollProcessing, persistContact, persistContract, persistJournalEntry, persistRecode, persistedView, postAllContractEntries, postContractEntry, processUploadItem, recurring, recurringNewRec, reportDateFrom, reportDateTo, reportRange, reportType, rules, runFullAI, runMatchingEngine, selectedContract, selectedInvoice, sendInvoiceDraftState, sendInvoiceShowPreview, sentInvoiceDraft, sentInvoices, session, setAiStep, setAiSuggestion, setApView, setArAgingLoading, setArAgingNarration, setArView, setAuditActionFilter, setAuditLog, setAuditSearch, setBankAccounts, persistBankAccounts, setBankDragOver, setBankFileName, setBankProcessing, setBankProgress, setBankStep, setBankTransactions, setBasisMode, setChatHistory, setChatLoading, setChatOpen, setClarificationQueue, setCoaAddDraft, setCoaEditDraft, setCoaEditingCode, setCoaShowAdd, setCompanySettings, setContacts, setContractDragOver, setContractProcessing, setContractView, setContracts, setCustomProjects, setCustomersEditDraft, setCustomersEditingId, setDeleteConfirm, setDocLibrary, setDocsFilterType, setDocsPreview, setDragOver, setForm, setHasUnread, setInvoices, setIsAILoading, setMatchHistory, setMatchQueue, setNotification, setOpeningBalBalances, setOpeningBalances, setPayrollDragOver, setPayrollImports, setPayrollProcessing, setRecurring, setRecurringNewRec, setReportDateFrom, setReportDateTo, setReportRange, setReportType, setRules, setSelectedContract, setSelectedInvoice, setSendInvoiceDraftState, setSendInvoiceShowPreview, setSentInvoiceDraft, setSentInvoices, setSettingsDraft, setSettingsLogoPreview, setSettingsSaved, setUniversalDragOver, setUnknownDocs, setUploadQueue, setUploadedFile, setVendorFilter, setVendorsEditDraft, setVendorsEditingId, setVendorsSelectedContact, setView, setLegalTab, setViewRaw, settingsDraft, settingsLogoPreview, settingsSaved, showNotification, storeDocument, supabase, totalExpenses, totalRevenue, universalDragOver, unknownDocs, uploadActiveRef, uploadQueue, uploadedFile, vendorFilter, vendorSummary, vendorsEditDraft, vendorsEditingId, vendorsSelectedContact, view, removeBankAccount, loadFailures, navSeat, giveBankAccountOwnCategory, companyDataLoaded, isViewer, userRole } = useERP();
+  const { saveAccountUse } = useERP();   // C812
             const draft = settingsDraft || companySettings; const setDraft = setSettingsDraft;
             const saved = settingsSaved; const setSaved = setSettingsSaved;
             const logoPreview = settingsLogoPreview ?? companySettings.logoBase64; const setLogoPreview = setSettingsLogoPreview;
@@ -253,6 +255,18 @@ export default function SettingsView() {
                           <button onClick={async()=>{ const own = await giveBankAccountOwnCategory?.(ba); if (own && own.code && own.code !== ba.gl_code) { const next = bankAccounts.map(b=>b.id===ba.id?{...b,gl_code:own.code,_glId:own.id||undefined}:b); setBankAccounts(next); await persistBankAccounts?.(next); showNotification?.(`${ba.name} now has its own category.`); } }}
                             style={{fontSize:12,fontWeight:600,background:"transparent",border:"1px solid var(--sc-border-2)",borderRadius:7,padding:"4px 10px",color:"var(--sc-text)",cursor:"pointer"}}>Give it its own category</button>
                         </div>
+                      )}
+                      {/* ★ C812 — what this account is used for (decides which of its charges count for the business) */}
+                      {ba.used_for_ready && typeof ba.id === "string" && ba.id.includes("-") && saveAccountUse && (
+                        <label data-account-use-setting={ba.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",fontSize:12,color:"var(--sc-text-2)",margin:"-4px 0 2px"}}>
+                          <span>{ACCOUNT_USE_COPY.settingLabel}:</span>
+                          <select aria-label={`What ${ba.name || "this account"} is used for`} value={ba.used_for || ""} onChange={e=>{ if (e.target.value) saveAccountUse(ba.id, e.target.value); }}
+                            style={{background:"var(--sc-surface-2)",border:"1px solid var(--sc-border-2)",borderRadius:7,padding:"4px 8px",color:"var(--sc-text)",fontSize:12,outline:"none"}}>
+                            {!ba.used_for && <option value="">{ACCOUNT_USE_COPY.unset}</option>}
+                            {USES.map(u=><option key={u} value={u}>{ACCOUNT_USE_COPY.options[u].label}</option>)}
+                          </select>
+                          {ba.used_for && <span style={{color:"var(--sc-text-mut)"}}>{ACCOUNT_USE_COPY.options[ba.used_for].hint}</span>}
+                        </label>
                       )}
                       </React.Fragment>
                     ))}

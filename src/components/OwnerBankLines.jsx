@@ -6,8 +6,10 @@ import { specialChoices } from "../lib/specialLines";
 import { bankCategoryLabel } from "../lib/bankCategories";
 import { stackOrder, stackMeter, homeQuestionItems, savingText, bankOutcomeText, STACK_COPY, answerRecord, addToAnswerLog, freshAnswerLog, changePrompt, ANSWER_LOG_COPY, chargeLabel } from "../lib/questionStack";
 import { ClarificationCard } from "./ClarificationFlow";
-import { RecurringCard, ReceiptCard, PersonalCard } from "./StackCards";
+import { RecurringCard, ReceiptCard, PersonalCard, AccountUseCard, LeftOutCard } from "./StackCards";
 import { personalCandidates, personalSortDue, PERSONAL_SHOW } from "../lib/personalSort";
+import { accountsToAsk, leftOutCandidates, leftOutDue, LEFT_OUT_SHOW, ACCOUNT_USE_COPY, LEFT_OUT_COPY } from "../lib/accountUse";   // C812
+import { connectedAccountIds } from "../lib/bankFeed";
 import { receiptsToAdd } from "../lib/toldPurchase";
 import { todayLocal, fmtMoney } from "../lib/format";
 import Icon from "./Icon";
@@ -139,7 +141,7 @@ const PERSONAL_TITLE = "Were these personal?";   // the slide-away; the next car
 export default function OwnerBankLines() {
   const { statementExceptions, CHART_OF_ACCOUNTS, interpretBankLineAnswer, settleBankLineGroup, isViewer, clarificationQueue, setClarificationQueue, uploadQueue,
     recurringSuggestions, acceptRecurringSuggestion, dismissRecurringSuggestion, invoices, docLibrary, attachReceipt, waiveReceipt, rules, sortPersonalCharges,
-    currentCompany, setChatPrefill, setChatOpen, companySettings } = useERP();
+    currentCompany, setChatPrefill, setChatOpen, companySettings, bankAccounts, bankConnections, saveAccountUse, sortLeftOut, getAccountByRole } = useERP();
   const cid = currentCompany?.id || null;
   const [answerLog, setAnswerLog] = React.useState(() => readLog(cid));
   React.useEffect(() => { setAnswerLog(readLog(cid)); }, [cid]);
@@ -150,9 +152,13 @@ export default function OwnerBankLines() {
   const groups = React.useMemo(() => ownerLineGroups(statementExceptions || [], { chart }), [statementExceptions, chart]);
   // C796 — the rest of what Home asks: repeating charges, the weekly personal sort, receipts still to add
   const personal = React.useMemo(() => { const all = personalCandidates({ invoices: invoices || [], rules: rules || [], today: todayLocal() }); return sortPersonalCharges && personalSortDue(all) ? all.slice(0, PERSONAL_SHOW) : []; }, [invoices, rules, sortPersonalCharges]);
+  // C812 — what each account is used for, and the charges left out of the business
+  const accountUse = React.useMemo(() => (saveAccountUse ? accountsToAsk(bankAccounts || [], { connectedIds: connectedAccountIds(bankConnections || []), invoices: invoices || [] }).slice(0, 3) : []), [bankAccounts, bankConnections, invoices, saveAccountUse]);
+  const drawCode = getAccountByRole?.("owners_draw")?.code || null;
+  const leftOut = React.useMemo(() => { if (!sortLeftOut) return []; const all = leftOutCandidates({ invoices: invoices || [], bankAccounts: bankAccounts || [], drawCode, rules: rules || [], today: todayLocal() }); return leftOutDue(all) ? all.slice(0, LEFT_OUT_SHOW) : []; }, [invoices, bankAccounts, drawCode, rules, sortLeftOut]);
   const receipts = React.useMemo(() => (attachReceipt ? receiptsToAdd({ invoices: invoices || [], docs: docLibrary || [], today: todayLocal() }) : []), [invoices, docLibrary, attachReceipt]);
-  const items = React.useMemo(() => homeQuestionItems(clarificationQueue || [], groups, { recurring: acceptRecurringSuggestion ? (Array.isArray(recurringSuggestions) ? recurringSuggestions : []) : [], personal, receipts }),
-    [clarificationQueue, groups, recurringSuggestions, acceptRecurringSuggestion, personal, receipts]);
+  const items = React.useMemo(() => homeQuestionItems(clarificationQueue || [], groups, { recurring: acceptRecurringSuggestion ? (Array.isArray(recurringSuggestions) ? recurringSuggestions : []) : [], personal, receipts, accountUse, leftOut }),
+    [clarificationQueue, groups, recurringSuggestions, acceptRecurringSuggestion, personal, receipts, accountUse, leftOut]);
   const [done, setDone] = React.useState([]);          // { key, text, total, count } — saved this visit
   const [pending, setPending] = React.useState([]);    // { key, label, total, count } — answered, saving behind the stack
   const [failed, setFailed] = React.useState({});      // key → why it came back
@@ -230,6 +236,8 @@ export default function OwnerBankLines() {
   const answerReceipt = (it, choice, file) => (choice === "add"
     ? answer(it, STACK_COPY.receiptSaving, () => attachReceipt(file, it.x.entry), STACK_COPY.receiptDone(it.x.vendor), STACK_COPY.receiptFailed)
     : answer(it, STACK_COPY.receiptWaived(it.x.vendor), () => waiveReceipt(it.x.entry), STACK_COPY.receiptWaived(it.x.vendor), STACK_COPY.receiptFailed));
+  const answerAccountUse = (it, use) => answer(it, ACCOUNT_USE_COPY.saving, () => saveAccountUse(it.acct.id, use), ACCOUNT_USE_COPY.saved(it.acct.name, use), ACCOUNT_USE_COPY.failed);
+  const answerLeftOut = (it, list, ids) => answer(it, ACCOUNT_USE_COPY.saving, () => sortLeftOut(list, ids), LEFT_OUT_COPY.done(ids.size), ACCOUNT_USE_COPY.failed);
   const answerPersonal = (it, list, ids) => answer(it, STACK_COPY.personalSaving, () => sortPersonalCharges(list, ids), STACK_COPY.personalDone(ids.size), STACK_COPY.personalFailed);
 
   const openNow = new Set(items.map((x) => x.key));
@@ -310,6 +318,8 @@ export default function OwnerBankLines() {
                   <ClarificationCard item={top.item} bare {...docHandlers(top)} onSkip={open.length > 1 ? () => onSkip(top.key) : undefined} /></>
               : top.type === "recurring" ? <RecurringCard r={top.r} note={failed[top.key] || null} onAnswer={(c) => answerRecurring(top, c)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : top.type === "receipt" ? <ReceiptCard x={top.x} note={failed[top.key] || null} onAnswer={(c, f) => answerReceipt(top, c, f)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
+              : top.type === "accountUse" ? <AccountUseCard acct={top.acct} note={failed[top.key] || null} onAnswer={(u) => answerAccountUse(top, u)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
+              : top.type === "leftOut" ? <LeftOutCard items={top.items} note={failed[top.key] || null} onAnswer={(list, ids) => answerLeftOut(top, list, ids)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : top.type === "personal" ? <PersonalCard items={top.items} note={failed[top.key] || null} onAnswer={(list, ids) => answerPersonal(top, list, ids)} onSkip={open.length > 1 ? () => onSkip(top.key) : null} />
               : <GroupChat g={top.g} chart={chart} legalForm={companySettings?.legalForm || ""} interpret={interpretBankLineAnswer} initialNote={failed[top.key] || null} autoFocus={typedLast}
                   onAnswer={(result, said, typed) => answerBank(top, result, said, typed)} onSkip={() => onSkip(top.key)} canSkip={open.length > 1} />}

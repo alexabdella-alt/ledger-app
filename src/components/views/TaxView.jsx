@@ -1,4 +1,5 @@
 import React from "react";
+import { unsortedSpending, UNSORTED_COPY } from "../../lib/accountUse";   // C812
 import { fmtMoney, fmtDate, todayLocal, fmtApprox } from "../../lib/format";
 import { useERP } from "../ERPContext";
 import LoadFailedNotice from "../LoadFailedNotice";
@@ -14,7 +15,7 @@ import { effectiveEstPaid, TAX_PAID_FOUND_COPY } from "../../lib/specialLines"; 
 import PlatformPayouts from "../PlatformPayouts";   // C804
 
 export default function TaxView() {
-  const { invoices, contacts, currentCompany, setView, showNotification, getAccountByRole, CHART_OF_ACCOUNTS, supabase, setFiledDeadlines, hasAttester, companySettings, saveLegalForm, taxAssets, bankAccounts, filedDeadlinesPrev, cutoffDate, setEstPaidThisYear, estPaidPrevYear, estPaidFound } = useERP();
+  const { invoices, contacts, currentCompany, setView, showNotification, getAccountByRole, CHART_OF_ACCOUNTS, supabase, setFiledDeadlines, hasAttester, companySettings, saveLegalForm, taxAssets, bankAccounts, filedDeadlinesPrev, cutoffDate, setEstPaidThisYear, estPaidPrevYear, estPaidFound, statementExceptions } = useERP();
   const fmt = fmtMoney;
   const year = new Date().getFullYear();
   const year1099 = taxYearFor1099();   // C549 — the year the next 1099 deadline is about
@@ -257,6 +258,7 @@ export default function TaxView() {
           );
   };
 
+  const unsorted = unsortedSpending(statementExceptions || []);   // C812
   return (
     <div style={{ maxWidth: 960 }}>
       <div style={{ marginBottom: 22 }}>
@@ -283,6 +285,12 @@ export default function TaxView() {
               </div>
             </div>
             {nextDl.url && <a href={nextDl.url} target="_blank" rel="noreferrer" style={{ padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600, background: "var(--sc-gold)", color: "var(--sc-on-accent)", textDecoration: "none" }}>Pay or file ↗</a>}
+          </div>
+        )}
+        {unsorted.count > 0 && (
+          <div data-tax-unsorted style={{ fontSize: 12.5, color: "var(--sc-warning)", marginTop: 12, lineHeight: 1.5 }}>
+            {UNSORTED_COPY.line(unsorted.count, fmt(unsorted.amount))}{" "}
+            <button onClick={() => setView("home")} style={{ background: "none", border: "none", padding: 0, color: "var(--sc-gold)", fontWeight: 600, cursor: "pointer", fontSize: 12.5 }}>{UNSORTED_COPY.go}</button>
           </div>
         )}
         {assumptions.length > 0 && <div data-tax-assumes style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 12 }}>This assumes {assumptions.join(" and ")} — open “Your tax details” below for a closer figure.</div>}

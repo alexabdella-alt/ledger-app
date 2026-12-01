@@ -195,7 +195,7 @@ describe("C803 — asked in their own words, with a tap for each possibility", (
 describe("C803 — wired in", () => {
   const app = readFileSync("src/App.jsx", "utf8");
   it("★★★ every statement and connected-bank line, after the refund step, with the company's own facts", () => {
-    expect(app).toContain("const withMoneyIn = fileSpecialLines(withMoneyIn0, specialLinesContext());");
+    expect(app).toContain("const withMoneyIn1 = fileSpecialLines(withMoneyIn0, specialLinesContext());");   // C812 — applyAccountUse follows
     const i = app.indexOf("const specialLinesContext = () => {");
     const block = app.slice(i, app.indexOf("const fixingSpecialRef", i));
     expect(block).toContain('const payrollTaxOwed = bal("payroll_taxes_payable");');

@@ -2,6 +2,7 @@ import React from "react";
 import { fmtMoney, fmtDate } from "../lib/format";
 import { recurringQuestion, receiptQuestion, STACK_COPY } from "../lib/questionStack";
 import { PERSONAL_SORT_COPY } from "../lib/personalSort";
+import { ACCOUNT_USE_COPY, LEFT_OUT_COPY, USES } from "../lib/accountUse";
 import { RECEIPTS_COPY } from "../lib/toldPurchase";
 import Icon from "./Icon";
 
@@ -82,6 +83,56 @@ export function PersonalCard({ items = [], note, onAnswer, onSkip }) {
       </div>
       <button data-personal-save onClick={() => onAnswer(items, personalIds)} style={{ ...primary, marginTop: 10 }}>{PERSONAL_SORT_COPY.save(personalIds.size)}</button>
       <div style={{ fontSize: 12, color: "var(--sc-text-mut)", marginTop: 10, lineHeight: 1.5 }}>{PERSONAL_SORT_COPY.separate}</div>
+      <Skip onSkip={onSkip} />
+    </div>
+  );
+}
+
+// ★ C812 — "How do you use U.S. Bank Credit Card ••9314?" — three choices, each saying what it means.
+export function AccountUseCard({ acct = {}, note, onAnswer, onSkip }) {
+  const name = `${acct.name || "this account"}${acct.last4 && !String(acct.name || "").includes(acct.last4) ? ` ••${acct.last4}` : ""}`;
+  return (
+    <div data-stack-account-use={acct.id}>
+      <Note text={note} />
+      <Q>{ACCOUNT_USE_COPY.question(name)}</Q>
+      <Sub>{ACCOUNT_USE_COPY.sub}</Sub>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
+        {USES.map((u) => (
+          <button key={u} data-account-use={u} onClick={() => onAnswer(u)} style={{ ...quiet, textAlign: "left", display: "block", padding: "11px 14px" }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>{ACCOUNT_USE_COPY.options[u].label}</div>
+            <div style={{ fontSize: 12.5, color: "var(--sc-text-2)", marginTop: 2, fontWeight: 400 }}>{ACCOUNT_USE_COPY.options[u].hint}</div>
+          </button>
+        ))}
+      </div>
+      <Skip onSkip={onSkip} />
+    </div>
+  );
+}
+
+// ★ C812 — "We left 12 charges out of your business" — unticked; tick what was business.
+export function LeftOutCard({ items = [], note, onAnswer, onSkip }) {
+  const [ticked, setTicked] = React.useState(() => new Set());
+  const toggle = (id) => setTicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  return (
+    <div data-stack-left-out>
+      <Note text={note} />
+      <Q>{LEFT_OUT_COPY.title(items.length)}</Q>
+      <Sub>{LEFT_OUT_COPY.sub}</Sub>
+      <div style={{ marginTop: 8 }}>
+        {items.map((it) => {
+          const on = ticked.has(it.entryId);
+          return (
+            <label key={it.entryId} data-left-out-item={it.entryId} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: "1px solid var(--sc-surface-2)", cursor: "pointer" }}>
+              <input type="checkbox" checked={on} onChange={() => toggle(it.entryId)} style={{ width: 18, height: 18, accentColor: "var(--sc-gold)", flexShrink: 0 }} />
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 14, fontWeight: 500, color: "var(--sc-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.vendor} · {fmtMoney(it.amount)}</div>
+                <div style={{ fontSize: 12, color: "var(--sc-text-2)", marginTop: 2 }}>{fmtDate(it.date)} · {on ? "business" : "personal"}</div>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+      <button data-left-out-save onClick={() => onAnswer(items, ticked)} style={{ ...primary, marginTop: 10 }}>{LEFT_OUT_COPY.apply(ticked.size)}</button>
       <Skip onSkip={onSkip} />
     </div>
   );

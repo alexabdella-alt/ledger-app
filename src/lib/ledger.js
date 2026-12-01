@@ -118,6 +118,7 @@ export function flattenJournalEntries(entries, chartOfAccounts = []) {
         reasoning: e.ai_reasoning || null,   // C328: no invented rationale — a payment, a clearing or an opening balance has none, and the screen shows none
         db_entry_id: e.id,
         import_metadata: e.import_metadata || null,   // carries reversal linkage (O8)
+        bank_account_id: e.bank_account_id || null,   // C812 — which account it came from
         // O123 — carried so `alreadyReversed`'s liveness filter means something. It tests
         // `!r.deleted_at`, and until now flatten never emitted the field, so that half of
         // the guard was inert: it worked only because `fetchLedgerEntries` filters deleted
@@ -182,6 +183,7 @@ export function flattenJournalEntries(entries, chartOfAccounts = []) {
           reasoning: e.ai_reasoning || null,   // C328: no invented rationale — a payment, a clearing or an opening balance has none, and the screen shows none
           db_entry_id: e.id,
           import_metadata: e.import_metadata || null,   // carries reversal linkage (O8)
+          bank_account_id: e.bank_account_id || null,   // C812 — which account it came from
           deleted_at: e.deleted_at || null,   // O123 — see the simple-entry branch above
           balance_sheet_account: ["Assets", "Liabilities", "Equity"].includes(acctDef?.category),
         });

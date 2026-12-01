@@ -34,14 +34,17 @@ export function stackOrder(groups = [], { skipped = [], doneKeys = [] } = {}) {
 // it's just questions all over the screen. Same with the receipts thing below.") — and the rest of what Home asks:
 // a charge that repeats every month ("set it up as a regular charge?"), the weekly "were these personal?", and the
 // receipts still to add (last: nothing waits on them). One stack, one meter; the waiting list keeps only alerts.
-export function homeQuestionItems(clarificationQueue = [], bankGroups = [], { recurring = [], personal = [], receipts = [] } = {}) {
+export function homeQuestionItems(clarificationQueue = [], bankGroups = [], { recurring = [], personal = [], receipts = [], accountUse = [], leftOut = [] } = {}) {
+  // C812 — "How do you use this account?" first: it decides how that account's charges are filed
+  const use = (accountUse || []).filter(Boolean).map((a) => ({ key: `use:${a.id}`, type: "accountUse", acct: a, total: 0, count: 0 }));
+  const left = (leftOut || []).length ? [{ key: `leftout:${leftOut.map((p) => p.entryId).join(",")}`, type: "leftOut", items: leftOut, total: leftOut.reduce((t, p) => t + Math.abs(Number(p.amount) || 0), 0), count: leftOut.length }] : [];
   const docs = sortByUrgency((clarificationQueue || []).filter((c) => c && !c.resolved))
     .map((c) => ({ key: `doc:${c.id}`, type: "doc", item: c, total: Math.abs(Number(c.invoice && c.invoice.amount) || 0), count: 1 }));
   const bank = (bankGroups || []).filter(Boolean).map((g) => ({ key: `bank:${g.key}`, type: "bank", g, total: g.total, count: g.count || 1 }));
   const rec = (recurring || []).filter(Boolean).map((r) => ({ key: `recurring:${r.vendorKey || r.id || r.vendor}`, type: "recurring", r, total: 0, count: 0 }));
   const pers = (personal || []).length ? [{ key: `personal:${personal.map((p) => p.entryId).join(",")}`, type: "personal", items: personal, total: personal.reduce((t, p) => t + Math.abs(Number(p.amount) || 0), 0), count: personal.length }] : [];
   const rcpt = (receipts || []).filter(Boolean).map((x) => ({ key: `receipt:${x.entryId}`, type: "receipt", x, total: 0, count: 0 }));
-  return [...docs, ...bank, ...rec, ...pers, ...rcpt];
+  return [...use, ...docs, ...bank, ...rec, ...pers, ...left, ...rcpt];
 }
 // The question on a regular-charge card, and on a receipt card.
 export function recurringQuestion(r = {}) {
