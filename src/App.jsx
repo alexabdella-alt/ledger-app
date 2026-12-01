@@ -8412,10 +8412,12 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   const bankAutoSyncedRef = useRef(null);
   useEffect(() => {
     if (!companyDataLoaded || !currentCompany?.id || bankAutoSyncedRef.current === currentCompany.id) return;
-    if (!syncDue(bankConnections)) return;
+    // C813 — or when lines the bank already sent are still waiting to be taken in (C811's repair releases them; a sync
+    // that didn't run would otherwise leave them waiting up to six hours)
+    if (!syncDue(bankConnections) && !(bankFeedLineRows || []).some((l) => l && l.status === "new")) return;
     bankAutoSyncedRef.current = currentCompany.id;
     syncBankFeedsRef.current?.({ quiet: true });
-  }, [companyDataLoaded, currentCompany?.id, bankConnections]);
+  }, [companyDataLoaded, currentCompany?.id, bankConnections, bankFeedLineRows]);
 
   // ★★ C796 — A CONNECTED BANK SETS THE STARTING BALANCES ITSELF. The first sync used to propose the starting
   // balance in memory only (a reload lost it, and the connection was already marked "given"), and a card's was never

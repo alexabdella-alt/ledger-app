@@ -65,3 +65,11 @@ describe("C811 — repairing a start date the bank chose too early", () => {
     expect(block).toContain('.eq("action", "opening_balance_from_bank")');
   });
 });
+
+describe("C813 — waiting lines are taken in when the app opens", () => {
+  it("★★ the on-open sync also runs when lines the bank sent are still waiting, not only every six hours", () => {
+    const app = readFileSync("src/App.jsx", "utf8");
+    expect(app).toContain('if (!syncDue(bankConnections) && !(bankFeedLineRows || []).some((l) => l && l.status === "new")) return;');
+    expect(app).toContain("}, [companyDataLoaded, currentCompany?.id, bankConnections, bankFeedLineRows]);");
+  });
+});
