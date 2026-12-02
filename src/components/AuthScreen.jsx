@@ -264,5 +264,5 @@ function UpdatePasswordScreen({ onDone }) {
   );
 }
 
-export { UpdatePasswordScreen };
+export { UpdatePasswordScreen, EclipseMark };   // C826 — EclipseMark shared with MfaScreen
 export default AuthScreen;

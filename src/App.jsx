@@ -121,6 +121,8 @@ import { bookableAccounts, disableAccountBlocker } from "./lib/chart";
 import { settlementTargetsIn, liveSettlementsFor, flagAfterSettlementChange } from "./lib/settlementFlag";
 import { Sentry, setSentryUser, clearSentryUser, isSentryEnabled } from "./lib/sentry";
 import { clearAppStorage } from "./lib/signOutCleanup.js";
+import MfaScreen from "./components/MfaScreen";
+import { mfaStep, MFA_STEP } from "./lib/mfa.js";   // C826
 import ChatComposer from "./components/ChatComposer";
 import ChatRichOutput from "./components/ChatRichOutput";
 import AuthScreen, { UpdatePasswordScreen } from "./components/AuthScreen";
@@ -212,6 +214,9 @@ function AppWrapper() {
   // owner on a bad connection would have been walked into creating a SECOND company.
   const [companiesLoadError, setCompaniesLoadError] = React.useState(null);
   const [recovery, setRecovery] = React.useState(false); // arrived via password-reset link
+  // ★★★ C826 — the session's assurance level (did this sign-in pass the authenticator code?). `undefined` while
+  // loading; `null` if Supabase couldn't say — the admin account is then asked for the code (fail closed).
+  const [aal, setAal] = React.useState(undefined);
   // View lives here so it survives ERP remounts on auth/company changes
   const [persistedView, setPersistedView] = usePersistedView();
   // ── Team invite acceptance (Item 20): ?invite=TOKEN in the URL ──
@@ -281,6 +286,18 @@ function AppWrapper() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // ★★★ C826 — re-read the assurance level whenever the session's token changes (sign-in, code verified, refresh).
+  const refreshAal = React.useCallback(async () => {
+    try {
+      const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      setAal(error ? null : data);
+    } catch { setAal(null); }
+  }, []);
+  useEffect(() => {
+    if (!session) { setAal(undefined); return; }
+    refreshAal();
+  }, [session?.access_token, refreshAal]);
 
   // Tie Sentry errors to the signed-in user + active company (ids only — C825: no email);
   // clears automatically on logout (session becomes null).
@@ -385,6 +402,20 @@ function AppWrapper() {
   }
 
   if (!session) return <AuthScreen onAuth={s=>setSession(s)} invite={inviteToken ? inviteInfo : null} referred={!!referredCode && !inviteToken}/>;
+
+  // ★★★ C826 — two-step sign-in. The platform-admin account can open every company, so it may not enter the app
+  // until it has an authenticator set up and has typed this sign-in's code; anyone who chose to add one is asked too.
+  const isAdminAccount = PLATFORM_ADMIN_EMAILS.includes(String(session.user?.email || "").toLowerCase());
+  if (aal === undefined) {   // a local read of the token — no network; waits so a code-protected account never flashes the app
+    return (
+      <div style={{minHeight:"100vh",background:"var(--sc-bg)",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif"}}>
+        <div style={{color:"var(--sc-text-2)",fontSize:14}}>Opening your books…</div>
+      </div>
+    );
+  }
+  if (mfaStep({ isAdmin: isAdminAccount, aal }) !== MFA_STEP.NONE) {
+    return <MfaScreen onDone={refreshAal} onSignOut={handleSignOut} />;
+  }
 
   if (companiesLoadError) {
     return (
