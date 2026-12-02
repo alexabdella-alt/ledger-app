@@ -24,7 +24,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { plaidBase, linkTokenBody, daysRequestedFrom, MAX_DAYS_REQUESTED, accountsFromPlaid, planSync, statusFromPlaidError, subscriptionLocked, WRITER_ROLES, MANAGER_ROLES } from "../_shared/bankFeedCore.js";
+import { plaidBase, linkTokenBody, daysRequestedFrom, MAX_DAYS_REQUESTED, accountsFromPlaid, planSync, pullSyncPages, mustWrite, syncFailureNote, statusFromPlaidError, subscriptionLocked, WRITER_ROLES, MANAGER_ROLES } from "../_shared/bankFeedCore.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -136,47 +136,35 @@ serve(async (req) => {
         const { data: s } = await admin.from("bank_connection_secrets").select("access_token, cursor").eq("connection_id", c.id).maybeSingle();
         if (!s) { results.push({ id: c.id, error: "no_token" }); continue; }
         try {
-          // Page through everything new since the last cursor. If the bank changes data mid-run Plaid
-          // asks for a restart from the cursor we began with.
-          let pages: Record<string, unknown>[] = [], cursor = s.cursor || undefined, accounts: unknown[] | null = null;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            pages = []; cursor = s.cursor || undefined;
-            try {
-              for (let i = 0; i < 50; i++) {
-                const r = await plaid("/transactions/sync", { access_token: s.access_token, cursor, count: 500, options: { include_original_description: true, include_personal_finance_category: true } });   // C798 — the bank's own words too
-                pages.push(r); cursor = r.next_cursor;
-                if (Array.isArray(r.accounts) && r.accounts.length) accounts = r.accounts;
-                if (!r.has_more) break;
-              }
-              break;
-            } catch (e) {
-              if (e instanceof PlaidError && e.body?.error_code === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION") continue;
-              throw e;
-            }
-          }
+          // Page through everything new since the last saved place — a complete run or nothing (C828).
+          let { pages, cursor, accounts } = await pullSyncPages(
+            (cur: string | undefined) => plaid("/transactions/sync", { access_token: s.access_token, cursor: cur, count: 500, options: { include_original_description: true, include_personal_finance_category: true } }),   // C798 — the bank's own words too
+            s.cursor || undefined,
+            { isRestart: (e: unknown) => e instanceof PlaidError && e.body?.error_code === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION" });
           const plan = planSync(pages, { companyId, connectionId: c.id });
+          // ★★ C828 — every write is checked; a failure stops here, BEFORE the place is saved, so the next sync
+          // reads these again (each write is safe to repeat).
           if (plan.insert.length) {
-            const { error } = await admin.from("bank_feed_lines").upsert(plan.insert, { onConflict: "connection_id,feed_txn_id", ignoreDuplicates: true });
-            if (error) throw new Error(error.message);
+            mustWrite(await admin.from("bank_feed_lines").upsert(plan.insert, { onConflict: "connection_id,feed_txn_id", ignoreDuplicates: true }), "add lines");
           }
           for (const r of plan.update) {
-            await admin.from("bank_feed_lines").update({ date: r.date, description: r.description, merchant: r.merchant, amount: r.amount, feed_account_id: r.feed_account_id, category_primary: r.category_primary, category_detailed: r.category_detailed, category_confidence: r.category_confidence, hints: r.hints })
-              .eq("connection_id", c.id).eq("feed_txn_id", r.feed_txn_id).eq("status", "new");
+            mustWrite(await admin.from("bank_feed_lines").update({ date: r.date, description: r.description, merchant: r.merchant, amount: r.amount, feed_account_id: r.feed_account_id, category_primary: r.category_primary, category_detailed: r.category_detailed, category_confidence: r.category_confidence, hints: r.hints })
+              .eq("connection_id", c.id).eq("feed_txn_id", r.feed_txn_id).eq("status", "new"), "change a line");
           }
           let removedAfterHanded = 0;
           if (plan.remove.length) {
-            await admin.from("bank_feed_lines").update({ status: "removed" }).eq("connection_id", c.id).in("feed_txn_id", plan.remove).eq("status", "new");
-            const { count } = await admin.from("bank_feed_lines").select("id", { count: "exact", head: true }).eq("connection_id", c.id).in("feed_txn_id", plan.remove).eq("status", "handed");
+            mustWrite(await admin.from("bank_feed_lines").update({ status: "removed" }).eq("connection_id", c.id).in("feed_txn_id", plan.remove).eq("status", "new"), "withdraw lines");
+            const { count } = mustWrite(await admin.from("bank_feed_lines").select("id", { count: "exact", head: true }).eq("connection_id", c.id).in("feed_txn_id", plan.remove).eq("status", "handed"), "count withdrawn lines");
             removedAfterHanded = count || 0;
           }
           if (!accounts) accounts = (await plaid("/accounts/get", { access_token: s.access_token })).accounts || [];
-          await admin.from("bank_connection_secrets").update({ cursor, updated_at: new Date().toISOString() }).eq("connection_id", c.id);
-          await admin.from("bank_connections").update({ accounts: accountsFromPlaid(accounts as never[], c.accounts || []), last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }).eq("id", c.id);
+          mustWrite(await admin.from("bank_connection_secrets").update({ cursor, updated_at: new Date().toISOString() }).eq("connection_id", c.id), "save place");
+          mustWrite(await admin.from("bank_connections").update({ accounts: accountsFromPlaid(accounts as never[], c.accounts || []), last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }).eq("id", c.id), "save balances");
           results.push({ id: c.id, added: plan.insert.length, changed: plan.update.length, removed: plan.remove.length, removedAfterHanded });
         } catch (e) {
           const pe = e instanceof PlaidError ? e.body : null;
           const status = pe ? statusFromPlaidError(pe) : null;
-          await admin.from("bank_connections").update({ ...(status ? { status } : {}), last_error: String((pe && (pe.display_message || pe.error_code)) || (e as Error).message).slice(0, 300), updated_at: new Date().toISOString() }).eq("id", c.id);
+          await admin.from("bank_connections").update({ ...(status ? { status } : {}), last_error: String((pe && (pe.display_message || pe.error_code)) || syncFailureNote(e)).slice(0, 300), updated_at: new Date().toISOString() }).eq("id", c.id);
           console.error("[bank-feed] sync", c.id, pe?.error_code || (e as Error).message);
           results.push({ id: c.id, error: status || "failed" });
         }

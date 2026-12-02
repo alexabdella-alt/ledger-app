@@ -133,6 +133,49 @@ export function planSync(pages = [], ids = {}) {
   return { insert: [...added.values()], update: [...modified.values()], remove: [...removed] };
 }
 
+// ★★ C828 — READ EVERYTHING NEW, OR NOTHING. Pages through /transactions/sync from the saved place (`startCursor`).
+// If the bank changes its data mid-read, Plaid asks for the read to start again from the saved place — every
+// page of the broken run is thrown away and the read starts over (up to `attempts`). Returns only a COMPLETE run:
+// one that reached the end (has_more false) or the page cap (each page's place is a valid point to resume from).
+// When the restarts run out it THROWS, so the caller never saves a place from the middle of a broken run — before
+// C828 the loop fell through and saved it, which could skip what the bank changed.
+export const SYNC_RESTARTS_EXHAUSTED = "SYNC_RESTARTS_EXHAUSTED";
+export async function pullSyncPages(fetchPage, startCursor, { attempts = 3, maxPages = 50, isRestart = () => false } = {}) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const pages = [];
+    let cursor = startCursor || undefined, accounts = null;
+    try {
+      for (let i = 0; i < maxPages; i++) {
+        const r = await fetchPage(cursor);
+        pages.push(r);
+        cursor = r.next_cursor;
+        if (Array.isArray(r.accounts) && r.accounts.length) accounts = r.accounts;
+        if (!r.has_more) break;
+      }
+      return { pages, cursor, accounts };
+    } catch (e) {
+      if (isRestart(e)) continue;
+      throw e;
+    }
+  }
+  throw new Error(SYNC_RESTARTS_EXHAUSTED);
+}
+
+// ★★ C828 — A FAILED SAVE STOPS THE SYNC (CLAUDE.md §9: an empty catch, or an unchecked result, around a write is
+// forbidden). Supabase answers { error } instead of throwing; this turns that into a throw, so the sync stops BEFORE
+// it saves its place, and the next sync reads the same transactions again (every write here is safe to repeat).
+export function mustWrite(res, what) {
+  if (res && res.error) throw new Error(`${what}: ${res.error.message || res.error}`);
+  return res;
+}
+
+// What the owner's connection row says when a sync stopped on our side (never Supabase's or Plaid's raw text).
+export function syncFailureNote(e) {
+  return String(e && e.message) === SYNC_RESTARTS_EXHAUSTED
+    ? "Your bank was updating while we read it. We'll read it again on the next sync."
+    : "Something went wrong saving what your bank sent. Nothing was lost: the next sync reads it again.";
+}
+
 // A Plaid error → the connection's new status. The owner has to sign in again for these; anything else
 // is a passing failure that the next sync retries.
 const REAUTH_CODES = new Set(["ITEM_LOGIN_REQUIRED", "INVALID_CREDENTIALS", "INVALID_MFA", "ITEM_LOCKED", "USER_SETUP_REQUIRED", "PENDING_EXPIRATION", "ACCESS_NOT_GRANTED", "NO_ACCOUNTS"]);
