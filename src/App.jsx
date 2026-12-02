@@ -120,6 +120,7 @@ import { fetchLedger, resolveEntryDbId, alreadyReversed } from "./lib/ledger";
 import { bookableAccounts, disableAccountBlocker } from "./lib/chart";
 import { settlementTargetsIn, liveSettlementsFor, flagAfterSettlementChange } from "./lib/settlementFlag";
 import { Sentry, setSentryUser, clearSentryUser, isSentryEnabled } from "./lib/sentry";
+import { clearAppStorage } from "./lib/signOutCleanup.js";
 import ChatComposer from "./components/ChatComposer";
 import ChatRichOutput from "./components/ChatRichOutput";
 import AuthScreen, { UpdatePasswordScreen } from "./components/AuthScreen";
@@ -260,6 +261,7 @@ function AppWrapper() {
           return prev;
         });
       } else {
+        if (_event === "SIGNED_OUT") clearAppStorage();   // C825 — no company data left in the browser after sign-out
         setSession(null);
         setCompanies([]);
         setCurrentCompany(null);
@@ -280,7 +282,7 @@ function AppWrapper() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Tie Sentry errors to the signed-in user + active company (ids/email only);
+  // Tie Sentry errors to the signed-in user + active company (ids only — C825: no email);
   // clears automatically on logout (session becomes null).
   useEffect(() => {
     if (session?.user) setSentryUser(session.user, currentCompany);
@@ -4342,7 +4344,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       }
       if (error) {
         // Surface the real reason (RLS, NOT NULL, etc.) instead of failing silently.
-        console.error(`[contacts] persist FAILED for "${contact.name}" (company_id=${currentCompany.id}):`, error.message || error, error.details || "", error.hint || "");
+        console.error(`[contacts] persist FAILED (company_id=${currentCompany.id}):`, error.message || error, error.hint || "");   // C825 — no contact name; `details` can echo row values
       }
       if (!dbId && data) setContacts(prev => prev.map(c => c.id===contact.id ? {...c, db_id: data.id} : c));
       if (!error && conflictNoop) {
@@ -9526,9 +9528,14 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // costs nothing observable and the decision is easy; if it returns a number, each one
       // is a case to look at by hand BEFORE tightening. Nobody knows this number today.
       console.info("[bank-match] name-agreement census:", nameMatchCensus(deterministic));
+      // ★ C825 — the per-row lists carry vendors and amounts, so they print only in development: in production the
+      // console is readable by extensions and anyone at the computer, and Sentry copies console lines into its
+      // breadcrumbs. The census above is counts only and stays.
+      if (import.meta.env.DEV) {
       console.info("[bank-match] candidates:", currentInvoices.filter(i => (arCodeForMatch && (String(i.secondary_gl_code)===String(arCodeForMatch)||String(i.gl_code)===String(arCodeForMatch))) || (apCodeForMatch && (String(i.secondary_gl_code)===String(apCodeForMatch)||String(i.gl_code)===String(apCodeForMatch)))).map(i => ({ id: i.id, vendor: i.vendor, amount: i.amount, type: i.type, gl: i.gl_code, off: i.secondary_gl_code })));
       console.info("[bank-match] bank lines:", newBankTxns.map(t => ({ id: t.id, vendor: t.vendor, amount: t.amount, type: t.type })));
       for (const r of matchTrace) console.info(`  · ${r.matched ? "✓ MATCHED" : "✗ no match"} — ${r.vendor} $${r.amount}${r.matched ? ` → ${r.invoiceId} (${r.side})` : ` — ${r.reason}`}`);
+      }
     } catch {}
 
     const handledBankIds = new Set(deterministic.map(m => String(m.bank_txn_id)));

@@ -141,7 +141,7 @@ export default function MonthlyReportsPanel() {
 
   // Print-only HTML → basis for the CPA-reviewed PDF.
   const printReport = () => {
-    const esc = s => String(s == null ? "" : s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));   // C825 — quotes too
     const row = (name, c, p, ch, pc, bold) => `<tr style="${bold ? "font-weight:600;border-top:2px solid #111;" : ""}"><td style="padding:6px 0;">${esc(name)}</td><td style="text-align:right;">${money(c)}</td><td style="text-align:right;color:#888;">${money(p)}</td><td style="text-align:right;">${money(ch, true)}</td><td style="text-align:right;color:#888;">${pc == null ? "—" : pc + "%"}</td></tr>`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(label)} — Financial Summary</title>
       <style>body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#111;max-width:760px;margin:32px auto;padding:0 24px;line-height:1.5;}
@@ -169,10 +169,12 @@ export default function MonthlyReportsPanel() {
         <div class="stat"><div class="sub">You owe</div><div>${money(ap.total)} <span class="sub">(${money(ap.overdue)} overdue)</span></div></div>
         <div class="stat"><div class="sub">Business health</div><div>${esc(toneLabel(health.tone))}</div></div>
       </div>
-      <button onclick="window.print()" style="margin-top:28px;padding:8px 18px;border-radius:8px;border:none;background:#B9962E;color:#fff;font-size:13px;cursor:pointer;">Print / Save as PDF</button>
+      <button data-print style="margin-top:28px;padding:8px 18px;border-radius:8px;border:none;background:#B9962E;color:#fff;font-size:13px;cursor:pointer;">Print / Save as PDF</button>
       </body></html>`;
     const w = window.open("", "_blank");
-    if (w) { w.document.write(html); w.document.close(); }
+    // ★ C825 — the print button is wired here, not by an inline onclick: a blank window inherits the app's
+    // Content-Security-Policy, and inline handlers are what a CSP refuses.
+    if (w) { w.document.write(html); w.document.close(); const btn = w.document.querySelector("[data-print]"); if (btn) btn.addEventListener("click", () => w.print()); }
   };
 
   const card = cardStyle({ pad: 24, mb: 16 });

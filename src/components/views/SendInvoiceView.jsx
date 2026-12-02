@@ -308,6 +308,8 @@ export default function SendInvoiceView() {
 ${draft.notes?`<div class="footer">Notes: ${esc(draft.notes)}</div>`:""}
 </body></html>`;
               const w = window.open("","_blank");
+              // ★ C825 — a blocked pop-up returns null; say so instead of throwing.
+              if (!w) { showNotification("Your browser blocked the print window — allow pop-ups for this site and try again.", "error"); return; }
               w.document.write(html);
               w.document.close();
               w.print();
