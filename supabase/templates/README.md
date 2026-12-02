@@ -33,7 +33,11 @@ header and the button should open www.shadowcfo.org.
 Until custom SMTP is set up, Supabase sends these emails **from its own address**, and only a few per hour for the
 whole project. That is the biggest reason they look unofficial and land in spam, whatever the design.
 
-1. Create an account with an email provider (Resend, Postmark, Amazon SES…) and add the domain `shadowcfo.org`.
+1. Create an account with an email provider and add the domain `shadowcfo.org`. **Postmark** is the suggestion: it sends
+   only transactional mail (no marketing lists sharing its servers) and the setup is two DNS records. (Resend was set
+   aside by the operator on 2026-11-21.) Postmark's SMTP: host `smtp.postmarkapp.com`, port `587`, and the Server API
+   token as BOTH username and password. New Postmark accounts must request approval before mailing outside the
+   domain.
 2. The provider gives you DNS records (SPF, DKIM and usually a return-path record). Add them in **Vercel → Domains →
    shadowcfo.org → DNS records**, because the domain was bought on Vercel. Also add a DMARC record
    (`_dmarc` TXT `v=DMARC1; p=none; rua=mailto:<your address>`) and tighten it to `p=quarantine` once mail is
