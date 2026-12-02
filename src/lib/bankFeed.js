@@ -15,6 +15,7 @@ import { unsortedSplit } from "./unsorted.js";   // C823
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 import { bankCategoryLabel } from "./bankCategories.js";
+import { ymdLocal, fmtDate } from "./format.js";   // C829
 const digits = (s) => String(s || "").replace(/\D/g, "");
 
 // The company account a bank account should feed: one already set up with the same last four digits
@@ -500,7 +501,15 @@ export function bankTieOut({ connections = [], bankAccounts = [], balanceOf = ()
       const expected = r2c(owed ? books - waitingNet : books + waitingNet);
       const diff = r2c(bankSays - expected);
       const started = hasOpening(String(ba.gl_code));
-      out.push({ bankAccountId: String(ba.id), name: feedAccountName(a, c.institution_name), kind: a.kind, owed, bankSays, books, waiting: waitingNet, expected, diff,
+      // ★★ C829 — WHAT THE MATCH PROVES. The starting balance is worked out from the bank's own history (C796), so a
+      // match at the moment of connecting agrees by construction; from then on every new transaction must keep the
+      // books equal to the bank's balance. `checkedSince` is that day; `historyFrom` the earliest transaction the bank
+      // sent — anything before `checkedSince` came from the bank but has not been checked against a statement.
+      const createdMs = Date.parse(c.created_at || "");
+      const checkedSince = Number.isFinite(createdMs) ? ymdLocal(new Date(createdMs)) : null;
+      const mine = (feedLines || []).filter((l) => l && l.connection_id === c.id && String(l.feed_account_id) === String(a.feed_account_id) && l.status !== "removed" && /^\d{4}-\d{2}-\d{2}$/.test(String(l.date || "")));
+      const historyFrom = mine.length ? mine.map((l) => String(l.date)).sort()[0] : null;
+      out.push({ bankAccountId: String(ba.id), name: feedAccountName(a, c.institution_name), kind: a.kind, owed, bankSays, books, waiting: waitingNet, expected, diff, checkedSince, historyFrom,
         unsortedIn: split.paymentsIn, unsortedOut: split.chargesOut, unsortedInCount: split.nIn, unsortedOutCount: split.nOut,
         status: !started ? "not_started" : Math.abs(diff) < 0.01 ? "match" : "off" });
     }
@@ -519,6 +528,14 @@ export const TIE_OUT_COPY = {
   more: "Your books show more than the bank — something may be counted twice. The possible doubles are listed.",
   less: "Your books show less than the bank — something may be missing, or a charge may still be pending at the bank (pending ones come in once they post).",
   doubles: "Possible doubles",
+  // ★★ C829 — said under a match, so it claims exactly what is proven: since connecting, checked; before, only received.
+  checkedSince: ({ checkedSince, historyFrom } = {}) => {
+    if (!checkedSince) return null;
+    const since = fmtDate(checkedSince);
+    return historyFrom && historyFrom < checkedSince
+      ? `Checked against your bank's balance since ${since}. Transactions from ${fmtDate(historyFrom)} to then came from your bank but haven't been checked against a statement.`
+      : `Checked against your bank's balance since ${since}.`;
+  },
 };
 
 // ★ C820 — when the books show more than the bank: entries on this account with the same amount within a few days of

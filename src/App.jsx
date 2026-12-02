@@ -89,7 +89,7 @@ import { deriveStatementOpening, shouldProposeOpening, openingDiscrepancy, markA
 import { ruleForVendor } from "./lib/vendorRules";   // C563 — one rule matcher
 import { splitCsvForParse, mergeParsedPieces, readInHalves } from "./lib/statementChunks";   // C562
 import { buildStatementRow, buildStatementLineRows, statementPeriod, filterLiveExceptions } from "./lib/bankStatements";
-import { statementAdvanceStatus, planStatementReupload, statementReadyToReconcile, statementCardState, statementExceptionTarget, reconciliationCoversStatement, allLinesSettled, READY_TO_RECONCILE_COPY, OPEN_RECONCILE_LABEL, STATEMENT_COMPLETED_AUDIT, autoBindAccount, looksLikeCardStatementFile, looksLikeCardStatementContent, shouldAutoCompleteReconciliation, intakeAdvanceFromLines, dropZoneOutcomeCopy, buildStashDetail, pendingStatementStashes, AUTO_RECONCILED_AUDIT, autoReconciledAuditDetail } from "./lib/statementLifecycle";
+import { statementAdvanceStatus, planStatementReupload, statementReadyToReconcile, statementCardState, statementExceptionTarget, reconciliationCoversStatement, allLinesSettled, READY_TO_RECONCILE_COPY, OPEN_RECONCILE_LABEL, STATEMENT_COMPLETED_AUDIT, autoBindAccount, looksLikeCardStatementFile, looksLikeCardStatementContent, shouldAutoCompleteReconciliation, intakeAdvanceFromLines, dropZoneOutcomeCopy, buildStashDetail, pendingStatementStashes, AUTO_RECONCILED_AUDIT, autoReconciledAuditDetail, isFeedStatement } from "./lib/statementLifecycle";
 import { fileSha256Hex } from "./lib/contentHash";
 import { bookingToastCopy, statementExceptionCopy, autoResolvableIntake, statementSummaryCopy, bankImportToastCopy } from "./lib/workbench";
 import { buildPaymentEntry } from "./lib/payments";
@@ -1294,7 +1294,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
           lineStatusByStmt.get(k).push(l.status);
         }
       } catch { /* pre-058 */ }
-      const stmtItems = (stmts || []).filter((s) => !withExc.has(String(s.id))).map((s) => {
+      const stmtItems = (stmts || []).filter((s) => !withExc.has(String(s.id)) && !isFeedStatement(s)).map((s) => {   // C829 — a bank-connection piece gets no "check it against the bank" card
         const state = statementCardState({ statement: { ...s, status: "attention" }, lineStatuses: lineStatusByStmt.get(String(s.id)) || [], reconciliations });
         if (state === "none") return null;
         return {

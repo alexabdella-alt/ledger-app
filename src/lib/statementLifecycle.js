@@ -187,6 +187,16 @@ export function statementForPeriod(statements = [], { accountId = null, periodSt
 }
 
 // Copy — plain language, no accounting concepts (Cardinal Principle / standing directive).
+// ★★ C829 — A STATEMENT SHADOW MADE ITSELF FROM THE BANK CONNECTION. The feed is taken in in pieces of ~40 lines,
+// each filed like an uploaded statement (feedFileName) so its CSV is the record behind the entries. Those pieces end
+// wherever 40 lines happened to end, so "check it against the bank" asked for a balance on a date no statement
+// carries — work nobody could finish, which the live comparison with the bank's balance (C820) already does. They
+// get no statement-level card. Their LINES still raise line cards when one needs a person.
+export const FEED_STATEMENT_NAME = /— bank connection \d{4}-\d{2}-\d{2}(?: to \d{4}-\d{2}-\d{2})?\.csv$/;
+export function isFeedStatement(s = {}) {
+  return FEED_STATEMENT_NAME.test(String((s && s.source_filename) || ""));
+}
+
 export const READY_TO_RECONCILE_COPY = "Everything on this statement is in your books — the last step is checking it against your bank.";
 export const OPEN_RECONCILE_LABEL = "Check it against the bank →";
 export const STATEMENT_COMPLETED_AUDIT = "statement_completed_first_pass";
