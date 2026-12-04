@@ -10817,6 +10817,12 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
         : null;
       if (staged) { setPendingAIActions({ ...staged, id: Date.now() + 2 }); logAI("ai_actions_staged", `Staged ${staged.actions.length} destructive action(s) for confirmation: ${staged.items.map(it => it.type).join(", ")}`); }
 
+      // C832 — when the answer promised a card that wasn't made, keep what the model actually wrote
+      // (the audit row) so the next one can be diagnosed from the record, not guessed at.
+      const guardedReply = guardUnmadeCard(result.reply, { staged: !!staged });
+      if (!staged && guardedReply !== result.reply) {
+        try { logAI("ai_reply_unmade_card", `The assistant promised a confirm card but sent no change${result.repaired ? " (after one retry)" : ""}: ${String(result.rawText || result.reply || "").slice(0, 1500)}`); } catch {}
+      }
       const assistantMsg = {
         role: "assistant",
         content: memberBlocked
@@ -10829,7 +10835,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
                 // Destructive change proposed but NOT executed — ask for confirmation.
                 ? `${[(result.reply || "").trim(), ...actionSummary].filter(Boolean).join("\n\n")}\n\nBefore I make ${staged.items.length === 1 ? "that change" : "those changes"}, I need you to confirm below.`.trim()
                 // NEVER claim success on a write that didn't commit — surface failures.
-                : composeAssistantReply({ reply: guardUnmadeCard(result.reply, { staged: !!staged }), actionFailures, actionSummary }),   // C831 — no promise of a card that wasn't made
+                : composeAssistantReply({ reply: guardedReply, actionFailures, actionSummary }),   // C831 — no promise of a card that wasn't made
         actions: (memberBlocked || clarifyNeeded || bulkBlocked) ? [] : actionSummary,
         rich: (memberBlocked || clarifyNeeded || bulkBlocked) ? [] : richOutputs,
         id: Date.now() + 1,

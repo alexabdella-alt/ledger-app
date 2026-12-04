@@ -53,9 +53,9 @@ describe("C831 — an action sent through the tool channel", () => {
   });
   it("★ wired into runAIBrain: the loop's tool actions join the parsed ones", () => {
     const ai = readFileSync("src/lib/ai.js", "utf8");
-    expect(ai).toMatch(/const loop = await runToolLoop\(\{/);
-    expect(ai).toMatch(/actions: mergeActions\(parsed\.actions, loop\.toolActions\)/);
-    expect((ai.match(/withToolActions\(parseAIReply\(lastText\)\)/g) || []).length).toBe(2);
+    expect(ai).toMatch(/const loop = await runLoop\(baseMessages\);/);
+    expect(ai).toMatch(/parsed\.actions = mergeActions\(parsed\.actions, loop\.toolActions\);/);
+    expect(ai).toMatch(/p2\.actions = mergeActions\(p2\.actions, again\.toolActions\);/);
   });
 });
 
@@ -75,6 +75,7 @@ describe("C831 — no promise of a card that wasn't made", () => {
   });
   it("★ the chat's reply goes through it", () => {
     const app = readFileSync("src/App.jsx", "utf8");
-    expect(app).toMatch(/composeAssistantReply\(\{ reply: guardUnmadeCard\(result\.reply, \{ staged: !!staged \}\), actionFailures, actionSummary \}\)/);
+    expect(app).toMatch(/const guardedReply = guardUnmadeCard\(result\.reply, \{ staged: !!staged \}\);/);   // C832 — computed once, logged when it fires
+    expect(app).toMatch(/composeAssistantReply\(\{ reply: guardedReply, actionFailures, actionSummary \}\)/);
   });
 });

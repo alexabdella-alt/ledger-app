@@ -5,7 +5,7 @@ import { fmtSignedMoney, todayLocal } from "./format";
 import { fetchLedger } from "./ledger";
 import { perEntry } from "./txnPresent";
 import { executeAITool } from "./aiTools";
-import { runToolLoop, mergeActions } from "./aiToolLoop";   // C831
+import { runToolLoop, mergeActions, asModelHistory, needsActionRepair, ACTION_REPAIR_PROMPT } from "./aiToolLoop";   // C831, C832
 import { sent1099For } from "./form1099";
 import { taxYearFor1099 } from "./tax";
 import { capToolResult } from "./toolResultCap";
@@ -353,7 +353,7 @@ ${ledgerSection}`;
 
   // ── 5. Call the main model ────────────────────────────────────────────────────
   const baseMessages = [
-    ...truncatedHistory.map(m => ({ role: m.role, content: m.content })),
+    ...asModelHistory(truncatedHistory),   // C832 — earlier answers in the JSON shape, so the model keeps answering in it
     { role: "user", content: userMessage }
   ];
 
@@ -367,19 +367,29 @@ ${ledgerSection}`;
       };
       const ledgerContext = buildContext(true);
       // C831 — the loop lives in aiToolLoop.js (testable); an action sent as a tool call is kept.
-      const loop = await runToolLoop({
-        messages: baseMessages,
-        callModel: (messages) => callAIProxy({ profile: "chat-brain", clientToday: todayLocal(), slots: { LEDGER_CONTEXT: ledgerContext }, messages }),
+      const runLoop = (messages) => runToolLoop({
+        messages,
+        callModel: (msgs) => callAIProxy({ profile: "chat-brain", clientToday: todayLocal(), slots: { LEDGER_CONTEXT: ledgerContext }, messages: msgs }),
         runTool: (name, input) => executeAITool(name, input, ctx),
         capResult: capToolResult,   // C567 — whole rows, and says so
         onToolCall,
       });
+      const loop = await runLoop(baseMessages);
       const lastText = loop.text;
-      const withToolActions = (parsed) => ({ ...parsed, actions: mergeActions(parsed.actions, loop.toolActions) });
-      if (loop.finished) return withToolActions(parseAIReply(lastText));
       // C712 — the tool loop ran out: never end on "Let me check…" with no answer
-      if (!lastText || /^\s*(let me|i'll|i will|checking|one moment)\b/i.test(lastText)) throw new Error("tool loop ended without an answer");
-      return withToolActions(parseAIReply(lastText));
+      if (!loop.finished && (!lastText || /^\s*(let me|i'll|i will|checking|one moment)\b/i.test(lastText))) throw new Error("tool loop ended without an answer");
+      const parsed = { ...parseAIReply(lastText), rawText: lastText };
+      parsed.actions = mergeActions(parsed.actions, loop.toolActions);
+      // ★ C832 — promised a card, sent no change: one more chance, told exactly what was missing.
+      if (needsActionRepair(parsed)) {
+        try {
+          const again = await runLoop([...baseMessages, { role: "assistant", content: lastText }, { role: "user", content: ACTION_REPAIR_PROMPT }]);
+          const p2 = { ...parseAIReply(again.text), rawText: again.text, repaired: true };
+          p2.actions = mergeActions(p2.actions, again.toolActions);
+          if (!needsActionRepair(p2)) return p2;
+        } catch (e) { console.warn("[ai] action repair failed:", e?.message || e); }
+      }
+      return parsed;
     } catch (e) {
       // Backwards-compatible fallback: if anything in the tool path fails, fall back
       // to the legacy single call with the ledger snapshot baked into the prompt.
@@ -391,7 +401,7 @@ ${ledgerSection}`;
   const data = await callAIProxy({ profile: "chat-brain-fallback", clientToday: todayLocal(), slots: { LEDGER_CONTEXT: buildContext(false) }, messages: baseMessages });
   const text = aiTextOf(data);
   if (!text) throw new Error("AI returned an empty response. Check that the ai-proxy edge function and model are configured.");
-  return parseAIReply(text);
+  return { ...parseAIReply(text), rawText: text };
 }
 
 export { classifyIntent, runAIBrain, callAIProxy, okAIResponse };

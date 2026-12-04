@@ -16,6 +16,7 @@
 //     (finish the answer and put the change in "actions") instead of a bare "Unknown tool".
 // ─────────────────────────────────────────────────────────────────────────────
 import { AI_ALLOWED_ACTIONS_SET } from "./aiCapabilities";
+import { promisesConfirmCard } from "./chatReply";
 
 export const ACTION_IS_NOT_A_TOOL =
   'That is not a tool. To change something, finish with your JSON answer and put the change in its "actions" array — the app then shows the owner a card to confirm. Do not tell the owner a card is coming unless you put the change in "actions".';
@@ -78,3 +79,24 @@ export async function runToolLoop({ messages, callModel, runTool, capResult = (o
   }
   return { text: lastText, toolActions, finished: false };
 }
+
+// ★★ C832 — PAST ANSWERS GO BACK TO THE MODEL IN THE SHAPE IT MUST ANSWER IN. Only the reply text
+// of each earlier answer is kept, so the model saw a conversation of plain prose and, a few turns
+// in, answered in plain prose too — with no "actions" — while still saying "a confirm card will
+// appear" (live, 2026-12-04: four turns in a row, no action, no card). Each earlier answer now
+// goes back as {"reply": …, "actions": []}, so the format it is copying is the right one.
+export function asModelHistory(history = []) {
+  return (history || []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => (
+    m.role === "assistant"
+      ? { role: "assistant", content: JSON.stringify({ reply: String(m.content || ""), actions: [] }) }
+      : { role: "user", content: String(m.content || "") }
+  ));
+}
+
+// An answer that promises a confirm card but carries no change gets ONE more chance to send it.
+const isChange = (a) => a && a.type && !["none", "navigate", "render_chart", "export_csv", "render_summary"].includes(a.type);
+export function needsActionRepair(parsed = {}) {
+  return !(parsed.actions || []).some(isChange) && promisesConfirmCard(parsed.reply);
+}
+export const ACTION_REPAIR_PROMPT =
+  '(This message is from the app, not the owner.) Your last answer told the owner a card is coming for them to confirm, but it had no change in "actions", so no card was made. Answer again as the JSON object {"reply": "...", "actions": [...]} with the change in "actions" — for example {"type":"recode","invoiceIds":["<ids from search_transactions>"],"gl_code":"<code>","gl_name":"<name>"}. If you are not making a change, answer without mentioning a card.';
