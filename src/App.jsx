@@ -126,6 +126,7 @@ import { mfaStep, MFA_STEP } from "./lib/mfa.js";   // C826
 import ChatComposer from "./components/ChatComposer";
 import ChatRichOutput from "./components/ChatRichOutput";
 import AuthScreen, { UpdatePasswordScreen } from "./components/AuthScreen";
+import ShadowAvatar from "./components/ShadowAvatar";   // C830 — the assistant's picture is the logo
 import CompanySetup from "./components/CompanySetup";
 import CompanySwitcher from "./components/CompanySwitcher";
 import NavIcon from "./components/NavIcon";
@@ -11472,7 +11473,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
           <div style={{ padding:"18px 20px", borderBottom:"1px solid var(--sc-border)", background:"linear-gradient(135deg,var(--sc-gold-soft),var(--sc-surface))", flexShrink:0 }}>
             <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:10 }}>
               <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-                <div style={{ width:36, height:36, borderRadius:10, background:"linear-gradient(135deg,var(--sc-gold),var(--sc-gold))", display:"flex", alignItems:"center", justifyContent:"center", fontSize:16 }}>✦</div>
+                <ShadowAvatar size={36} radius={10} />
                 <div>
                   <div style={{ fontSize:14, fontWeight:600 }}>Shadow</div>
                   <div className="sc-chat-sub" style={{ fontSize:11, color:"var(--sc-success)" }}>● Online · Your bookkeeping assistant</div>
@@ -11560,7 +11561,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
             {chatHistory.map((msg, idx)=>(
               <div key={msg.id||idx} style={{ marginBottom:14, display:"flex", justifyContent:msg.role==="user"?"flex-end":"flex-start" }}>
                 {msg.role==="assistant" && (
-                  <div style={{ width:28, height:28, borderRadius:8, background:"linear-gradient(135deg,var(--sc-gold),var(--sc-gold))", display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, flexShrink:0, marginRight:8, marginTop:2 }}>✦</div>
+                  <div style={{ marginRight:8, marginTop:2, flexShrink:0 }}><ShadowAvatar size={28} /></div>
                 )}
                 <div style={{ maxWidth:"80%" }}>
                   {(() => {
@@ -11601,7 +11602,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
             ))}
             {chatLoading && (
               <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:14 }}>
-                <div style={{ width:28, height:28, borderRadius:8, background:"linear-gradient(135deg,var(--sc-gold),var(--sc-gold))", display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, flexShrink:0 }}>✦</div>
+                <ShadowAvatar size={28} />
                 <div style={{ padding:"10px 14px", background:"var(--sc-border)", borderRadius:"16px 16px 16px 4px" }}>
                   <div style={{ display:"flex", gap:4 }}>
                     {[0,1,2].map(i=><div key={i} style={{ width:6, height:6, borderRadius:"50%", background:"var(--sc-text-2)", animation:`pulse 1.2s ease-in-out ${i*0.2}s infinite` }} />)}

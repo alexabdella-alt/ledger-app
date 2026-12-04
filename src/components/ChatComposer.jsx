@@ -26,9 +26,26 @@ const SUGGESTIONS = [
   "Does anything need my attention?",
 ];
 
+// C830 — about six lines of 20px text plus the padding; past that the box scrolls.
+export const COMPOSER_MAX_HEIGHT = 140;
+// Enter sends; Shift+Enter is a new line; a keyboard still composing a word (e.g. Japanese) is not a send.
+export const isSendKey = (e = {}) => e.key === "Enter" && !e.shiftKey && !(e.nativeEvent && e.nativeEvent.isComposing) && !e.isComposing;
+// How tall the box should be for what's in it, and whether it scrolls.
+export const composerFit = (scrollHeight) => ({ height: Math.min(scrollHeight, COMPOSER_MAX_HEIGHT), scrolls: scrollHeight > COMPOSER_MAX_HEIGHT });
+
 export default function ChatComposer({ onSend, loading = false, showSuggestions = false, prefill = null }) {
   const [text, setText] = React.useState("");
   const inputRef = React.useRef(null);
+
+  // C830 — the box grows with what is typed and shrinks back when it is sent or cleared.
+  React.useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const fit = composerFit(el.scrollHeight);
+    el.style.height = fit.height + "px";
+    el.style.overflowY = fit.scrolls ? "auto" : "hidden";
+  }, [text]);
 
   // ★ A BUTTON ELSEWHERE CAN PRE-FILL THE BOX (Reports asks for an analysis). Keyed on the
   // prefill's own timestamp so clicking the same button twice fills it again — a plain string
@@ -76,16 +93,20 @@ export default function ChatComposer({ onSend, loading = false, showSuggestions 
           ))}
         </div>
       )}
-      <div className="sc-composer" style={{ padding: "12px 16px", borderTop: "1px solid var(--sc-border)", display: "flex", gap: 8, flexShrink: 0 }}>
-        <input
+      <div className="sc-composer" style={{ padding: "12px 16px", borderTop: "1px solid var(--sc-border)", display: "flex", alignItems: "flex-end", gap: 8, flexShrink: 0 }}>
+        {/* C830 — a box that WRAPS and GROWS as you type (up to about six lines, then it scrolls),
+            like any chat box: it was a one-line <input>, so a longer message ran off the side and
+            could not be read back while typing. Enter sends; Shift+Enter starts a new line. */}
+        <textarea
           ref={inputRef}
           className="sc-chat-input"
+          rows={1}
           enterKeyHint="send"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) send(); }}
+          onKeyDown={(e) => { if (!isSendKey(e)) return; e.preventDefault(); send(); }}
           placeholder="Ask anything about your books..."
-          style={{ flex: 1, background: "var(--sc-surface-2)", border: "1px solid var(--sc-border-2)", borderRadius: 10, padding: "10px 14px", color: "var(--sc-text)", fontSize: 13, outline: "none", fontFamily: "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" }}
+          style={{ flex: 1, minWidth: 0, background: "var(--sc-surface-2)", border: "1px solid var(--sc-border-2)", borderRadius: 10, padding: "10px 14px", color: "var(--sc-text)", fontSize: 13, lineHeight: "20px", outline: "none", resize: "none", overflowY: "hidden", maxHeight: COMPOSER_MAX_HEIGHT, boxSizing: "border-box", display: "block", fontFamily: "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" }}
         />
         <button onClick={send} disabled={!canSend} aria-label="Send" style={{
           width: 40, height: 40, borderRadius: 10,
