@@ -74,8 +74,11 @@ describe("C567 — a tool result that is too long is shortened by whole rows, an
   });
 
   it("the chat's tool loop sends results through it, never a raw character cut", () => {
+    // C831 — the loop moved to aiToolLoop.js; ai.js hands it capToolResult and the loop uses what it's given.
     const src = readFileSync("src/lib/ai.js", "utf8");
-    expect(src).toMatch(/content: capToolResult\(out\)/);
-    expect(src).not.toMatch(/JSON\.stringify\(out\)\.slice\(/);
+    const loop = readFileSync("src/lib/aiToolLoop.js", "utf8");
+    expect(src).toMatch(/capResult: capToolResult/);
+    expect(loop).toMatch(/content: capResult\(out\)/);
+    expect(src + loop).not.toMatch(/JSON\.stringify\(out\)\.slice\(/);
   });
 });

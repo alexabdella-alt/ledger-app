@@ -99,7 +99,7 @@ import { glCodeForAccountType, dedicatedGlFor } from "./lib/bankAccounts";
 import { enterSupportState, exitSupportState } from "./lib/supportMode";
 import { pickActiveCompany } from "./lib/companies";
 import { companyIdentityNames, classifyDocDirection } from "./lib/docDirection";
-import { composeAssistantReply } from "./lib/chatReply";
+import { composeAssistantReply, guardUnmadeCard } from "./lib/chatReply";
 import { buildReversalLines, buildJournalEntry } from "./lib/journalEntries";
 // O96 — `planDepreciationRun` was imported here and never called. The manual
 // "run depreciation through DATE" trigger was deliberately REMOVED from both Reports and
@@ -10829,7 +10829,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
                 // Destructive change proposed but NOT executed — ask for confirmation.
                 ? `${[(result.reply || "").trim(), ...actionSummary].filter(Boolean).join("\n\n")}\n\nBefore I make ${staged.items.length === 1 ? "that change" : "those changes"}, I need you to confirm below.`.trim()
                 // NEVER claim success on a write that didn't commit — surface failures.
-                : composeAssistantReply({ reply: result.reply, actionFailures, actionSummary }),
+                : composeAssistantReply({ reply: guardUnmadeCard(result.reply, { staged: !!staged }), actionFailures, actionSummary }),   // C831 — no promise of a card that wasn't made
         actions: (memberBlocked || clarifyNeeded || bulkBlocked) ? [] : actionSummary,
         rich: (memberBlocked || clarifyNeeded || bulkBlocked) ? [] : richOutputs,
         id: Date.now() + 1,

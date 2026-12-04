@@ -5,6 +5,7 @@ import { fmtSignedMoney, todayLocal } from "./format";
 import { fetchLedger } from "./ledger";
 import { perEntry } from "./txnPresent";
 import { executeAITool } from "./aiTools";
+import { runToolLoop, mergeActions } from "./aiToolLoop";   // C831
 import { sent1099For } from "./form1099";
 import { taxYearFor1099 } from "./tax";
 import { capToolResult } from "./toolResultCap";
@@ -365,36 +366,20 @@ ${ledgerSection}`;
         getLedger: async () => { if (!_ledger) _ledger = await fetchLedger(supabase, companyId, chartOfAccounts); return _ledger; },
       };
       const ledgerContext = buildContext(true);
-      const messages = baseMessages.map(m => ({ ...m }));
-      let lastText = "";
-      // Loop: call → if tool_use, execute tools and feed results back → repeat → final text.
-      // model + max_tokens + system (instructions) + tools are ALL server-owned
-      // (profile "chat-brain"); the client sends only the live-data context as the
-      // {{LEDGER_CONTEXT}} untrusted slot + the conversation messages.
-      for (let turn = 0; turn < 6; turn++) {
-        const data = await callAIProxy({ profile: "chat-brain", clientToday: todayLocal(), slots: { LEDGER_CONTEXT: ledgerContext }, messages });
-        const blocks = Array.isArray(data.content) ? data.content : [];
-        const tb = [...blocks].reverse().find(b => b.type === "text");
-        if (tb?.text) lastText = tb.text;
-        const toolUses = blocks.filter(b => b.type === "tool_use");
-        if (data.stop_reason === "tool_use" && toolUses.length) {
-          messages.push({ role: "assistant", content: blocks });
-          const toolResults = [];
-          for (const tu of toolUses) {
-            let out;
-            try { if (onToolCall) onToolCall(tu.name, tu.input || {}); out = await executeAITool(tu.name, tu.input || {}, ctx); }
-            catch (e) { out = { error: String(e?.message || e) }; }
-            toolResults.push({ type: "tool_result", tool_use_id: tu.id, content: capToolResult(out) });   // C567 — whole rows, and says so
-          }
-          messages.push({ role: "user", content: toolResults });
-          continue;
-        }
-        if (!lastText) throw new Error("Empty tool-loop response");
-        return parseAIReply(lastText);
-      }
+      // C831 — the loop lives in aiToolLoop.js (testable); an action sent as a tool call is kept.
+      const loop = await runToolLoop({
+        messages: baseMessages,
+        callModel: (messages) => callAIProxy({ profile: "chat-brain", clientToday: todayLocal(), slots: { LEDGER_CONTEXT: ledgerContext }, messages }),
+        runTool: (name, input) => executeAITool(name, input, ctx),
+        capResult: capToolResult,   // C567 — whole rows, and says so
+        onToolCall,
+      });
+      const lastText = loop.text;
+      const withToolActions = (parsed) => ({ ...parsed, actions: mergeActions(parsed.actions, loop.toolActions) });
+      if (loop.finished) return withToolActions(parseAIReply(lastText));
       // C712 — the tool loop ran out: never end on "Let me check…" with no answer
       if (!lastText || /^\s*(let me|i'll|i will|checking|one moment)\b/i.test(lastText)) throw new Error("tool loop ended without an answer");
-      return parseAIReply(lastText);
+      return withToolActions(parseAIReply(lastText));
     } catch (e) {
       // Backwards-compatible fallback: if anything in the tool path fails, fall back
       // to the legacy single call with the ledger snapshot baked into the prompt.
