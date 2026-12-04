@@ -27,6 +27,7 @@ export function resolvePayFrom(a = {}, options = []) {
 import { glIsRevenue, glIsExpense, entryBaseOf } from "./gl.js";
 import { isDestructiveAIAction } from "./aiCapabilities";
 import { fmtMoney } from "./format";
+import { ownerAccountName } from "./categoryLabel";   // C833
 import { existingToldMatch, toldPurchaseDescription, checkToldPurchase } from "./toldPurchase.js";   // C755
 import { existingIncomeMatch, openInvoiceMatch, toldIncomeDescription, checkToldIncome, pickReceivedInto, trackedAccountFor, NEW_ACCOUNT_KEY } from "./toldIncome.js";   // C776, C778
 
@@ -287,7 +288,7 @@ export function describeDestructiveAction(action, ctx = {}) {
     const acct = chart ? (chart || []).find((x) => String(x.code) === String(a.gl_code)) : null;
     description = chart && !acct
       ? `There's no category numbered ${a.gl_code} on your chart — nothing will be changed. Add it in Settings → Categories first, or name an existing one.`
-      : `Recategorize ${n} transaction${n === 1 ? "" : "s"}${acct ? ` to ${acct.name}` : a.gl_name ? ` to ${a.gl_name}` : ""}.`;
+      : `Recategorize ${n} transaction${n === 1 ? "" : "s"}${acct ? ` to ${ownerAccountName(acct.name)}` : a.gl_name ? ` to ${ownerAccountName(a.gl_name)}` : ""}.`;   // C833 — the owner's words
   }
   else if (a.type === "retag_project") description = `Re-tag ${n} transaction${n === 1 ? "" : "s"}${a.project ? ` to project “${a.project}”` : ""}.`;
   else if (a.type === "delete_invoice") description = `Delete ${n} transaction${n === 1 ? "" : "s"} (recoverable from the audit trail).`;

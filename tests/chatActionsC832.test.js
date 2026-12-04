@@ -62,7 +62,7 @@ describe("C832 — the guard keeps the answer and drops only the false promises"
   });
   it("★★ when it fires, what the model actually wrote is kept in the audit log", () => {
     expect(app).toMatch(/logAI\("ai_reply_unmade_card", `[^`]*\$\{String\(result\.rawText \|\| result\.reply \|\| ""\)\.slice\(0, 1500\)\}`\)/);
-    expect(app).toMatch(/if \(!staged && guardedReply !== result\.reply\) \{\s*try \{ logAI\("ai_reply_unmade_card"/);
+    expect(app).toMatch(/if \(!staged && !memberBlocked && !clarifyNeeded && !bulkBlocked && guardedReply !== result\.reply\) \{[^\n]*\n\s*try \{ logAI\("ai_reply_unmade_card"/);   // C833 — only when the guarded reply is the one shown
     expect(ai).toMatch(/rawText: lastText/);
     expect(ai).toMatch(/return \{ \.\.\.parseAIReply\(text\), rawText: text \};/);
   });

@@ -34,6 +34,7 @@ const OWNER_NAMES = {
   "loans": "Loans you owe",
   "cash & cash equivalents": "Cash",   // C664
   "payroll tax expense": "Payroll taxes",   // C706 — a built-in account the owner's P&L printed as "Payroll Tax Expense"
+  "technology & software (saas)": "Technology & Software",   // C833 — "SaaS" is startup vocabulary
 };
 export function ownerAccountName(name) {
   const n = name == null ? "" : String(name).trim();

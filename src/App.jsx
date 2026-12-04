@@ -127,6 +127,7 @@ import ChatComposer from "./components/ChatComposer";
 import ChatRichOutput from "./components/ChatRichOutput";
 import AuthScreen, { UpdatePasswordScreen } from "./components/AuthScreen";
 import ShadowAvatar from "./components/ShadowAvatar";   // C830 — the assistant's picture is the logo
+import RevealText from "./components/RevealText";   // C833 — a new reply appears as if typed
 import CompanySetup from "./components/CompanySetup";
 import CompanySwitcher from "./components/CompanySwitcher";
 import NavIcon from "./components/NavIcon";
@@ -10280,12 +10281,12 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
     // ★ C633 — the replacing actions, run after a person confirmed them (same writers as before).
     if (action.type === "add_rule") {
       const res = await persistChatRule({ vendor: action.vendor, gl_code: action.gl_code, gl_name: action.gl_name, project: action.project });
-      if (res.ok) summary.push(`Rule changed: ${action.vendor} → ${action.gl_name}`); else failures.push(`rule ${action.vendor} → ${action.gl_name}`);
+      if (res.ok) summary.push(`Rule changed: ${action.vendor} → ${ownerAccountName(action.gl_name)}`); else failures.push(`rule ${action.vendor} → ${action.gl_name}`);
       return { summary, failures };
     }
     if (action.type === "set_contact_rule") {
       const res = await persistChatContact({ name: action.name, gl_code: action.gl_code, gl_name: action.gl_name });
-      if (res.ok) summary.push(`Rule changed for ${action.name} → ${action.gl_name}`); else failures.push(`set rule for ${action.name}`);
+      if (res.ok) summary.push(`Rule changed for ${action.name} → ${ownerAccountName(action.gl_name)}`); else failures.push(`set rule for ${action.name}`);
       return { summary, failures };
     }
     if (action.type === "update_contact") {
@@ -10329,7 +10330,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
       const ok = await persistRecode(toRecode, action.gl_code, action.gl_name);
       if (ok) {
         logAudit("ai_recode", `AI recoded ${toRecode.length} invoice(s) → ${action.gl_name}`, beforeState, { gl_code: action.gl_code, gl_name: action.gl_name });
-        summary.push(`Updated the category for ${toRecode.length} transaction(s) → ${action.gl_name}`);
+        summary.push(`Updated the category for ${toRecode.length} transaction(s) → ${ownerAccountName(action.gl_name)}`);
       } else {
         setInvoices(prev => prev.map(inv => {
           const b = beforeState.find(x => x.id === inv.id);
@@ -10522,7 +10523,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
       reply: failures.length ? "Here's what happened:" : "Done.",
       actionFailures: failures, actionSummary: summary,
     });
-    const doneMsg = { role: "assistant", content, actions: summary, rich: [], id: Date.now() + 3, created_at: new Date().toISOString() };
+    const doneMsg = { role: "assistant", content, actions: summary, rich: [], id: Date.now() + 3, created_at: new Date().toISOString(), fresh: true };   // C833 fresh: revealed as typed
     setChatHistory(h => [...h, doneMsg]);
     persistChatMessage("assistant", doneMsg.content, doneMsg.actions, doneMsg.rich);
     logAI("ai_actions_confirmed", `User confirmed ${pending.actions.length} destructive action(s): ${pending.items.map(it => it.type).join(", ")}`);
@@ -10535,7 +10536,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
     if (!pending) return;
     setPendingAIActions(null);
     logAI("ai_actions_cancelled", `User canceled ${pending.actions.length} destructive action(s): ${pending.items.map(it => it.type).join(", ")}`);
-    const msg = { role: "assistant", content: "Okay — I've left everything as it was. Nothing was changed.", actions: [], rich: [], id: Date.now() + 3, created_at: new Date().toISOString() };
+    const msg = { role: "assistant", content: "Okay — I've left everything as it was. Nothing was changed.", actions: [], rich: [], id: Date.now() + 3, created_at: new Date().toISOString(), fresh: true };
     setChatHistory(h => [...h, msg]);
     persistChatMessage("assistant", msg.content, msg.actions, msg.rich);
   };
@@ -10781,7 +10782,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
           // persist the contact (creates if needed) AND the GL rule; the contact write
           // chains the vendor rule internally when gl_code is present.
           const res = await persistChatContact({ name: action.name, gl_code: action.gl_code, gl_name: action.gl_name });
-          if (res.ok) actionSummary.push(`Rule set for ${action.name} → ${action.gl_name}`);
+          if (res.ok) actionSummary.push(`Rule set for ${action.name} → ${ownerAccountName(action.gl_name)}`);
           else actionFailures.push(`set rule for ${action.name}`);
         }
         // Comprehensive AI audit trail: every action the AI takes is logged as "AI Chat".
@@ -10820,7 +10821,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
       // C832 — when the answer promised a card that wasn't made, keep what the model actually wrote
       // (the audit row) so the next one can be diagnosed from the record, not guessed at.
       const guardedReply = guardUnmadeCard(result.reply, { staged: !!staged });
-      if (!staged && guardedReply !== result.reply) {
+      if (!staged && !memberBlocked && !clarifyNeeded && !bulkBlocked && guardedReply !== result.reply) {   // C833 — only when this reply is the one shown
         try { logAI("ai_reply_unmade_card", `The assistant promised a confirm card but sent no change${result.repaired ? " (after one retry)" : ""}: ${String(result.rawText || result.reply || "").slice(0, 1500)}`); } catch {}
       }
       const assistantMsg = {
@@ -10840,6 +10841,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
         rich: (memberBlocked || clarifyNeeded || bulkBlocked) ? [] : richOutputs,
         id: Date.now() + 1,
         created_at: new Date().toISOString(),
+        fresh: true,   // C833 — revealed as typed (only this session; history shows whole)
       };
       setChatHistory(h => [...h, assistantMsg]);
       persistChatMessage("assistant", assistantMsg.content, assistantMsg.actions, assistantMsg.rich);  // remember it (incl. charts)
@@ -11582,7 +11584,7 @@ ${JSON.stringify(remainReceivables.map(i => ({ id: i.id, vendor: i.vendor, descr
                         padding:"10px 14px", borderRadius:msg.role==="user"?"16px 16px 4px 16px":"16px 16px 16px 4px",
                         background:msg.role==="user"?"linear-gradient(135deg,var(--sc-gold),var(--sc-gold))":"var(--sc-surface-2)",
                         fontSize:13, lineHeight:1.6, color:msg.role==="user"?"var(--sc-surface)":"var(--sc-text)", whiteSpace:"pre-wrap"
-                      }}>{text}</div>
+                      }}>{msg.role==="assistant" && msg.fresh ? <RevealText id={msg.id} text={text} onGrow={scrollChatToBottom} /> : text}</div>
                     );
                   })()}
                   {msg.actions?.length>0 && (

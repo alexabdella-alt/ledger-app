@@ -12,6 +12,7 @@ import { capToolResult } from "./toolResultCap";
 import { classifyAIFailure } from "./aiFailure";
 import { readBudgetHeaders, recordBudget } from "./aiBudget";
 import { aiTextOf } from "./aiJson";
+import { ownerAccountName } from "./categoryLabel";   // C833
 import {
   computeRevenue, computeExpenses, computeNetIncome, computeCategoryTotals,
   computeBurnRate, computeRunway, computeAR,
@@ -256,6 +257,12 @@ export function bankTieSection(tie = []) {
 
 async function runAIBrain({ userMessage, invoices, rules, projects, chatHistory, memory, contacts, chartOfAccounts, clientProfile, cashBalance, cardsOwed = 0, payFromLabels = [], trackedAccountLabels = [], bankTie = [], taxAssets = null, taxProfile = null, taxProfilePrev = null, cutoffDate = null, estPaidThisYear = 0, estPaidPrevYear = 0, anomalies, businessType, supabase, companyId, getAccountByRole, recurring, onToolCall, aliasIndex = null, legalForm = null }) {
   // ── 1. Truncate history to last 10 turns (5 user + 5 assistant) ───────────────
+  // ★ C833 — THE ASSISTANT READS THE CATEGORIES BY THE NAMES THE OWNER SEES. It was handed the
+  // textbook names ("Owner's Draw / Distributions", "Technology & Software (SaaS)") and repeated
+  // them — "All six are filed as Owner's Draw" — on a screen that everywhere else says "Money
+  // you've taken out". Codes are unchanged (every action is keyed on the code), only the words.
+  chartOfAccounts = (chartOfAccounts || DEFAULT_CHART_OF_ACCOUNTS).map((acc) => (acc && acc.name ? { ...acc, name: ownerAccountName(acc.name) } : acc));
+  invoices = (invoices || []).map((i) => (i && i.gl_name ? { ...i, gl_name: ownerAccountName(i.gl_name) } : i));
   const truncatedHistory = chatHistory.slice(-10);
 
   // ── 2. Classify intent to decide what context to load ────────────────────────
