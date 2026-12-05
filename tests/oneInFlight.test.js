@@ -91,7 +91,10 @@ describe("★ every money-moving or attesting handler in ERP is a keyed run (sou
       const m = app.match(wrapper);
       expect(m, fn).toBeTruthy();
       expect(m[1], fn).toContain(key);
-      expect((app.match(new RegExp(`${fn}Once\\(`, "g")) || []).length, fn).toBe(1);
+      // C834 — the one allowed second caller: confirmOpeningFromStatementOnce, which already HOLDS the
+      // "opening" lock (calling the guarded wrapper from there was refused as a double-click).
+      const extra = fn === "postOpeningBalances" ? 1 : 0;
+      expect((app.match(new RegExp(`${fn}Once\\(`, "g")) || []).length, fn).toBe(1 + extra);
     }
     expect(app).toMatch(/const moneyMoves = useRef\(makeKeyedInFlight\(\)\);/);
   });

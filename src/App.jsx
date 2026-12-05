@@ -2474,7 +2474,11 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     // hand (still editable — nothing posted yet), so the statement's own lines aren't refused as
     // "before your start date"
     if (!cutoffDate || String(cutoffDate) !== String(p.periodStart)) { const okc = await saveCutoffDate(p.periodStart); if (!okc) return false; }
-    const ok = await postOpeningBalances({ [p.accountCode]: Number(p.openingBalance) }, { asOf: p.periodStart });
+    // ★★ C834 — the UN-GUARDED body: this already holds the "opening" lock, and `postOpeningBalances`
+    // asks for the same lock, so it was refused as a double-click and returned false with no message.
+    // The start date was saved and the balance never was (EazyRepair, 2026-12-05: "Yes, start from
+    // $3,005.93" did nothing, cutoff set, no opening entry). A nested guarded call is never right.
+    const ok = await postOpeningBalancesOnce({ [p.accountCode]: Number(p.openingBalance) }, { asOf: p.periodStart });
     if (ok) {
       logAudit("opening_balance_from_statement", `Confirmed opening balance ${fmtSignedMoney(p.openingBalance)} for ${p.accountName || p.accountCode} as of ${p.periodStart} (from bank statement)`, null, { accountCode: p.accountCode, periodStart: p.periodStart, amount: Number(p.openingBalance) });
       // O83 — mark the account ADOPTED: write the statement's ENDING balance to the matched
