@@ -146,6 +146,16 @@ What each applied migration's checks returned, verbatim as recorded at the time 
 > **RULE: every migration application gets its date recorded on this line, in the same docs commit that closes the session.** The repo records migration FILES; nothing in it records their APPLICATION, and there is no `supabase_migrations.schema_migrations` table to ask (see below — deliberately). So a file's presence proves only that it was written. Without this line every fresh session re-derives the answer, guesses wrong, and re-raises a migration as "still pending" that went live days ago. *(Cost already paid: `060` was flagged unapplied twice after it was live.)*
 
 
+## 111 — starting balances + payroll imports get the ledger's policies (C835) — APPLIED & VERIFIED 2026-12-06 21:20 UTC
+
+On the operator's explicit go-ahead ("apply 111 if that makes sense"). Run with `supabase db query --linked -f`, each check from `supabase/verify/111_opening_payroll_standard_policies.sql` as its own file.
+
+- **Before:** (A) FAIL - opening_balances policies: ob_delete/DELETE, ob_insert/INSERT, ob_select/SELECT, ob_update/UPDATE · (B) FAIL - payroll_imports policies: payroll_insert/INSERT, payroll_select/SELECT, payroll_update/UPDATE · (C) FAIL - Support Mode is refused by opening_balances RLS — **the EazyRepair toast reproduced on live** · (D) PASS - an outside account is refused.
+- **After:** (A) PASS - opening_balances: 4 policies (member reads, writer writes, update re-checked) · (B) PASS - payroll_imports: 3 policies · (C) PASS - Support Mode can save a starting-balance row · (D) PASS - an outside account is refused.
+- **(D) is the check that would have taken this straight back out:** for a policy change that widens one door, "it lets a stranger in" is the dangerous failure. Refused before, refused after.
+- **No probe row survived** (a count of `balance = 1.00, as_of_date = today` rows returned 0) — the rollback is what makes (C)/(D) safe.
+- A false pass would have looked like (A)/(B) passing on names while a leftover `auth_company_` policy still OR'd beside the new one; the check counts policies per command and rejects any `auth_company_` text for that reason.
+
 ## 110 — the platform-admin bypass needs two-step sign-in (C826) — APPLIED & VERIFIED 2026-12-02 06:12 UTC
 
 On the operator's go-ahead ("ok set it up, apply 110"), via `supabase db query --linked -f`; file sha-256 begins `71a0fefc91c1b8a6`. `is_platform_admin()` gains one condition, `and coalesce(auth.jwt() ->> 'aal', '') = 'aal2'`, copied from the live definition per §6. Checks from `supabase/verify/110_platform_admin_needs_aal2.sql`, each run alone:
