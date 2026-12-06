@@ -222,7 +222,10 @@ export default function BankView() {
                       <div style={{ flex:1, minWidth:0 }}>
                         <div style={{ fontSize:15, fontWeight:700, color:"var(--sc-text)", marginBottom:4 }}>Starting balance from your statement</div>
                         <div style={{ fontSize:13.5, color:"var(--sc-text)", lineHeight:1.5 }}>{copy}</div>
-                        {p.mismatch && (
+                        {p.tieCopy && (
+                          <div data-offer-tie-warning style={{ fontSize:13, color:"var(--sc-warning)", marginTop:8, lineHeight:1.5 }}>{p.tieCopy}</div>
+                        )}
+                        {!p.tieCopy && p.mismatch && (
                           <div style={{ fontSize:12, color:"var(--sc-warning)", marginTop:8 }}>
                             Heads up: the printed figure ({fmtSignedMoney(p.stated)}) and the running total ({fmtSignedMoney(p.derived)}) don't match — we used the printed one. Adjust if needed.
                           </div>

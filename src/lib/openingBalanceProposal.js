@@ -286,6 +286,39 @@ export function markAlreadyBooked(parsedLines = [], existingInvoices = [], { off
   });
 }
 
+// ★ C835 — DOES THE STATEMENT ADD UP? A statement's starting balance plus every line on it must
+// land on its ending balance. Found on a tester's company (EazyRepair, 2026-12-06): a sample
+// statement whose summary said $3,005.93 → $6,682.22 while its own transaction list ran
+// $445.28 → $942.82. Every line was read correctly; the opening came from the summary and the
+// ending from the list, so the month could never match and nobody was told why — the owner
+// was offered "start from $3,005.93" as if nothing were wrong. A gap here means a page is
+// missing, the file isn't the bank's original, or the reading went wrong — every one of them
+// something a person has to look at.
+// Only CHECKABLE when the ending is printed (the last row's running balance): without one the
+// ending is opening + lines by construction and the sum proves nothing. Pure.
+export function statementTieOut({ transactions = [], statedOpening = null, statedPeriodStart = null, liability = false, tolerance = 0.02 } = {}) {
+  const der = deriveStatementOpening({ transactions, statedOpening, statedPeriodStart, liability });
+  const txns = chronologicalStatementRows(transactions, { liability });
+  const last = txns[txns.length - 1] || null;
+  if (!der.ok || !last || !isNum(last.balance)) return { checkable: false, ok: true };
+  const sign = liability ? -1 : 1;
+  const linesMove = r2(sign * txns.reduce((s, t) => s + (signedStatementAmount(t, { liability }) ?? 0), 0));
+  const opening = r2(der.openingBalance);
+  const ending = r2(Number(last.balance));
+  const change = r2(ending - opening);
+  const gap = r2(change - linesMove);
+  return { checkable: true, ok: Math.abs(gap) <= tolerance, opening, ending, change, linesMove, gap, periodStart: der.periodStart, lineCount: txns.length };
+}
+
+// The owner's sentence for a statement that doesn't add up — every figure read from the tie-out
+// above (§9: describe from the record). No jargon; says what to do next.
+export function statementTieOutCopy(tie = {}, { accountName = "" } = {}) {
+  if (!tie || !tie.checkable || tie.ok) return null;
+  const acct = String(accountName || "").trim();
+  const which = acct ? `Your ${acct} statement` : "This statement";
+  return `${which} doesn't add up. It says the balance went from ${fmtMoney(tie.opening)} to ${fmtMoney(tie.ending)}, but the transactions on it don't get there — they're ${fmtMoney(Math.abs(tie.gap))} off. Usually a page is missing, or the file isn't the bank's original. Upload the full statement from your bank — our team will take a look too.`;
+}
+
 // The plain-language proposal copy (owner-facing — jargon-checked by cardinalPrinciple).
 // e.g. "Your statement shows you started January 2026 with $12,483.27 in checking. We'll
 // record that as your starting balance — look right?"
@@ -313,4 +346,16 @@ export function statementOpeningOffer({ statements = [], bankAccounts = [] } = {
   const { s, acct } = usable[0];
   return { openingBalance: Number(s.stated_opening_balance), endingBalance: s.stated_ending_balance != null ? Number(s.stated_ending_balance) : null,
     periodStart: String(s.period_start).slice(0, 10), accountCode: String(acct.gl_code), accountId: acct.id, accountName: acct.name || "your bank account" };
+}
+
+// C835 — the warning that goes on a starting-balance offer whose statement doesn't add up: the
+// sentence carried by a just-read proposal, else the open note saved for that account and period
+// (an offer built from a saved statement). Null when nothing is wrong. Pure.
+export function offerTieWarning({ offer = null, anomalies = [] } = {}) {
+  if (!offer) return null;
+  if (offer.tieCopy) return offer.tieCopy;
+  if (!offer.accountCode || !offer.periodStart) return null;
+  const fp = `statement_tie:${offer.accountCode}:${String(offer.periodStart).slice(0, 10)}`;
+  const note = (anomalies || []).find((a) => a && a.status === "open" && a.type === "statement_doesnt_add_up" && a.fingerprint === fp);
+  return note ? (note.detail || note.description || null) : null;
 }

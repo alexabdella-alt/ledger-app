@@ -40,7 +40,8 @@ describe("★★★ a note nobody detects must survive the scan", () => {
   it("★ the exempt set is small and every member owes its own way out", () => {
     // Adding a type here without a resolve condition turns "it vanishes on reload" into "it
     // can never be cleared" — the opposite failure, and just as bad.
-    expect([...IMPERATIVE_ANOMALY_TYPES]).toEqual(["opening_discrepancy"]);
+    // C835 added the statement that doesn't add up; its way out is statementTieNotesSettledBy.
+    expect([...IMPERATIVE_ANOMALY_TYPES]).toEqual(["opening_discrepancy", "statement_doesnt_add_up"]);
   });
 });
 

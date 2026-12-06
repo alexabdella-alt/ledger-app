@@ -45,7 +45,7 @@ import { unsortedAccount, buildUnsortedEntry, isUnsortedEntry, staleParked, UNSO
 import { applyAccountUse, isUse, refileCandidates, leftOutPlan, leftOutAskText, ACCOUNT_USE_COPY, LEFT_OUT_COPY, BUSINESS_ROLES, EITHER_WAY_ROLES } from "./lib/accountUse";   // C812
 import { findDuplicate, detectRecurringPatterns, runAnomalyDetection, perEntry } from "./lib/insights";
 import { multiLineMetaPatch } from "./lib/entryMetaStamp";
-import { reconcileAnomalies, anomalyInsertRow, openingDiscrepancyAnomaly, openingNotesSettledBy, openHighAnomaliesInPeriod, applyPatternSuppression, anomaliesExpiredBySignoff, anomaliesReopenedByRevoke, ANOMALY_RESOLUTION, ATTESTED_NOTE, durableRefs } from "./lib/anomalies";
+import { reconcileAnomalies, anomalyInsertRow, openingDiscrepancyAnomaly, openingNotesSettledBy, statementTieAnomaly, statementTieNotesSettledBy, openHighAnomaliesInPeriod, applyPatternSuppression, anomaliesExpiredBySignoff, anomaliesReopenedByRevoke, ANOMALY_RESOLUTION, ATTESTED_NOTE, durableRefs } from "./lib/anomalies";
 import { nextUrgentDeadline, nextWaitingDeadline, taxEstimate, deadlineIsWaiting, profileForYear, paidForYear } from "./lib/tax";
 import { buildAccountInsert, buildCompanyUpdate, mapCompanyRow } from "./lib/writeShapes";
 import { buildVendorRuleRow, buildRecurringRow, recurringRunPatch, normalizeContactType, insertVerified, updateVerified, deleteVerified } from "./lib/chatActions";
@@ -85,7 +85,7 @@ import { notificationTarget } from "./lib/notificationDoor";
 import { makeKeyedInFlight } from "./lib/oneInFlight";
 import { readDeclinedRecurring, writeDeclinedRecurring } from "./lib/declinedRecurring";
 import { visibleNav, navRedirect, canSeeView, viewLabel, activeNavItem, MONEY_GROUP, ALL_VIEW_IDS, BOOKS_GROUP, SETTINGS_VIEW_IDS, GATED_VIEW_REDIRECT_COPY } from "./lib/nav";
-import { deriveStatementOpening, shouldProposeOpening, openingDiscrepancy, markAlreadyBooked, openingProposalCopy, periodMonthLabel, resolveAdoptedBalance, normalizeBankParse, bankTxnKey, bookedLineDirection } from "./lib/openingBalanceProposal";
+import { deriveStatementOpening, statementTieOut, statementTieOutCopy, shouldProposeOpening, openingDiscrepancy, markAlreadyBooked, openingProposalCopy, periodMonthLabel, resolveAdoptedBalance, normalizeBankParse, bankTxnKey, bookedLineDirection } from "./lib/openingBalanceProposal";
 import { ruleForVendor } from "./lib/vendorRules";   // C563 — one rule matcher
 import { splitCsvForParse, mergeParsedPieces, readInHalves } from "./lib/statementChunks";   // C562
 import { buildStatementRow, buildStatementLineRows, statementPeriod, filterLiveExceptions } from "./lib/bankStatements";
@@ -2391,6 +2391,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
 
     // 3) Write opening_balances rows for the NEW entry (natural balance, linked to the JE).
     let openingRowsSaved = true;
+    let openingRowsRefused = false;   // C835 — refused by the database's permissions: pressing Save again cannot help
     try {
       const rows = [];
       for (const [code, val] of Object.entries(merged)) {
@@ -2418,6 +2419,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       console.error("[opening] rows upsert:", e?.message || e);
       openingRowsSaved = false;
       logAudit("opening_rows_save_failed", "Starting balances were recorded in the books, but this screen's copy of them could not be saved", null, { je: String(jeId), error: String(e?.message || e).slice(0, 200) });
+      openingRowsRefused = /row-level security|permission denied/i.test(String(e?.message || ""));
     }
 
     // 4) NOW supersede the OLD opening entry(ies) — everything except the one just posted.
@@ -2453,6 +2455,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
     logAudit("opening_balances_posted", `Opening balances posted as of ${cutoff} (${lines.length} lines)`, null, { cutoff, je: jeId ? String(jeId) : null });
     try { await loadAllData(); } catch {}
     setOpeningBalBalances({});   // the grid goes back to showing the record, not what was typed
+    if (!openingRowsSaved && openingRowsRefused) { showNotification("Your starting balance is in your books, but this sign-in isn't allowed to save this company's starting-balances record, so this screen may still look unfinished. The company's owner can press Save to finish it.", "error"); return true; }
     if (!openingRowsSaved) { showNotification("Your starting balances are saved in your books, but this screen couldn't update its own copy — the figures shown here may be the previous ones. Press Save again in a moment.", "error"); return true; }
     showNotification(`Opening balances posted as of ${cutoff} ✓`);
     return true;
@@ -7508,6 +7511,36 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
   // Stores the statement FILE in the doc library (document_type 'bank_statement') and links it.
   // Returns { statementId, lineIds } (lineIds aligned to `lines` order) so the caller can stamp
   // the in-memory rows and the booking flow can advance their status.
+  // ★ C835 — A STATEMENT THAT DOESN'T ADD UP IS SAID OUT LOUD. Its starting balance plus its lines
+  // must reach its ending balance; when they don't, the month can never match the bank, and before
+  // this nobody was told why. A durable note (Team queue + the owner's "one thing noted"), a bell
+  // notification in plain words, an audit row. A statement for the same account and period that
+  // DOES add up settles the note. Never throws: the statement still gets read either way.
+  const noteStatementTie = async ({ tie, tieCopy, accountCode, accountName, fileName }) => {
+    try {
+      if (!tie || !tie.checkable || !currentCompany?.id || !accountCode || !tie.periodStart) return;
+      if (tie.ok) {
+        const ids = statementTieNotesSettledBy({ rows: anomalyRowsRef.current, accountCode, periodStart: tie.periodStart }).map(r => r.id).filter(Boolean);
+        if (!ids.length) return;
+        const { data, error } = await supabase.from("anomalies")
+          .update({ status: "resolved", resolution: "auto", resolved_at: new Date().toISOString() })
+          .in("id", ids).eq("company_id", currentCompany.id).select("id");
+        if (error || !data || !data.length) { console.error("[statement tie] note not settled:", error?.message || "no rows updated"); return; }
+        logAudit("statement_tie_settled", `A statement for ${accountName || accountCode} starting ${tie.periodStart} now adds up — note cleared`, null, { anomaly_ids: ids });
+        await loadAnomalies(currentCompany.id);
+        return;
+      }
+      const note = statementTieAnomaly({ companyId: currentCompany.id, accountCode, accountName, periodStart: tie.periodStart, detail: tieCopy });
+      if (note) {
+        const { error } = await supabase.from("anomalies").upsert(note, { onConflict: "company_id,fingerprint", ignoreDuplicates: true });
+        if (error) console.error("[statement tie] note not saved:", error.message);
+        else await loadAnomalies(currentCompany.id);
+      }
+      logAudit("statement_doesnt_add_up", tieCopy, null, { accountCode, periodStart: tie.periodStart, opening: tie.opening, ending: tie.ending, lines_move: tie.linesMove, gap: tie.gap, line_count: tie.lineCount, file: fileName });
+      try { createNotification?.({ type: "reconciliation", title: "A statement doesn't add up", description: tieCopy, link_view: "home" }); } catch {}
+    } catch (e) { console.warn("[statement tie] skipped:", e?.message || e); }
+  };
+
   const persistBankStatement = async ({ account, file, rawTxns, lines, statedOpening, statedPeriodStart, statedPeriodEnd }) => {
     if (!currentCompany?.id) return { statementId: null, lineIds: [] };
     try {
@@ -7941,6 +7974,10 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         const cashCode = (account && account.gl_code) || rc("cash");
         const acctName = (account && account.name) || "checking";
         const der = deriveStatementOpening({ transactions: rawTxns, statedOpening, statedPeriodStart, liability: isCardAccount(account) });
+        // C835 — does the statement add up? (a connected bank's lines carry no printed balances to check)
+        const tie = feed ? { checkable: false, ok: true } : statementTieOut({ transactions: rawTxns, statedOpening, statedPeriodStart, liability: isCardAccount(account) });
+        const tieCopy = statementTieOutCopy(tie, { accountName: acctName });
+        await noteStatementTie({ tie, tieCopy, accountCode: cashCode, accountName: acctName, fileName: file?.name || null });
         if (der.ok) {
           const obRow = (openingBalances || []).find(b => String(b.account_code) === String(cashCode) && b.posted);
           const recorded = obRow ? Number(obRow.balance) : null;
@@ -7948,7 +7985,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
           const live = (invoicesRef.current || []).filter(i => i && i.status !== "voided" && i.status !== "deleted" && !i.deleted_at && i.source !== "opening_balance");
           const earliestBookedDate = live.reduce((min, i) => (min == null || String(i.date) < min ? String(i.date) : min), null);
           if (!hasOpeningForAccount && shouldProposeOpening({ hasOpeningForAccount, earliestBookedDate, periodStart: der.periodStart })) {
-            setPendingOpeningProposal({ openingBalance: der.openingBalance, endingBalance: der.endingBalance, periodStart: der.periodStart, accountCode: cashCode, accountId: (account && account.id) || null, accountName: acctName, mismatch: der.mismatch, stated: der.stated, derived: der.derived });
+            setPendingOpeningProposal({ openingBalance: der.openingBalance, endingBalance: der.endingBalance, periodStart: der.periodStart, accountCode: cashCode, accountId: (account && account.id) || null, accountName: acctName, mismatch: der.mismatch, stated: der.stated, derived: der.derived, tieCopy });
             setOpeningDiscrepancyFlag(null);
           } else if (hasOpeningForAccount) {
             // Compare the statement's stated opening against GL CASH AT PERIOD START (the balance

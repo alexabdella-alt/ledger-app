@@ -246,6 +246,9 @@ export function openHighAnomaliesInPeriod(rows = [], period, invoices = []) {
 export const IMPERATIVE_ANOMALY_TYPES = new Set([
   // Resolved when the opening balance is corrected or a reconciliation covers the period.
   "opening_discrepancy",
+  // C835 — resolved when a statement for the same account and period is read and adds up
+  // (statementTieNotesSettledBy), or a reviewer dismisses it.
+  "statement_doesnt_add_up",
 ]);
 
 // ── THE OPENING-BALANCE DISCREPANCY, AS A DURABLE NOTE ───────────────────────
@@ -286,6 +289,34 @@ export function openingNotesSettledBy({ rows = [], accountCode, throughDate } = 
     // Only periods at or before what the reconciliation covered. A later period's opening is
     // a question this reconciliation did not answer.
     String(r.fingerprint || "").split(":")[2] <= String(throughDate));
+}
+
+// ── C835 — A STATEMENT THAT DOESN'T ADD UP, AS A DURABLE NOTE ────────────────
+// Its starting balance plus its lines don't reach its ending balance (statementTieOut). Like the
+// opening discrepancy, no re-run over the ledger can re-detect it — the statement's printed
+// figures are not in the ledger — so it is imperative, with its own way out below.
+// Fingerprint = account + period start: re-uploading the same statement doesn't stack notes.
+// MEDIUM: the books aren't wrong because of it, but the month can't be matched to the bank.
+// `detail` is the owner's sentence, built from the tie-out by the caller.
+export function statementTieAnomaly({ companyId, accountCode, accountName, periodStart, detail }) {
+  if (!companyId || !accountCode || !periodStart || !detail) return null;
+  return {
+    company_id: companyId,
+    type: "statement_doesnt_add_up",
+    severity: "medium",
+    status: "open",
+    fingerprint: `statement_tie:${accountCode}:${periodStart}`,
+    title: `A statement doesn't add up — ${accountName || accountCode}`,
+    detail,
+    entity_refs: [],
+  };
+}
+
+// The open notes a statement that DOES add up settles: same account, same period start.
+export function statementTieNotesSettledBy({ rows = [], accountCode, periodStart } = {}) {
+  if (!accountCode || !periodStart) return [];
+  const fp = `statement_tie:${accountCode}:${periodStart}`;
+  return (rows || []).filter((r) => r && r.status === "open" && r.type === "statement_doesnt_add_up" && r.fingerprint === fp);
 }
 
 export function reconcileAnomalies({ detected = [], rows = [] } = {}) {
