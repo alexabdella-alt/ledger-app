@@ -69,3 +69,24 @@ export function bankFallbackFor(grid = {}, bankAccounts = [], { hasSavedOpening 
   }
   return merged;
 }
+
+// ★ C836 — THE STARTING POSITION READ FROM THE BOOKS WHEN ITS RECORD ROWS ARE MISSING.
+// The `opening_balances` rows are a copy of the opening ENTRY, written in a second step. When that
+// step was refused (Support Mode before migration 111) the entry was in the books and no row said
+// so — and this screen, the start-date lock and the bank pre-fill all read the rows. It offered
+// "Save starting balances" over a company that had one, pre-filled cash with the bank's END-of-
+// statement balance, and one press would have replaced day one with the last day (§9: the GL wins
+// over the copy). Rows built here carry no `id`: they cannot be targeted by a write, only read.
+export function openingRowsFromEntry(entry) {
+  if (!entry || !Array.isArray(entry.journal_entry_lines)) return [];
+  const byCode = new Map();
+  for (const l of entry.journal_entry_lines) {
+    const a = l?.accounts; const code = a?.code; if (code == null) continue;
+    const isAsset = a.category ? a.category === "Assets" : String(code).startsWith("1");
+    const natural = isAsset ? (num(l.debit) - num(l.credit)) : (num(l.credit) - num(l.debit));
+    const prev = byCode.get(String(code));
+    byCode.set(String(code), { id: null, account_code: String(code), account_name: a.name || "", balance: Math.round(((prev?.balance || 0) + natural) * 100) / 100,
+      as_of_date: entry.entry_date || null, journal_entry_id: entry.id || null, posted: true, fromLedger: true });
+  }
+  return [...byCode.values()].filter(r => Math.abs(r.balance) >= 0.005);
+}

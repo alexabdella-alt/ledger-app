@@ -35,6 +35,9 @@ export function reportRangeBounds(range, now = new Date(), { fiscalYearEnd = "12
     case "q2": return quarter(2);
     case "q3": return quarter(3);
     case "q4": return quarter(4);
+    // ★ C836 — the two the owner reaches for that the menu lacked: the quarter we're in, and last year
+    case "thisquarter": { const into = (y * 12 + m) - (startYear * 12 + startMonth); return quarter(Math.floor(into / 3) + 1); }
+    case "lastyear": { const [ey, em] = shift(startYear - 1, startMonth, 11); return { from: first(startYear - 1, startMonth), to: lastOf(ey, em) }; }
     case "ytd": { const [ey, em] = shift(startYear, startMonth, 11); return { from: first(startYear, startMonth), to: lastOf(ey, em) }; }
     default: return null;   // "all" and unknown ranges: no bounds
   }
@@ -64,4 +67,28 @@ export function inReportRange(dateStr, range, { now = new Date(), from = null, t
   const b = reportRangeBounds(range, now, { fiscalYearEnd });
   if (!b) return true;
   return p.d >= b.from && p.d <= b.to;
+}
+
+// ★ C836 — THE PERIOD CHOICES, IN THE ORDER AN OWNER THINKS OF THEM. One row of buttons replaced two
+// date boxes beside a menu of Q1–Q4: an owner thinks "last month" or "this year", rarely "Q3", and the
+// date boxes only appear when they ask for their own dates.
+export function reportPeriodChoices(fiscalYearEnd = "12-31") {
+  const fy = String(fiscalYearEnd || "12-31") !== "12-31";
+  return [
+    ["thismonth", "This month"], ["lastmonth", "Last month"], ["thisquarter", "This quarter"],
+    ["ytd", fy ? "This fiscal year" : "This year"], ["lastyear", fy ? "Last fiscal year" : "Last year"],
+    ["all", "All time"], ["custom", "Pick dates"],
+  ];
+}
+
+// ★ C836 — A PERIOD WITH NOTHING IN IT, WHEN THE BOOKS HAVE ENTRIES ELSEWHERE. A company whose first
+// statement is from 2019 opened Reports on "this year" and read "nothing has been recorded yet" over
+// 46 entries. Read from the live entries' own dates, so it names exactly the span that exists.
+const longDate = (d) => { const p = ymd(d); if (!p) return String(d || ""); return new Date(p.y, p.m - 1, Number(p.d.slice(8, 10))).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); };
+export function emptyPeriodOffer({ inRangeCount = 0, liveDates = [] } = {}) {
+  if (inRangeCount > 0) return null;
+  const ds = (liveDates || []).map((d) => ymd(d)?.d).filter(Boolean).sort();
+  if (!ds.length) return null;
+  const from = ds[0], to = ds[ds.length - 1];
+  return { from, to, text: `Your books have entries from ${longDate(from)} to ${longDate(to)}.`, button: "Show that period" };
 }

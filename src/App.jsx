@@ -111,7 +111,7 @@ import { aiJson, aiTextOf, isCutOff } from "./lib/aiJson";
 import { buildDeferredRevenueReceiptEntry, buildArInvoiceEntry } from "./lib/revenueEntries";
 import { buildPrepaidCapitalizeEntry, buildPrepaidSchedule } from "./lib/prepaid";
 import { detectFileType, TYPE_LABEL, planUniversalSpreadsheetRoute, classifyDocReply } from "./lib/fileDetect";
-import { bankFallbackFor } from "./lib/openingGrid";
+import { bankFallbackFor, openingRowsFromEntry } from "./lib/openingGrid";
 import { chatContactPatch } from "./lib/chatContactPatch";
 import { mergeCategorized } from "./lib/categorizedMerge";
 import { nextRecurringDate } from "./lib/recurringSchedule";
@@ -1672,11 +1672,27 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       try {
         const { data: obRows } = obRes;
         if (Array.isArray(obRows)) {
-          setOpeningBalances(obRows.map(r => ({
+          const obMapped = obRows.map(r => ({
             id: r.id, account_code: r.accounts?.code, account_name: r.accounts?.name,
             balance: Number(r.balance) || 0, as_of_date: r.as_of_date,
             journal_entry_id: r.journal_entry_id, posted: !!r.posted,
-          })));
+          }));
+          // ★ C836 — no record rows: read the starting position from the posted opening ENTRY
+          // (see openingRowsFromEntry). Without this, a company whose rows were refused looked
+          // like it had never started, and Save would have posted the bank's month-end balance.
+          setOpeningBalances(obMapped);
+          // Not awaited: it runs only when the rows are missing, and must not hold up the load.
+          if (!obMapped.length) {
+            supabase.from("journal_entries")
+              .select("id, entry_date, journal_entry_lines(debit, credit, accounts(code, name, category))")
+              .eq("company_id", cid).eq("source", "opening_balance").eq("status", "posted").is("deleted_at", null)
+              .order("created_at", { ascending: false }).limit(1)
+              .then(({ data: oj, error: ojErr }) => {
+                if (ojErr) { console.warn("[opening_balances] ledger fallback:", ojErr.message); return; }
+                const fromLedger = openingRowsFromEntry(oj?.[0]);
+                if (fromLedger.length && stillOn(cid)) setOpeningBalances(prev => (prev && prev.length ? prev : fromLedger));
+              }, (e) => console.warn("[opening_balances] ledger fallback skipped:", e?.message || e));
+          }
         }
       } catch (e) { console.warn("[opening_balances] load skipped:", e?.message || e); }
 

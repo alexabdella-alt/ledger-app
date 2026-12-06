@@ -14,7 +14,7 @@ import { pill } from "../../lib/ui";
 import { reconBooksSet, cashLegSigned } from "../../lib/reconcile";
 import { applyAlias } from "../../lib/vendorAlias";
 import { reportNavBack } from "../../lib/reportNav";
-import { inReportRange, reportRangeDates } from "../../lib/reportRange";
+import { inReportRange, reportRangeDates, reportPeriodChoices, emptyPeriodOffer } from "../../lib/reportRange";
 import { activeSignedPeriods } from "../../lib/signoff";
 import { plainPeriodSummary } from "../../lib/plainSummary";
 import { vendorCreep, vendorCreepCopy } from "../../lib/vendorCreep";
@@ -56,7 +56,7 @@ export default function ReportsView() {
   React.useEffect(() => {
     if (!companyDataLoaded) return;
     const { from, to } = currentPeriodRange("fy", { fiscalYearEnd: companySettings?.fiscalYearEnd || "12-31", cutoffDate });
-    setReportDateFrom(from); setReportDateTo(to); setReportRange("custom");
+    setReportDateFrom(from); setReportDateTo(to); setReportRange("ytd");   // C836 — "This year", a chosen period, not two date boxes
   }, [companyDataLoaded]);   // eslint-disable-line react-hooks/exhaustive-deps -- once per company load
             // Date filter helper
             // C440 — decided on the date STRING (see lib/reportRange.js): `new Date("2026-09-01")`
@@ -153,7 +153,7 @@ export default function ReportsView() {
             const projectRows = Object.values(byProject).sort((a,b)=>b.expenses-a.expenses);
 
             const fmt = fmtSignedMoney;   // C494 — the totals on this screen are leg-signed (C489–C491); a net credit must show its sign
-            const rangeLabels = { all:"All Time", thismonth:"This Month", lastmonth:"Last Month", q1:"Q1", q2:"Q2", q3:"Q3", q4:"Q4", ytd: fyEnd === "12-31" ? "Year to Date" : "Fiscal year to date", custom: reportDateFrom && reportDateTo ? `${fmtDate(reportDateFrom)} → ${fmtDate(reportDateTo)}` : "Custom Range" };   // C707 — dates as dates
+            const rangeLabels = { all:"All Time", thismonth:"This Month", lastmonth:"Last Month", thisquarter:"This Quarter", lastyear: fyEnd === "12-31" ? "Last Year" : "Last Fiscal Year", q1:"Q1", q2:"Q2", q3:"Q3", q4:"Q4", ytd: fyEnd === "12-31" ? "Year to Date" : "Fiscal year to date", custom: reportDateFrom && reportDateTo ? `${fmtDate(reportDateFrom)} → ${fmtDate(reportDateTo)}` : "Custom Range" };   // C707 — dates as dates
             // Friendly report name for the transaction detail back button.
             const reportName = { pl:"Profit & loss", balance:"Balance sheet", trial:"Trial balance", araging:"Unpaid invoices", apaging:"Unpaid bills", kpis:"Key numbers", vendor:"Spending by vendor", gl:"Spending by category", cashflow:"Cash flow", project:"Profit by project", monthly:"Monthly summary" }[reportType] || "Reports";   // C800 — the tabs' own names
             // Back from a drilled transaction returns to the line-item LIST it came from (the
@@ -263,6 +263,12 @@ export default function ReportsView() {
                       ? "Loading your figures…"   // C429 — not "you brought in $0.00" over a ledger that has not arrived
                       : plainPeriodSummary({ rangeInvoices: filtered, allInvoices: invoices, rangeLabel: rangeLabels[reportRange] || "this period",
                       arCode: getAccountByRole?.("accounts_receivable")?.code || null, apCode: getAccountByRole?.("accounts_payable")?.code || null }).text}
+                    {/* ★ C836 — an empty period over books that have entries elsewhere says where they are, one click away */}
+                    {companyDataLoaded && (() => { const o = emptyPeriodOffer({ inRangeCount: filtered.filter(isLiveEntry).length, liveDates: (invoices || []).filter(isLiveEntry).map(i => i.date) }); return o && (
+                      <div data-empty-period-offer style={{ display:"flex", alignItems:"center", gap:12, flexWrap:"wrap", marginTop:8 }}>
+                        <span style={{ color:"var(--sc-text-2)" }}>{o.text}</span>
+                        <button onClick={()=>{ setReportDateFrom(o.from); setReportDateTo(o.to); setReportRange("custom"); }} style={{ background:"var(--sc-gold)", border:"none", color:"var(--sc-on-accent)", borderRadius:8, padding:"6px 14px", fontSize:13, fontWeight:600, cursor:"pointer" }}>{o.button}</button>
+                      </div>); })()}
                   </div>
                 </div>
 
@@ -276,18 +282,25 @@ export default function ReportsView() {
                   {/* C640 — the owner's other reports, one click away */}
                   <button data-more-reports onClick={()=>setMoreReports(m=>!m)} style={{ background:"none", border:"none", color:"var(--sc-gold)", fontSize:13, fontWeight:600, cursor:"pointer", padding:"6px 4px" }}>{moreReports ? "Fewer reports ▴" : "More reports ▾"}</button>
                   </div>
-                  <div style={{ flex:1 }} />
+                </div>
+                {/* ★ C836 — THE PERIOD IS ONE ROW OF PLAIN CHOICES. It was two date boxes beside a menu
+                    (This Month … Q1–Q4 … Custom Range) that opened on the date boxes; the boxes now
+                    appear only for "Pick dates", already holding the period that was showing. */}
+                <div data-report-period className="sc-reportctl" style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center", marginTop:-12, marginBottom:24 }}>
+                  <span style={{ fontSize:12, color:"var(--sc-text-2)", marginRight:2 }}>Period</span>
                   <div className="sc-reportdates" style={{ display:"contents" }}>
-                  {/* Date range — custom inputs always visible, preset buttons for quick selection */}
-                  {/* C640 — an owner picks a period from the menu; the two date boxes appear for "Custom" (the accountant always has them). */}
+                  {reportPeriodChoices(fyEnd).map(([v, l]) => (
+                    <button key={v} data-period={v} onClick={()=>{
+                      const d = v === "custom" ? reportRangeDates(reportRange, new Date(), { fiscalYearEnd: fyEnd }) : reportRangeDates(v, new Date(), { fiscalYearEnd: fyEnd });
+                      if (d && (d.from || d.to)) { setReportDateFrom(d.from); setReportDateTo(d.to); }
+                      setReportRange(v);
+                    }} style={{ ...pill(reportRange === v), padding:"5px 12px", fontSize:12.5 }}>{l}</button>
+                  ))}
                   {reportRange === "custom" && <>
-                  <input type="date" value={reportDateFrom} onChange={e=>{ setReportDateFrom(e.target.value); setReportRange("custom"); }} style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", borderRadius:8, padding:"7px 10px", color:"var(--sc-text)", fontSize:13, outline:"none" }} />
+                  <input type="date" aria-label="From" value={reportDateFrom} onChange={e=>{ setReportDateFrom(e.target.value); setReportRange("custom"); }} style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", borderRadius:8, padding:"5px 10px", color:"var(--sc-text)", fontSize:13, outline:"none", marginLeft:4 }} />
                   <span style={{ color:"var(--sc-text-2)", fontSize:13 }}>to</span>
-                  <input type="date" value={reportDateTo} onChange={e=>{ setReportDateTo(e.target.value); setReportRange("custom"); }} style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", borderRadius:8, padding:"7px 10px", color:"var(--sc-text)", fontSize:13, outline:"none" }} />
+                  <input type="date" aria-label="To" value={reportDateTo} onChange={e=>{ setReportDateTo(e.target.value); setReportRange("custom"); }} style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", borderRadius:8, padding:"5px 10px", color:"var(--sc-text)", fontSize:13, outline:"none" }} />
                   </>}
-                  <select value={reportRange} onChange={e=>{ setReportRange(e.target.value); const d = reportRangeDates(e.target.value, new Date(), { fiscalYearEnd: fyEnd }); if (d) { setReportDateFrom(d.from); setReportDateTo(d.to); } }} style={{ background:"var(--sc-surface)", border:"1px solid var(--sc-border-2)", borderRadius:8, padding:"8px 12px", color:"var(--sc-text)", fontSize:13, outline:"none", cursor:"pointer" }}>
-                    {Object.entries(rangeLabels).map(([v,l])=><option key={v} value={v}>{l}</option>)}
-                  </select>
                   </div>
                 </div>
                 {REPORT_GUIDE[reportType] && <div data-report-guide style={{ fontSize:13, color:"var(--sc-text-2)", marginTop:-12, marginBottom:16 }}>{REPORT_GUIDE[reportType]}</div>}
