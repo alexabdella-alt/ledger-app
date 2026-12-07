@@ -1,9 +1,9 @@
 // ═════════════════════════════════════════════════════════════════════════════
 // C782 — BANK AND CARD CONNECTIONS (Plaid): THE PURE PART OF THE SERVER.
 //
-// Used by the `bank-feed` edge function and tested in vitest. READ-ONLY by construction: the only
-// product ever requested is "transactions", which can read transactions and balances and nothing
-// else — it cannot move money.
+// Used by the `bank-feed` edge function and tested in vitest. READ-ONLY by construction: the products
+// requested are "transactions" (transactions and balances) and, with consent, "liabilities" (a card's
+// last statement balance and date — C840). Neither can move money.
 //
 // Plaid's sign convention is the opposite of a statement's: a POSITIVE Plaid amount is money LEAVING
 // the account (a purchase on a card, a debit on checking), a negative one money arriving. Every row
@@ -29,7 +29,12 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 // The link-token request. A new connection asks for "transactions" only; an existing one that needs
 // the owner to sign in again opens in update mode (its access token, no products).
-export function linkTokenBody({ clientUserId, accessToken = null, daysRequested = DAYS_REQUESTED, redirectUri = null } = {}) {
+// ★ C840 — `statements: true` also asks the owner's consent for "liabilities" (read-only: a card's last
+// statement balance and date), as ADDITIONAL CONSENT — Plaid bills it only once /liabilities/get is
+// called, which the sync does only for a connection that holds a card. In update mode the same field is
+// how an existing connection gives that consent (no `products` there, per Plaid).
+export const STATEMENT_PRODUCT = "liabilities";
+export function linkTokenBody({ clientUserId, accessToken = null, daysRequested = DAYS_REQUESTED, redirectUri = null, statements = false } = {}) {
   const b = {
     client_name: "Shadow CFO",
     language: "en",
@@ -38,8 +43,67 @@ export function linkTokenBody({ clientUserId, accessToken = null, daysRequested 
   };
   if (accessToken) b.access_token = accessToken;
   else { b.products = ["transactions"]; b.transactions = { days_requested: daysRequested }; }
+  if (statements) b.additional_consented_products = [STATEMENT_PRODUCT];
   if (redirectUri) b.redirect_uri = redirectUri;
   return b;
+}
+
+// ★ C840 — A CARD'S LAST STATEMENT, AS THE CARD COMPANY REPORTS IT (Plaid /liabilities/get →
+// liabilities.credit[], one object per card with its own account_id). Positive = owed, the same
+// convention as a card's balance. Pure.
+export function cardStatementsFrom(resp = {}) {
+  const out = new Map();
+  for (const c of ((resp && resp.liabilities && resp.liabilities.credit) || [])) {
+    if (!c || !c.account_id) continue;
+    const bal = c.last_statement_balance;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(c.last_statement_issue_date || "")) ? String(c.last_statement_issue_date) : null;
+    if (bal == null || !Number.isFinite(Number(bal)) || !date) continue;
+    out.set(String(c.account_id), { statement_balance: round2(bal), statement_date: date });
+  }
+  return out;
+}
+
+// Why the card company's statement couldn't be read, in one word the app understands. A consent
+// refusal is the only one the owner can fix (one tap, update mode); the rest are said, not asked.
+const STATEMENT_CONSENT_CODES = new Set(["ADDITIONAL_CONSENT_REQUIRED", "INVALID_PRODUCT", "PRODUCTS_NOT_SUPPORTED_BY_ITEM", "ACCESS_NOT_GRANTED"]);
+const STATEMENT_UNSUPPORTED_CODES = new Set(["PRODUCTS_NOT_SUPPORTED", "NO_LIABILITY_ACCOUNTS", "INSTITUTION_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED"]);
+export function statementStatusFromPlaidError(err = {}) {
+  const code = String((err && err.error_code) || "");
+  if (STATEMENT_CONSENT_CODES.has(code)) return "needs_consent";
+  if (STATEMENT_UNSUPPORTED_CODES.has(code)) return "unsupported";
+  if (code === "PRODUCT_NOT_READY") return "not_ready";
+  return "error";
+}
+
+// Plaid refreshes a card's statement about once a day; reading it more often only costs time. Due when the
+// connection holds a card whose statement was never read, or was read 20+ hours ago. Pure.
+export const STATEMENT_READ_EVERY_MS = 20 * 60 * 60 * 1000;
+export function statementReadDue(accounts = [], now = Date.now()) {
+  return (accounts || []).filter((a) => a && a.kind === "credit_card").some((a) => {
+    const t = Date.parse(a.statement_checked_at || a.statement_at || "");
+    // a card company that doesn't report statements is asked again weekly, not daily
+    const every = a.statement_status === "unsupported" ? 7 * 24 * 60 * 60 * 1000 : STATEMENT_READ_EVERY_MS;
+    return !Number.isFinite(t) || now - t >= every;
+  });
+}
+
+// After the owner signs in again (update mode, which also carries the statement consent), a card that was
+// waiting on consent is read on the very next sync rather than tomorrow. Pure.
+export function readStatementsNext(accounts = []) {
+  return (accounts || []).map((a) => (a && a.kind === "credit_card" && a.statement_status && a.statement_status !== "ok"
+    ? { ...a, statement_checked_at: null } : a));
+}
+
+// Fold what the card company said (or why it couldn't) into the stored accounts. A card keeps its last
+// known statement when this read fails — a passing error must not erase a figure already checked.
+export function withCardStatements(accounts = [], statements = new Map(), { status = null, now = new Date().toISOString() } = {}) {
+  return (accounts || []).map((a) => {
+    if (!a || a.kind !== "credit_card") return a;
+    const got = statements.get(String(a.feed_account_id));
+    if (got) return { ...a, ...got, statement_status: "ok", statement_at: now, statement_checked_at: now };
+    // Read, but this card wasn't in the answer: the card company doesn't report its statement.
+    return { ...a, statement_status: status || "unsupported", statement_checked_at: now };
+  });
 }
 
 // What kind of account this is in the app's words, or null for one we don't bring in (loans,
@@ -71,6 +135,9 @@ export function accountsFromPlaid(plaidAccounts = [], previous = [], now = new D
       balance_at: now,
       bank_account_id: old.bank_account_id || null,
       opening_given: !!old.opening_given,
+      // C840 — a card's last statement survives a balance refresh (it is read separately, and less often true)
+      ...(old.statement_date ? { statement_balance: old.statement_balance, statement_date: old.statement_date, statement_at: old.statement_at || null } : {}),
+      ...(old.statement_status ? { statement_status: old.statement_status, statement_checked_at: old.statement_checked_at || null } : {}),
     };
   });
 }

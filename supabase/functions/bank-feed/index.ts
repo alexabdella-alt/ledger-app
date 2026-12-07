@@ -1,7 +1,8 @@
 // supabase/functions/bank-feed/index.ts
 //
-// C782 — bank and card connections through Plaid, READ-ONLY (the "transactions" product only: it reads
-// transactions and balances and cannot move money). The owner signs in to their bank inside Plaid's own
+// C782 — bank and card connections through Plaid, READ-ONLY ("transactions" reads transactions and
+// balances; C840 adds "liabilities", with consent, for a card's last statement balance and date — neither
+// can move money). The owner signs in to their bank inside Plaid's own
 // window; Shadow never sees the bank password. Plaid's access token is kept ONLY here and in
 // `bank_connection_secrets` (no browser access — migration 104).
 //
@@ -24,7 +25,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { plaidBase, linkTokenBody, daysRequestedFrom, MAX_DAYS_REQUESTED, accountsFromPlaid, planSync, pullSyncPages, mustWrite, syncFailureNote, statusFromPlaidError, subscriptionLocked, WRITER_ROLES, MANAGER_ROLES } from "../_shared/bankFeedCore.js";
+import { plaidBase, linkTokenBody, daysRequestedFrom, MAX_DAYS_REQUESTED, accountsFromPlaid, cardStatementsFrom, statementStatusFromPlaidError, withCardStatements, statementReadDue, readStatementsNext, planSync, pullSyncPages, mustWrite, syncFailureNote, statusFromPlaidError, subscriptionLocked, WRITER_ROLES, MANAGER_ROLES } from "../_shared/bankFeedCore.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -100,7 +101,16 @@ serve(async (req) => {
         accessToken = found.s.access_token;
       }
       // C817 — a new connection asks for as much history as the owner chose (an existing one re-signing in asks for none)
-      const r = await plaid("/link/token/create", linkTokenBody({ clientUserId: user.id, accessToken, redirectUri: PLAID_REDIRECT_URI, ...(accessToken ? {} : { daysRequested: daysRequestedFrom(body.daysRequested) }) }));
+      const linkBody = (statements: boolean) => linkTokenBody({ clientUserId: user.id, accessToken, redirectUri: PLAID_REDIRECT_URI, statements, ...(accessToken ? {} : { daysRequested: daysRequestedFrom(body.daysRequested) }) });
+      // ★ C840 — ask consent for card statements too; if this Plaid account isn't enabled for them, a
+      // connection still opens without (the statement check is a bonus, never a reason to refuse a bank).
+      let r: { link_token: string };
+      try { r = await plaid("/link/token/create", linkBody(true)); }
+      catch (e) {
+        if (!(e instanceof PlaidError)) throw e;
+        console.error("[bank-feed] link_token with card statements refused:", e.body?.error_code || e.message, "— retrying without");
+        r = await plaid("/link/token/create", linkBody(false));
+      }
       return json(200, { linkToken: r.link_token, redirect: !!PLAID_REDIRECT_URI });
     }
 
@@ -159,7 +169,21 @@ serve(async (req) => {
           }
           if (!accounts) accounts = (await plaid("/accounts/get", { access_token: s.access_token })).accounts || [];
           mustWrite(await admin.from("bank_connection_secrets").update({ cursor, updated_at: new Date().toISOString() }).eq("connection_id", c.id), "save place");
-          mustWrite(await admin.from("bank_connections").update({ accounts: accountsFromPlaid(accounts as never[], c.accounts || []), last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }).eq("id", c.id), "save balances");
+          // ★ C840 — a card's last statement (balance + date) from the card company, read only for a connection
+          // that holds a card, at most about once a day. Never fails the sync: why it couldn't be read is stored.
+          let stored = accountsFromPlaid(accounts as never[], c.accounts || []);
+          if (statementReadDue(stored)) {
+            const cardIds = stored.filter((a: { kind: string }) => a.kind === "credit_card").map((a: { feed_account_id: string }) => a.feed_account_id);
+            try {
+              const lib = await plaid("/liabilities/get", { access_token: s.access_token, options: { account_ids: cardIds } });
+              stored = withCardStatements(stored, cardStatementsFrom(lib));
+            } catch (le) {
+              const st = le instanceof PlaidError ? statementStatusFromPlaidError(le.body) : "error";
+              console.error("[bank-feed] liabilities", c.id, le instanceof PlaidError ? le.body?.error_code : (le as Error).message);
+              stored = withCardStatements(stored, new Map(), { status: st });
+            }
+          }
+          mustWrite(await admin.from("bank_connections").update({ accounts: stored, last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }).eq("id", c.id), "save balances");
           results.push({ id: c.id, added: plan.insert.length, changed: plan.update.length, removed: plan.remove.length, removedAfterHanded });
         } catch (e) {
           const pe = e instanceof PlaidError ? e.body : null;
@@ -175,7 +199,7 @@ serve(async (req) => {
     if (action === "reconnected") {
       const found = await connectionOf(String(body.connectionId || ""));
       if (!found) return json(404, { error: "not_found" });
-      await admin.from("bank_connections").update({ status: "active", last_error: null, updated_at: new Date().toISOString() }).eq("id", found.c.id);
+      await admin.from("bank_connections").update({ status: "active", last_error: null, accounts: readStatementsNext(found.c.accounts || []), updated_at: new Date().toISOString() }).eq("id", found.c.id);   // C840
       return json(200, { ok: true });
     }
 

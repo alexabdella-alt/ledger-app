@@ -41,7 +41,8 @@ describe("★★★ a note nobody detects must survive the scan", () => {
     // Adding a type here without a resolve condition turns "it vanishes on reload" into "it
     // can never be cleared" — the opposite failure, and just as bad.
     // C835 added the statement that doesn't add up; its way out is statementTieNotesSettledBy.
-    expect([...IMPERATIVE_ANOMALY_TYPES]).toEqual(["opening_discrepancy", "statement_doesnt_add_up"]);
+    // C840 added the card statement that doesn't match; its way out is cardStatementNotesSettledBy.
+    expect([...IMPERATIVE_ANOMALY_TYPES]).toEqual(["opening_discrepancy", "statement_doesnt_add_up", "card_statement_mismatch"]);
   });
 });
 

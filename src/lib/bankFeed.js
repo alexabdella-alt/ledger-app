@@ -15,7 +15,7 @@ import { unsortedSplit } from "./unsorted.js";   // C823
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 import { bankCategoryLabel } from "./bankCategories.js";
-import { ymdLocal, fmtDate } from "./format.js";   // C829
+import { ymdLocal, fmtDate, fmtMoney } from "./format.js";   // C829; C840
 const digits = (s) => String(s || "").replace(/\D/g, "");
 
 // The company account a bank account should feed: one already set up with the same last four digits
@@ -536,6 +536,56 @@ export const TIE_OUT_COPY = {
       ? `Checked against your bank's balance since ${since}. Transactions from ${fmtDate(historyFrom)} to then came from your bank but haven't been checked against a statement.`
       : `Checked against your bank's balance since ${since}.`;
   },
+};
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ★★★ C840 — EACH CONNECTED CARD AGAINST ITS LAST MONTHLY STATEMENT. The live check above proves the books agree with
+// the card's balance TODAY; the card company's statement proves them on a closing date, every month, and covers the
+// history from before the card was connected. The arithmetic is the live check's, as of the statement's date:
+//   statement (owed) = books owed on that date − (what's still waiting, dated on or before it: money in − money out)
+// Statuses: "match" | "off" | "before_books" (the statement closed before the books start — the next one is checked)
+// | "not_started" (no starting balance) | "needs_consent" (the owner can allow it, one tap) | "unsupported" (the card
+// company doesn't share it). A card with no statement read yet gets no row. Pure.
+// ═════════════════════════════════════════════════════════════════════════════
+export function cardStatementChecks({ connections = [], bankAccounts = [], balanceAsOf = () => 0, hasOpening = () => true, cutoffDate = null, feedLines = [], heldLines = [] } = {}) {
+  const out = [];
+  for (const c of connections || []) {
+    if (!c || c.status === "disconnected") continue;
+    for (const a of c.accounts || []) {
+      if (!a || a.kind !== "credit_card" || !a.bank_account_id) continue;
+      const ba = (bankAccounts || []).find((b) => String(b.id) === String(a.bank_account_id));
+      if (!ba || !ba.gl_code) continue;
+      const base = { bankAccountId: String(ba.id), connectionId: c.id, name: feedAccountName(a, c.institution_name) };
+      if (a.statement_status === "needs_consent" || a.statement_status === "unsupported") {
+        if (!a.statement_date) { out.push({ ...base, status: a.statement_status }); continue; }
+      }
+      if (!a.statement_date || a.statement_balance == null) continue;
+      const date = String(a.statement_date);
+      const statement = r2c(a.statement_balance);
+      const row = { ...base, date, statement };
+      if (!hasOpening(String(ba.gl_code))) { out.push({ ...row, status: "not_started" }); continue; }
+      if (cutoffDate && date < String(cutoffDate)) { out.push({ ...row, status: "before_books" }); continue; }
+      const onOrBefore = (l) => /^\d{4}-\d{2}-\d{2}$/.test(String(l.date || "")) && String(l.date) <= date;
+      const waiting = r2c(
+        (feedLines || []).filter((l) => l && l.status === "new" && l.connection_id === c.id && String(l.feed_account_id) === String(a.feed_account_id) && onOrBefore(l)).reduce((s, l) => s + (Number(l.amount) || 0), 0)
+        + (heldLines || []).filter((l) => l && l.kind === "line" && !l.parked && String(l.bank_account_id) === String(ba.id) && onOrBefore(l)).reduce((s, l) => s + (Number(l.amount) || 0), 0));
+      const books = r2c(balanceAsOf(String(ba.gl_code), date));
+      const expected = r2c(books - waiting);
+      const diff = r2c(statement - expected);
+      out.push({ ...row, books, waiting, expected, diff, status: Math.abs(diff) < 0.01 ? "match" : "off" });
+    }
+  }
+  return out;
+}
+
+// The owner's words for each card's statement check — every figure read from the check (§9).
+export const CARD_STATEMENT_COPY = {
+  match: (c) => `✓ Last statement (${fmtDate(c.date)}): ${fmtMoney(c.statement)} owed — matches your books`,
+  off: (c) => `Your last statement (${fmtDate(c.date)}) says ${fmtMoney(c.statement)} owed, but your books say ${fmtMoney(c.expected)} on that date — ${fmtMoney(Math.abs(c.diff))} apart. Our team is looking into it.`,
+  beforeBooks: (c) => `Your last statement (${fmtDate(c.date)}) closed before your books start — the next one will be checked.`,
+  needsConsent: "Allow statement checks so we can compare your books with this card's monthly statement.",
+  allow: "Allow statement checks",
+  unsupported: "This card company doesn't share its monthly statement with us, so this card is checked against its live balance only.",
 };
 
 // ★ C820 — when the books show more than the bank: entries on this account with the same amount within a few days of

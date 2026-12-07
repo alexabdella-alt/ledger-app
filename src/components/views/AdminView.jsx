@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { useERP } from "../ERPContext";
 import { fmtDate , fmtSignedMoney } from "../../lib/format";
 import SecurityView from "./SecurityView";
-import { statementTieAdminRows } from "../../lib/anomalies";
+import { statementTieAdminRows, STATEMENT_NOTE_TYPES } from "../../lib/anomalies";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Platform admin panel. Private operational tool (only mounted when isPlatformAdmin).
@@ -331,7 +331,7 @@ export function StatementTieCard({ supabase, enterSupport, initial = null }) {
       try {
         const { data: anoms, error } = await supabase.from("anomalies")
           .select("id, company_id, type, status, title, detail, fingerprint, created_at")
-          .eq("type", "statement_doesnt_add_up").eq("status", "open")
+          .in("type", STATEMENT_NOTE_TYPES).eq("status", "open")   // C840 — and connected cards whose statement doesn't match
           .order("created_at", { ascending: false }).limit(200);
         if (error) throw error;
         const ids = [...new Set((anoms || []).map(a => a.company_id))];
@@ -341,11 +341,11 @@ export function StatementTieCard({ supabase, enterSupport, initial = null }) {
     })();
   }, []); // eslint-disable-line
   return (
-    <Card accent={rows && rows.length ? A.red : A.green} title="Statements that don't add up (all clients)">
+    <Card accent={rows && rows.length ? A.red : A.green} title="Statements that don't add up or don't match (all clients)">
       {rows === null ? <Loading /> : rows.length === 0 ? <Empty>No statement read since Dec 6, 2026 is off. Statements read before then weren't checked.</Empty> : (
         <div data-statement-tie-admin>
           <div style={{ padding: "12px 18px", fontSize: 13, color: "var(--sc-text-2)", borderBottom: "1px solid var(--sc-surface-2)" }}>
-            A bank's own statement always adds up, so this usually means we misread a line or a page is missing. Open the client and compare the statement with what we read. It clears itself when a statement for the same account and month adds up.
+            A bank's or card company's statement is right, so this usually means we misread a line, a page is missing, or a transaction is missing or counted twice in the books. Open the client and compare. Each row clears itself once a statement for that account adds up and matches.
           </div>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead><tr style={{ background: "var(--sc-bg)" }}><Th>Noted</Th><Th>Client</Th><Th>Account · month</Th><Th>What's off</Th><Th></Th></tr></thead>
@@ -353,7 +353,7 @@ export function StatementTieCard({ supabase, enterSupport, initial = null }) {
               <tr key={r.id} style={{ borderBottom: "1px solid var(--sc-surface-2)" }}>
                 <Td color={A.muted} mono>{r.createdAt ? fmtDate(r.createdAt) : "—"}</Td>
                 <Td color="var(--sc-text)">{r.companyName}</Td>
-                <Td>{r.account}{r.periodStart ? ` · from ${fmtDate(r.periodStart)}` : ""}</Td>
+                <Td>{r.account}{r.periodStart ? ` · ${r.dateWord || "from"} ${fmtDate(r.periodStart)}` : ""}</Td>
                 <td style={{ padding: "10px 14px", fontSize: 12, color: "var(--sc-text-2)" }}>{r.detail}</td>
                 <Td><button onClick={() => enterSupport({ id: r.companyId, name: r.companyName })} style={btn("var(--sc-warning)", "var(--sc-surface)")}>Open in Support</button></Td>
               </tr>

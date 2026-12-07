@@ -1,7 +1,7 @@
 import React from "react";
 import { useERP } from "./ERPContext";
 import { fmtMoney } from "../lib/format";
-import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY, fromChoices, FROM_COPY, BANK_DAYS_DEFAULT, qboThroughDate, tieOutLean, possibleDoubles, TIE_OUT_COPY } from "../lib/bankFeed";
+import { BANK_FEED_COPY, homeBankGroups, syncProgressView, SYNC_PROGRESS_COPY, fromChoices, FROM_COPY, BANK_DAYS_DEFAULT, qboThroughDate, tieOutLean, possibleDoubles, TIE_OUT_COPY, CARD_STATEMENT_COPY } from "../lib/bankFeed";
 import { fmtDate } from "../lib/format";
 import { todayLocal } from "../lib/format";
 import { agoText, lastSyncedAt, bankFeedStatus, HOME_SYNC_COPY } from "../lib/questionStack";
@@ -83,7 +83,7 @@ const TONE = {
 };
 
 export default function HomeBankSync() {
-  const { bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked, cutoffDate, bankFeedMaxDays, invoices, bankTie, bankAccounts } = useERP();
+  const { cardChecks, bankConnections, bankFeedConfigured, bankFeedBusy, checkBankFeed, connectBank, reconnectBank, syncBankFeeds, bankSyncProgress, dismissBankSyncProgress, isViewer, isOwner, isAdmin, trialLocked, cutoffDate, bankFeedMaxDays, invoices, bankTie, bankAccounts } = useERP();
   const [doublesOpen, setDoublesOpen] = React.useState(null);   // C820 — which account's possible doubles are shown
   // C817 — how far back to bring transactions in; C818 — never before the books' start, and from where QuickBooks stops
   const qboThrough = React.useMemo(() => qboThroughDate(invoices || []), [invoices]);
@@ -184,7 +184,21 @@ export default function HomeBankSync() {
             // ★★★ C820 — does this account agree with the bank? (books + what's still waiting = the bank's balance)
             const acc = g.accounts[i];
             const t = (bankTie || []).find((x) => acc.bankAccountId && x.bankAccountId === acc.bankAccountId);
-            if (!t) return [row];
+            // ★★★ C840 — and a card against its last monthly statement
+            const cs = (cardChecks || []).find((x) => acc.bankAccountId && x.bankAccountId === acc.bankAccountId);
+            const csLine = cs && (
+              <div key={`${acc.key}-stmt`} data-card-statement={cs.status} style={{ margin: "-2px 0 6px 65px", fontSize: 12, lineHeight: 1.5 }}>
+                {cs.status === "match" && <span style={{ color: "var(--sc-success)" }}>{CARD_STATEMENT_COPY.match(cs)}</span>}
+                {cs.status === "off" && <span style={{ color: "var(--sc-warning)" }}>{CARD_STATEMENT_COPY.off(cs)}</span>}
+                {cs.status === "before_books" && <span style={{ color: "var(--sc-text-mut)" }}>{CARD_STATEMENT_COPY.beforeBooks(cs)}</span>}
+                {cs.status === "unsupported" && <span style={{ color: "var(--sc-text-mut)" }}>{CARD_STATEMENT_COPY.unsupported}</span>}
+                {cs.status === "needs_consent" && (<>
+                  <div style={{ color: "var(--sc-text-2)" }}>{CARD_STATEMENT_COPY.needsConsent}</div>
+                  {canManage && <button data-card-statement-allow onClick={() => reconnectBank(cs.connectionId)} disabled={busy} style={{ background: "none", border: "none", padding: 0, marginTop: 2, color: "var(--sc-gold)", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>{CARD_STATEMENT_COPY.allow}</button>}
+                </>)}
+              </div>
+            );
+            if (!t) return csLine ? [row, csLine] : [row];
             const lean = tieOutLean(t);
             const gl = (bankAccounts || []).find((b) => String(b.id) === t.bankAccountId)?.gl_code;
             const doubles = lean === "more" && doublesOpen === t.bankAccountId ? possibleDoubles(invoices || [], gl) : [];
@@ -204,7 +218,7 @@ export default function HomeBankSync() {
                   ))}
                 </>)}
               </div>
-            )];
+            ), ...(csLine ? [csLine] : [])];
           })}
         </div>
       ))}

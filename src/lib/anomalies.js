@@ -249,6 +249,9 @@ export const IMPERATIVE_ANOMALY_TYPES = new Set([
   // C835 — resolved when a statement for the same account and period is read and adds up
   // (statementTieNotesSettledBy), or a reviewer dismisses it.
   "statement_doesnt_add_up",
+  // C840 — resolved when that card's statement (or a later one) matches the books (cardStatementNotesSettledBy),
+  // or a reviewer dismisses it.
+  "card_statement_mismatch",
 ]);
 
 // ── THE OPENING-BALANCE DISCREPANCY, AS A DURABLE NOTE ───────────────────────
@@ -338,11 +341,13 @@ export function statementTieAlertEvent({ companyId, accountCode, periodStart } =
   };
 }
 
-// C839 — the Admin list: every client's open "doesn't add up" note, newest first, in words.
+// C839 — the Admin list: every client's open "doesn't add up" note, newest first, in words. C840 — and every
+// connected card whose statement doesn't match the books.
+export const STATEMENT_NOTE_TYPES = ["statement_doesnt_add_up", "card_statement_mismatch"];
 export function statementTieAdminRows(anomalies = [], companies = []) {
   const names = new Map((companies || []).map((c) => [String(c.id), c.name]));
   return (anomalies || [])
-    .filter((a) => a && a.type === "statement_doesnt_add_up" && a.status === "open")
+    .filter((a) => a && STATEMENT_NOTE_TYPES.includes(a.type) && a.status === "open")
     .map((a) => {
       const [, code, period] = String(a.fingerprint || "").split(":");
       const title = String(a.title || "");
@@ -350,10 +355,48 @@ export function statementTieAdminRows(anomalies = [], companies = []) {
       return {
         id: a.id, companyId: a.company_id, companyName: names.get(String(a.company_id)) || "Unknown company",
         account: dash >= 0 ? title.slice(dash + 3) : (code || ""), periodStart: period || null,
+        dateWord: a.type === "card_statement_mismatch" ? "closed" : "from",   // C840 — a card's date is its statement's closing day
         detail: a.detail || "", createdAt: a.created_at || null,
       };
     })
     .sort((x, y) => String(y.createdAt || "").localeCompare(String(x.createdAt || "")));
+}
+
+// ── C840 — A CONNECTED CARD WHOSE STATEMENT DOESN'T MATCH THE BOOKS, AS A DURABLE NOTE ──
+// Fingerprint = card + statement date: the same statement re-read doesn't stack notes; a new month's is new.
+// MEDIUM, like a statement that doesn't add up: worth a look, not a block. `detail` is the owner's sentence.
+export function cardStatementAnomaly({ companyId, check, detail }) {
+  if (!companyId || !check || check.status !== "off" || !check.bankAccountId || !check.date || !detail) return null;
+  return {
+    company_id: companyId,
+    type: "card_statement_mismatch",
+    severity: "medium",
+    status: "open",
+    fingerprint: `card_statement:${check.bankAccountId}:${check.date}`,
+    title: `A card statement doesn't match the books — ${check.name || "card"}`,
+    detail,
+    entity_refs: [],
+  };
+}
+// A card statement that MATCHES settles that card's open notes for it and every earlier statement: the books are
+// cumulative, so agreeing on a later closing date means the earlier gap was corrected (or was only timing).
+export function cardStatementNotesSettledBy({ rows = [], check } = {}) {
+  if (!check || check.status !== "match" || !check.bankAccountId || !check.date) return [];
+  const prefix = `card_statement:${check.bankAccountId}:`;
+  return (rows || []).filter((r) => r && r.status === "open" && r.type === "card_statement_mismatch"
+    && String(r.fingerprint || "").startsWith(prefix) && String(r.fingerprint).slice(prefix.length) <= String(check.date));
+}
+export function cardStatementAlertEvent({ companyId, bankAccountId, date } = {}) {
+  if (!companyId || !bankAccountId || !date) return null;
+  return {
+    message: "card_statement_mismatch",
+    options: {
+      level: "warning",
+      fingerprint: ["card_statement_mismatch", String(companyId), String(bankAccountId), String(date)],
+      tags: { alert: "card_statement_mismatch", kind: "card_statement_mismatch" },
+      extra: { company_id: String(companyId), bank_account_id: String(bankAccountId), statement_date: String(date) },
+    },
+  };
 }
 
 export function reconcileAnomalies({ detected = [], rows = [] } = {}) {

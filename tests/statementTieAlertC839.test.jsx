@@ -57,11 +57,11 @@ describe("C839 — the operator hears about a statement that doesn't add up", ()
   it("★ renders on Operations → Problems, first, with a way into the client", () => {
     const rows = statementTieAdminRows([{ ...statementTieAnomaly({ companyId: "c1", accountCode: "1000", accountName: "Primary Checking", periodStart: "2019-06-28", detail: "off by $777.33" }), id: "a1", created_at: "2026-12-06T18:00:00Z" }], [{ id: "c1", name: "EazyRepair" }]);
     const h = renderToStaticMarkup(<StatementTieCard enterSupport={() => {}} initial={rows} />);
-    expect(h).toContain("Statements that don&#x27;t add up (all clients)");
+    expect(h).toContain("Statements that don&#x27;t add up or don&#x27;t match (all clients)");
     expect(h).toContain("EazyRepair");
     expect(h).toContain("off by $777.33");
     expect(h).toContain("Open in Support");
-    expect(h).toContain("usually means we misread a line or a page is missing");
+    expect(h).toContain("usually means we misread a line, a page is missing, or a transaction is missing or counted twice");
     expect(h).not.toContain("UNDEFINED");
     expect(renderToStaticMarkup(<StatementTieCard enterSupport={() => {}} initial={[]} />)).toContain("No statement read since Dec 6, 2026 is off. Statements read before then weren&#x27;t checked.");
     const admin = read("src/components/views/AdminView.jsx");
@@ -69,6 +69,6 @@ describe("C839 — the operator hears about a statement that doesn't add up", ()
     const at = tab.indexOf("<StatementTieCard supabase={supabase}");
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(tab.indexOf("Booking visibility failures"));
-    expect(admin).toContain('.eq("type", "statement_doesnt_add_up").eq("status", "open")');
+    expect(admin).toContain('.in("type", STATEMENT_NOTE_TYPES).eq("status", "open")');
   });
 });
