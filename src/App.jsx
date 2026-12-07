@@ -45,7 +45,7 @@ import { unsortedAccount, buildUnsortedEntry, isUnsortedEntry, staleParked, UNSO
 import { applyAccountUse, isUse, refileCandidates, leftOutPlan, leftOutAskText, ACCOUNT_USE_COPY, LEFT_OUT_COPY, BUSINESS_ROLES, EITHER_WAY_ROLES } from "./lib/accountUse";   // C812
 import { findDuplicate, detectRecurringPatterns, runAnomalyDetection, perEntry } from "./lib/insights";
 import { multiLineMetaPatch } from "./lib/entryMetaStamp";
-import { reconcileAnomalies, anomalyInsertRow, openingDiscrepancyAnomaly, openingNotesSettledBy, statementTieAnomaly, statementTieNotesSettledBy, openHighAnomaliesInPeriod, applyPatternSuppression, anomaliesExpiredBySignoff, anomaliesReopenedByRevoke, ANOMALY_RESOLUTION, ATTESTED_NOTE, durableRefs } from "./lib/anomalies";
+import { reconcileAnomalies, anomalyInsertRow, openingDiscrepancyAnomaly, openingNotesSettledBy, statementTieAnomaly, statementTieNotesSettledBy, statementTieAlertEvent, openHighAnomaliesInPeriod, applyPatternSuppression, anomaliesExpiredBySignoff, anomaliesReopenedByRevoke, ANOMALY_RESOLUTION, ATTESTED_NOTE, durableRefs } from "./lib/anomalies";
 import { nextUrgentDeadline, nextWaitingDeadline, taxEstimate, deadlineIsWaiting, profileForYear, paidForYear } from "./lib/tax";
 import { buildAccountInsert, buildCompanyUpdate, mapCompanyRow } from "./lib/writeShapes";
 import { buildVendorRuleRow, buildRecurringRow, recurringRunPatch, normalizeContactType, insertVerified, updateVerified, deleteVerified } from "./lib/chatActions";
@@ -7552,6 +7552,9 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
         if (error) console.error("[statement tie] note not saved:", error.message);
         else await loadAnomalies(currentCompany.id);
       }
+      // ★ C839 — and the operator hears about it (Sentry → their alert rule → email). Independent of
+      // the note: a note that failed to save is more reason to tell someone, not less.
+      try { const ev = statementTieAlertEvent({ companyId: currentCompany.id, accountCode, periodStart: tie.periodStart }); if (ev) Sentry.captureMessage(ev.message, ev.options); } catch { /* never breaks the read */ }
       logAudit("statement_doesnt_add_up", tieCopy, null, { accountCode, periodStart: tie.periodStart, opening: tie.opening, ending: tie.ending, lines_move: tie.linesMove, gap: tie.gap, line_count: tie.lineCount, file: fileName });
       try { createNotification?.({ type: "reconciliation", title: "A statement doesn't add up", description: tieCopy, link_view: "home" }); } catch {}
     } catch (e) { console.warn("[statement tie] skipped:", e?.message || e); }

@@ -319,6 +319,43 @@ export function statementTieNotesSettledBy({ rows = [], accountCode, periodStart
   return (rows || []).filter((r) => r && r.status === "open" && r.type === "statement_doesnt_add_up" && r.fingerprint === fp);
 }
 
+// ★ C839 — THE OPERATOR HEARS ABOUT IT. A real bank's statement adds up, so one that doesn't almost
+// always means WE misread it (a skipped line, a misread amount, a missing page) — the operator needs
+// to know without opening each client. Same channel as C742's upload alert: a Sentry event whose
+// `alert` tag their alert rule turns into an email. ONE ISSUE PER COMPANY + ACCOUNT + PERIOD (the
+// fingerprint), so a re-upload of the same statement does not email twice and a new one does.
+// Only ids travel: no amounts, no file name, no account name.
+export function statementTieAlertEvent({ companyId, accountCode, periodStart } = {}) {
+  if (!companyId || !accountCode || !periodStart) return null;
+  return {
+    message: "statement_doesnt_add_up",
+    options: {
+      level: "warning",
+      fingerprint: ["statement_doesnt_add_up", String(companyId), String(accountCode), String(periodStart)],
+      tags: { alert: "statement_doesnt_add_up", kind: "statement_doesnt_add_up" },
+      extra: { company_id: String(companyId), account_code: String(accountCode), period_start: String(periodStart) },
+    },
+  };
+}
+
+// C839 — the Admin list: every client's open "doesn't add up" note, newest first, in words.
+export function statementTieAdminRows(anomalies = [], companies = []) {
+  const names = new Map((companies || []).map((c) => [String(c.id), c.name]));
+  return (anomalies || [])
+    .filter((a) => a && a.type === "statement_doesnt_add_up" && a.status === "open")
+    .map((a) => {
+      const [, code, period] = String(a.fingerprint || "").split(":");
+      const title = String(a.title || "");
+      const dash = title.indexOf(" — ");
+      return {
+        id: a.id, companyId: a.company_id, companyName: names.get(String(a.company_id)) || "Unknown company",
+        account: dash >= 0 ? title.slice(dash + 3) : (code || ""), periodStart: period || null,
+        detail: a.detail || "", createdAt: a.created_at || null,
+      };
+    })
+    .sort((x, y) => String(y.createdAt || "").localeCompare(String(x.createdAt || "")));
+}
+
 export function reconcileAnomalies({ detected = [], rows = [] } = {}) {
   const openByFp = new Map();
   const dismissedFps = new Set();

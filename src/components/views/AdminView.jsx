@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { useERP } from "../ERPContext";
 import { fmtDate , fmtSignedMoney } from "../../lib/format";
 import SecurityView from "./SecurityView";
+import { statementTieAdminRows } from "../../lib/anomalies";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Platform admin panel. Private operational tool (only mounted when isPlatformAdmin).
@@ -67,7 +68,7 @@ export default function AdminView() {
 
       {tab === "completeness" && <CompletenessTab supabase={supabase} enterSupport={enterSupport} />}
       {tab === "clients" && <ClientsTab rpc={rpc} enterSupport={enterSupport} showNotification={showNotification} logAudit={logAudit} supabase={supabase} />}
-      {tab === "problems" && <ProblemsTab rpc={rpc} enterSupport={enterSupport} />}
+      {tab === "problems" && <ProblemsTab rpc={rpc} enterSupport={enterSupport} supabase={supabase} />}
       {tab === "stats" && <StatsTab rpc={rpc} />}
       {tab === "recovery" && <RecoveryTab rpc={rpc} showNotification={showNotification} />}
       {tab === "system" && <SystemTab rpc={rpc} />}
@@ -87,7 +88,7 @@ const Card = ({ title, right, children, accent }) => (
     {children}
   </div>
 );
-const Th = ({ children, align }) => <th style={{ padding: "9px 12px", textAlign: align || "left", fontSize: 11, color: "var(--sc-text-mut)", letterSpacing: 0.5, fontWeight: 600, borderBottom: "1px solid var(--sc-border)", whiteSpace: "nowrap" }}>{String(children).toUpperCase()}</th>;
+const Th = ({ children, align }) => <th style={{ padding: "9px 12px", textAlign: align || "left", fontSize: 11, color: "var(--sc-text-mut)", letterSpacing: 0.5, fontWeight: 600, borderBottom: "1px solid var(--sc-border)", whiteSpace: "nowrap" }}>{children == null ? "" : String(children).toUpperCase()}</th>;
 const Td = ({ children, align, mono, color }) => <td style={{ padding: "9px 12px", textAlign: align || "left", fontSize: 13, color: color || "var(--sc-text-2)", fontFamily: mono ? "'DM Mono',monospace" : "inherit", whiteSpace: "nowrap" }}>{children}</td>;
 const Empty = ({ children }) => <div style={{ padding: 28, textAlign: "center", color: A.muted, fontSize: 13 }}>{children}</div>;
 const Loading = () => <div style={{ padding: 28, textAlign: "center", color: A.muted, fontSize: 13 }}>Loading…</div>;
@@ -319,7 +320,52 @@ function CompanyModal({ rpc, modal, onClose }) {
 }
 
 // ═══ SECTION 2: PROBLEMS ═══
-function ProblemsTab({ rpc, enterSupport }) {
+// ★ C839 — every client's statement that doesn't add up, in one place. A bank's own statement adds
+// up, so each row most likely means we misread it. Read through the normal client: the platform
+// admin passes is_company_member for every company, so no admin function is needed.
+export function StatementTieCard({ supabase, enterSupport, initial = null }) {
+  const [rows, setRows] = React.useState(initial);
+  React.useEffect(() => {
+    if (initial || !supabase) return;
+    (async () => {
+      try {
+        const { data: anoms, error } = await supabase.from("anomalies")
+          .select("id, company_id, type, status, title, detail, fingerprint, created_at")
+          .eq("type", "statement_doesnt_add_up").eq("status", "open")
+          .order("created_at", { ascending: false }).limit(200);
+        if (error) throw error;
+        const ids = [...new Set((anoms || []).map(a => a.company_id))];
+        const { data: cos } = ids.length ? await supabase.from("companies").select("id, name").in("id", ids) : { data: [] };
+        setRows(statementTieAdminRows(anoms || [], cos || []));
+      } catch (e) { console.error("[admin] statement tie list:", e?.message || e); setRows([]); }
+    })();
+  }, []); // eslint-disable-line
+  return (
+    <Card accent={rows && rows.length ? A.red : A.green} title="Statements that don't add up (all clients)">
+      {rows === null ? <Loading /> : rows.length === 0 ? <Empty>No statement read since Dec 6, 2026 is off. Statements read before then weren't checked.</Empty> : (
+        <div data-statement-tie-admin>
+          <div style={{ padding: "12px 18px", fontSize: 13, color: "var(--sc-text-2)", borderBottom: "1px solid var(--sc-surface-2)" }}>
+            A bank's own statement always adds up, so this usually means we misread a line or a page is missing. Open the client and compare the statement with what we read. It clears itself when a statement for the same account and month adds up.
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead><tr style={{ background: "var(--sc-bg)" }}><Th>Noted</Th><Th>Client</Th><Th>Account · month</Th><Th>What's off</Th><Th></Th></tr></thead>
+            <tbody>{rows.map(r => (
+              <tr key={r.id} style={{ borderBottom: "1px solid var(--sc-surface-2)" }}>
+                <Td color={A.muted} mono>{r.createdAt ? fmtDate(r.createdAt) : "—"}</Td>
+                <Td color="var(--sc-text)">{r.companyName}</Td>
+                <Td>{r.account}{r.periodStart ? ` · from ${fmtDate(r.periodStart)}` : ""}</Td>
+                <td style={{ padding: "10px 14px", fontSize: 12, color: "var(--sc-text-2)" }}>{r.detail}</td>
+                <Td><button onClick={() => enterSupport({ id: r.companyId, name: r.companyName })} style={btn("var(--sc-warning)", "var(--sc-surface)")}>Open in Support</button></Td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ProblemsTab({ rpc, enterSupport, supabase }) {
   const [days, setDays] = React.useState(1);
   const [failed, setFailed] = React.useState(null);
   const [orphans, setOrphans] = React.useState(null);
@@ -342,6 +388,8 @@ function ProblemsTab({ rpc, enterSupport }) {
 
   return (
     <>
+      <StatementTieCard supabase={supabase} enterSupport={enterSupport} />
+
       {/* Booking-visibility failures — a saved entry that didn't show up in the ledger. */}
       <Card accent={vis && vis.length ? A.red : A.green} title="Booking visibility failures (30d)">
         {vis === null ? <Loading /> : vis.length === 0 ? <Empty>No booking-visibility failures in the last 30 days</Empty> : (
