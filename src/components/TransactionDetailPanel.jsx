@@ -382,7 +382,7 @@ export default function TransactionDetailPanel({ invoiceId, onClose, returnConte
                   link to the bill it settles and teach the supplier the wrong account. The
                   control is not offered on those rows (O124: not refused on click — absent). */}
               {(settle || sel.source === "opening_balance" || isCancelledOrCancelling(sel)) ? (
-                <div data-no-recode style={{ fontSize: 12, color: "var(--sc-text-mut)" }}>{settle ? "A payment has no category of its own — change the category on the bill or invoice it settles." : sel.source === "opening_balance" ? "Starting balances are changed on the starting-balances screen, not here." : "This entry was corrected, so its category stays as it was. If the purchase should still be in your books, record it again with the right category."}</div>
+                <div data-no-recode style={{ fontSize: 12, color: "var(--sc-text-mut)" }}>{settle ? "A payment has no category of its own — change the category on the bill or invoice it settles." : sel.source === "opening_balance" ? <>{"This is where your books start. It's changed on the "}<button data-open-starting-balances onClick={() => setView("opening-balances")} style={{ background: "none", border: "none", padding: 0, color: "var(--sc-gold)", fontSize: 12, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}>Starting balances</button>{" screen, not here."}</> : "This entry was corrected, so its category stays as it was. If the purchase should still be in your books, record it again with the right category."}</div>
               ) : recodeOpen ? (
                 <div>
                 {/* ── O129 — EQUIPMENT WITH NO SCHEDULE ────────────────────────────
@@ -489,8 +489,8 @@ export default function TransactionDetailPanel({ invoiceId, onClose, returnConte
                   // Refusing on click is strictly worse than not offering: it teaches that
                   // clicking is how you find out (O124/O126).
                   sel.source === "opening_balance"
-                    // C467 — not offered, not refused on click (O124): the starting-balances screen owns this entry.
-                    ? <span data-no-remove style={{ fontSize: 12, color: "var(--sc-text-mut)", alignSelf: "center" }}>Starting balances are changed on the starting-balances screen, not here.</span>
+                    // C467 — not offered, not refused on click (O124): the starting-balances screen owns this entry. C837 — a button to it, not a sentence naming a screen nobody could find.
+                    ? <button data-no-remove onClick={() => setView("opening-balances")} style={{ padding: "11px 16px", borderRadius: 10, fontSize: 13, background: "var(--sc-surface)", border: "1px solid var(--sc-border-2)", color: "var(--sc-text)", cursor: "pointer" }}>Change starting balances →</button>
                     : reversedInfo
                     ? <button disabled title={`Already removed${reversedInfo.date ? ` on ${fmtDate(reversedInfo.date)}` : ""}`} style={{ padding: "11px 16px", borderRadius: 10, fontSize: 13, background: "var(--sc-surface-2)", border: "1px solid var(--sc-border)", color: "var(--sc-text-2)", cursor: "not-allowed" }}>Already removed</button>
                     : <button onClick={() => doRemove(sel)} style={{ padding: "11px 16px", borderRadius: 10, fontSize: 13, background: "var(--sc-surface)", border: "1px solid var(--sc-error-soft)", color: "var(--sc-error)", cursor: "pointer" }}>Delete</button>

@@ -56,7 +56,7 @@ describe("C467 · every removal door refuses it", () => {
     expect(fn).toMatch(/\n\s*if \(isOpeningEntry\(invoice\)\) \{ showNotification\(OPENING_KEEP_SENTENCE, "error"\); return null; \}/);
   });
   it("the panel shows a sentence in place of Delete, ahead of the already-corrected branch", () => {
-    expect(panel).toMatch(/sel\.source === "opening_balance"\s*\n[^\n]*\n\s*\? <span data-no-remove/);
+    expect(panel).toMatch(/sel\.source === "opening_balance"\s*\n[^\n]*\n\s*\? <button data-no-remove onClick=\{\(\) => setView\("opening-balances"\)\}/);
     expect(panel.indexOf("data-no-remove")).toBeLessThan(panel.indexOf("? <button disabled title={`Already removed"));
   });
 });
