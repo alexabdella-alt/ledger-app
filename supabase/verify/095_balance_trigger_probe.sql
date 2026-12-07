@@ -88,3 +88,29 @@ select case
     then 'PASS - journal_entry_lines_balance is installed, enabled, and deferred to commit'
   else 'FAIL - the trigger exists but is disabled or not deferred'
 end as verdict;
+
+-- ── (D) THE APP'S OWN BOOKING FUNCTION, AS AN ORDINARY OWNER (added 2026-12-07, C838) ──
+-- Expect PASS after 095. (B) runs as postgres and never calls post_journal_entry; this does,
+-- signed in as a company owner through request.jwt.claims. Rolled back. Uses EazyRepair's id —
+-- swap in any company with accounts 1000 and 3400 and an owner.
+do $$
+declare v text; c uuid; u uuid; a1 uuid; a2 uuid; r jsonb; n int;
+begin
+  select cu.company_id, cu.user_id into c, u from public.company_users cu
+   where cu.role = 'owner' and cu.company_id = '75e5590a-695c-4eb9-8b29-19c557f0eb35' limit 1;
+  select id into a1 from public.accounts where company_id = c and code = '1000';
+  select id into a2 from public.accounts where company_id = c and code = '3400';
+  if u is null or a1 is null or a2 is null then raise exception 'CHECK RESULT (not an error): INCONCLUSIVE - setup'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    r := to_jsonb(public.post_journal_entry(c, current_date, '095 probe (real path)', 'manual', u,
+      jsonb_build_array(jsonb_build_object('account_id', a1, 'debit', 1, 'credit', 0),
+                        jsonb_build_object('account_id', a2, 'debit', 0, 'credit', 1)), '{}'::jsonb));
+    set constraints journal_entry_lines_balance immediate;
+    select count(*) into n from public.journal_entry_lines l join public.journal_entries j on j.id = l.journal_entry_id where j.description = '095 probe (real path)';
+    v := case when n = 2 then 'PASS - post_journal_entry still books a balanced entry as an ordinary owner' else 'INCONCLUSIVE - ' || n || ' lines' end;
+  exception when others then v := 'FAIL - the real booking path was refused: ' || SQLERRM;
+  end;
+  raise exception 'CHECK RESULT (not an error - this rolled back on purpose): %', v;
+end $$;
