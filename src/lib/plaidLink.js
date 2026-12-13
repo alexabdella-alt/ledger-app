@@ -46,8 +46,10 @@ export const PENDING_LINK_KEY = "sc.plaidLink";
 // The address this page loaded at — read once, before anything tidies the URL.
 export const BOOT_HREF = typeof window !== "undefined" && window.location ? window.location.href : "";
 
+// C842 — "statements" is a sign-in-again window opened from "Allow statement checks" (same lifetime as "reconnect").
+const linkMode = (m) => (m === "reconnect" || m === "statements" ? m : "connect");
 export const pendingLinkRecord = ({ linkToken, mode = "connect", connectionId = null, companyId, now = Date.now() }) =>
-  JSON.stringify({ linkToken, mode: mode === "reconnect" ? "reconnect" : "connect", connectionId: connectionId || null, companyId, at: now });
+  JSON.stringify({ linkToken, mode: linkMode(mode), connectionId: connectionId || null, companyId, at: now });
 
 // The address the bank sent the person back to, or null.
 export function oauthReturnOf(href = "") {
@@ -58,9 +60,9 @@ export function pendingLinkFor(stored, companyId, now = Date.now()) {
   try {
     const v = typeof stored === "string" ? JSON.parse(stored) : stored;
     if (!v || !v.linkToken || !companyId || String(v.companyId) !== String(companyId)) return null;
-    const life = (v.mode === "reconnect" ? 30 : 4 * 60) * 60000;
+    const life = (v.mode === "reconnect" || v.mode === "statements" ? 30 : 4 * 60) * 60000;
     if (!(now - Number(v.at) >= 0 && now - Number(v.at) < life)) return null;
-    return { linkToken: String(v.linkToken), mode: v.mode === "reconnect" ? "reconnect" : "connect", connectionId: v.connectionId || null };
+    return { linkToken: String(v.linkToken), mode: linkMode(v.mode), connectionId: v.connectionId || null };
   } catch { return null; }
 }
 // The address without the bank's state, for the address bar afterwards.

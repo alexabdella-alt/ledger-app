@@ -25,7 +25,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { plaidBase, linkTokenBody, daysRequestedFrom, MAX_DAYS_REQUESTED, accountsFromPlaid, cardStatementsFrom, statementStatusFromPlaidError, withCardStatements, statementReadDue, readStatementsNext, planSync, pullSyncPages, mustWrite, syncFailureNote, statusFromPlaidError, subscriptionLocked, WRITER_ROLES, MANAGER_ROLES } from "../_shared/bankFeedCore.js";
+import { plaidBase, linkTokenBody, daysRequestedFrom, MAX_DAYS_REQUESTED, accountsFromPlaid, cardStatementsFrom, statementStatusFromPlaidError, withCardStatements, withStatementsRefused, statementReadDue, readStatementsNext, planSync, pullSyncPages, mustWrite, syncFailureNote, statusFromPlaidError, subscriptionLocked, WRITER_ROLES, MANAGER_ROLES } from "../_shared/bankFeedCore.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -95,23 +95,35 @@ serve(async (req) => {
   try {
     if (action === "link_token") {
       let accessToken: string | null = null;
+      let found: Awaited<ReturnType<typeof connectionOf>> = null;
       if (body.connectionId) {
-        const found = await connectionOf(String(body.connectionId));
+        found = await connectionOf(String(body.connectionId));
         if (!found?.s) return json(404, { error: "not_found" });
         accessToken = found.s.access_token;
       }
+      const forStatements = !!found && body.purpose === "statements";   // C842 — "Allow statement checks", not a sign-in
       // C817 — a new connection asks for as much history as the owner chose (an existing one re-signing in asks for none)
       const linkBody = (statements: boolean) => linkTokenBody({ clientUserId: user.id, accessToken, redirectUri: PLAID_REDIRECT_URI, statements, ...(accessToken ? {} : { daysRequested: daysRequestedFrom(body.daysRequested) }) });
       // ★ C840 — ask consent for card statements too; if this Plaid account isn't enabled for them, a
       // connection still opens without (the statement check is a bonus, never a reason to refuse a bank).
       let r: { link_token: string };
+      let statements = true;
       try { r = await plaid("/link/token/create", linkBody(true)); }
       catch (e) {
         if (!(e instanceof PlaidError)) throw e;
-        console.error("[bank-feed] link_token with card statements refused:", e.body?.error_code || e.message, "— retrying without");
+        const code = e.body?.error_code || e.message;
+        // ★★ C842 — for "Allow statement checks" a window without the permission can't help: open none, record why on
+        // the cards (the line says so, with "Try again"), and tell the app. A sign-in or a new bank still opens without.
+        if (forStatements && found) {
+          console.error("[bank-feed] statement permission refused by Plaid:", code);
+          await admin.from("bank_connections").update({ accounts: withStatementsRefused(found.c.accounts || [], { code }), updated_at: new Date().toISOString() }).eq("id", found.c.id);
+          return json(200, { statementsUnavailable: true, code });
+        }
+        console.error("[bank-feed] link_token with card statements refused:", code, "— retrying without");
         r = await plaid("/link/token/create", linkBody(false));
+        statements = false;
       }
-      return json(200, { linkToken: r.link_token, redirect: !!PLAID_REDIRECT_URI });
+      return json(200, { linkToken: r.link_token, redirect: !!PLAID_REDIRECT_URI, statements });
     }
 
     if (action === "exchange") {

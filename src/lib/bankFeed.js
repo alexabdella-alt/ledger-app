@@ -556,7 +556,7 @@ export function cardStatementChecks({ connections = [], bankAccounts = [], balan
       const ba = (bankAccounts || []).find((b) => String(b.id) === String(a.bank_account_id));
       if (!ba || !ba.gl_code) continue;
       const base = { bankAccountId: String(ba.id), connectionId: c.id, name: feedAccountName(a, c.institution_name) };
-      if (a.statement_status === "needs_consent" || a.statement_status === "unsupported") {
+      if (a.statement_status === "needs_consent" || a.statement_status === "unsupported" || a.statement_status === "not_enabled") {   // C842
         if (!a.statement_date) { out.push({ ...base, status: a.statement_status }); continue; }
       }
       if (!a.statement_date || a.statement_balance == null) continue;
@@ -586,6 +586,12 @@ export const CARD_STATEMENT_COPY = {
   needsConsent: "Allow statement checks so we can compare your books with this card's monthly statement.",
   allow: "Allow statement checks",
   unsupported: "This card company doesn't share its monthly statement with us, so this card is checked against its live balance only.",
+  // ★ C842 — Plaid refused the permission (not switched on for us yet): said, never a window that can't grant it
+  notEnabled: "Statement checks aren't switched on for us at Plaid yet, so this card is checked against its live balance only.",
+  tryAgain: "Try again",
+  refusedNow: "Plaid isn't allowing statement checks for us yet — nothing was changed. This card is still checked against its live balance.",
+  closedEarly: "Nothing changed — the Plaid window closed before it finished, so statement checks are still off.",
+  reauthClosed: (inst) => `Nothing changed — the window closed before it finished, so ${inst || "your bank"} still needs you to sign in again.`,
 };
 
 // ★ C820 — when the books show more than the bank: entries on this account with the same amount within a few days of

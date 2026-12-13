@@ -80,11 +80,25 @@ export function statementStatusFromPlaidError(err = {}) {
 export const STATEMENT_READ_EVERY_MS = 20 * 60 * 60 * 1000;
 export function statementReadDue(accounts = [], now = Date.now()) {
   return (accounts || []).filter((a) => a && a.kind === "credit_card").some((a) => {
+    // C842 — Plaid refused the statement permission for this app: reading would only fail. Read again once the owner
+    // gets through "Try again" (readStatementsNext clears the time), never on a timer.
+    if (a.statement_status === STATEMENTS_NOT_ENABLED && a.statement_checked_at) return false;
     const t = Date.parse(a.statement_checked_at || a.statement_at || "");
     // a card company that doesn't report statements is asked again weekly, not daily
     const every = a.statement_status === "unsupported" ? 7 * 24 * 60 * 60 * 1000 : STATEMENT_READ_EVERY_MS;
     return !Number.isFinite(t) || now - t >= every;
   });
+}
+
+// ★★ C842 — WHEN PLAID WON'T ASK FOR THE STATEMENT PERMISSION. "Allow statement checks" opens Plaid's window with
+// the statement permission added; if Plaid refuses to make that window (the product isn't switched on for this app),
+// the window the owner would get is a plain sign-in that can't grant anything — so none is opened, and each card on
+// the connection records why (the line then says so, with "Try again"). The Plaid code is kept for us. Pure.
+export const STATEMENTS_NOT_ENABLED = "not_enabled";
+export function withStatementsRefused(accounts = [], { code = null, now = new Date().toISOString() } = {}) {
+  return (accounts || []).map((a) => (a && a.kind === "credit_card" && a.statement_status !== "ok"
+    ? { ...a, statement_status: STATEMENTS_NOT_ENABLED, statement_checked_at: now, statement_refused_code: code ? String(code).slice(0, 60) : null }
+    : a));
 }
 
 // After the owner signs in again (update mode, which also carries the statement consent), a card that was
@@ -138,6 +152,7 @@ export function accountsFromPlaid(plaidAccounts = [], previous = [], now = new D
       // C840 — a card's last statement survives a balance refresh (it is read separately, and less often true)
       ...(old.statement_date ? { statement_balance: old.statement_balance, statement_date: old.statement_date, statement_at: old.statement_at || null } : {}),
       ...(old.statement_status ? { statement_status: old.statement_status, statement_checked_at: old.statement_checked_at || null } : {}),
+      ...(old.statement_refused_code ? { statement_refused_code: old.statement_refused_code } : {}),   // C842
     };
   });
 }

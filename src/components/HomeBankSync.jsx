@@ -194,7 +194,11 @@ export default function HomeBankSync() {
                 {cs.status === "unsupported" && <span style={{ color: "var(--sc-text-mut)" }}>{CARD_STATEMENT_COPY.unsupported}</span>}
                 {cs.status === "needs_consent" && (<>
                   <div style={{ color: "var(--sc-text-2)" }}>{CARD_STATEMENT_COPY.needsConsent}</div>
-                  {canManage && <button data-card-statement-allow onClick={() => reconnectBank(cs.connectionId)} disabled={busy} style={{ background: "none", border: "none", padding: 0, marginTop: 2, color: "var(--sc-gold)", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>{CARD_STATEMENT_COPY.allow}</button>}
+                  {canManage && <button data-card-statement-allow onClick={() => reconnectBank(cs.connectionId, { statements: true })} disabled={busy} style={{ background: "none", border: "none", padding: 0, marginTop: 2, color: "var(--sc-gold)", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>{CARD_STATEMENT_COPY.allow}</button>}
+                </>)}
+                {cs.status === "not_enabled" && (<>
+                  <div style={{ color: "var(--sc-text-mut)" }}>{CARD_STATEMENT_COPY.notEnabled}</div>
+                  {canManage && <button data-card-statement-retry onClick={() => reconnectBank(cs.connectionId, { statements: true })} disabled={busy} style={{ background: "none", border: "none", padding: 0, marginTop: 2, color: "var(--sc-gold)", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>{CARD_STATEMENT_COPY.tryAgain}</button>}
                 </>)}
               </div>
             );

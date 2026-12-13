@@ -8771,18 +8771,32 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       // the bank may need a few minutes to send its history: keep asking, with the steps on Home (C810)
       watchFirstPull({ institution: conn.institution_name, extraAccounts: created });
   };
-  const reconnectBank = async (connectionId) => {
+  // ★★ C842 — `statements`: opened from "Allow statement checks". If Plaid won't ask for that permission the server
+  // opens nothing and says so (the card line then reads "not switched on … Try again"); a window that closes before
+  // it finishes says "Nothing changed" — either way the owner is never left thinking it worked.
+  const reconnectBank = async (connectionId, { statements = false } = {}) => {
     setBankFeedBusy("reconnect");
     try {
-      const t = await callBankFeed("link_token", { connectionId });
+      const t = await callBankFeed("link_token", { connectionId, ...(statements ? { purpose: "statements" } : {}) });
+      if (t.statementsUnavailable) {
+        logAudit("bank_statements_refused", "Plaid isn't allowing statement checks yet — no window opened", null, { connection_id: connectionId, code: t.code || null });
+        showNotification(CARD_STATEMENT_COPY.refusedNow, "error");
+        await loadBankConnections(currentCompany.id);
+        return;
+      }
       if (!t.linkToken) { showNotification(t.message || "Couldn't start — please try again.", "error"); return; }
       let link;
-      try { link = await openLinkKept(t.linkToken, "reconnect", connectionId); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
-      await finishReconnect(link, connectionId);
+      try { link = await openLinkKept(t.linkToken, statements ? "statements" : "reconnect", connectionId); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
+      await finishReconnect(link, connectionId, { statements });
     } finally { setBankFeedBusy(false); }
   };
-  const finishReconnect = async (link, connectionId) => {
-      if (!link || !link.ok || !connectionId) return;
+  const finishReconnect = async (link, connectionId, { statements = false } = {}) => {
+      if (!connectionId) return;
+      if (!link || !link.ok) {   // C842 — closed before it finished: say so
+        const inst = (bankConnections || []).find((c) => c && c.id === connectionId)?.institution_name;
+        showNotification(statements ? CARD_STATEMENT_COPY.closedEarly : CARD_STATEMENT_COPY.reauthClosed(inst), "error");
+        return;
+      }
       await callBankFeed("reconnected", { connectionId });
       logAudit("bank_reconnected", "Signed in to a connected bank again", null, { connection_id: connectionId });
       await loadBankConnections(currentCompany.id);
@@ -8806,7 +8820,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       try {
         let link;
         try { link = await resumePlaidLink(pending.linkToken, back); } catch { showNotification("Couldn't open the bank window — check your connection and try again.", "error"); return; }
-        if (pending.mode === "reconnect") await finishReconnect(link, pending.connectionId);
+        if (pending.mode === "reconnect" || pending.mode === "statements") await finishReconnect(link, pending.connectionId, { statements: pending.mode === "statements" });
         else await finishConnect(link);
       } finally { setBankFeedBusy(false); }
     })();

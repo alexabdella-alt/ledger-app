@@ -39,13 +39,13 @@ describe("C807 — wired in", () => {
   it("★★★ the token is kept while Link is open and dropped when it settles; connect and sign-in-again both use it", () => {
     expect(app).toContain("keepPendingLink(linkToken, mode, connectionId);\n    try { return await openPlaidLink(linkToken); } finally { dropPendingLink(); }");
     expect(app).toContain('link = await openLinkKept(t.linkToken, "connect");');
-    expect(app).toContain('link = await openLinkKept(t.linkToken, "reconnect", connectionId);');
+    expect(app).toContain('link = await openLinkKept(t.linkToken, statements ? "statements" : "reconnect", connectionId);');   // C842
   });
   it("★★★ on return: the address read at page load, the kept token for this company, then the same finish as a pop-up", () => {
     expect(app).toContain("const back = oauthReturnOf(BOOT_HREF);");
     expect(app).toContain("const pending = pendingLinkFor(stored, currentCompany.id);");
     expect(app).toContain("link = await resumePlaidLink(pending.linkToken, back);");
-    expect(app).toContain('if (pending.mode === "reconnect") await finishReconnect(link, pending.connectionId);\n        else await finishConnect(link);');
+    expect(app).toContain('if (pending.mode === "reconnect" || pending.mode === "statements") await finishReconnect(link, pending.connectionId, { statements: pending.mode === "statements" });\n        else await finishConnect(link);');   // C842
     expect(lib).toContain("receivedRedirectUri,");
   });
   it("★★★ the server reads PLAID_REDIRECT_URI and passes it on every link token", () => {
