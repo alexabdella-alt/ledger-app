@@ -8205,6 +8205,15 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       return { error: "network", message: "Couldn't reach the bank connection service — please try again." };
     }
   };
+  // ★★ C841 — THE LINES' STATE IS RE-READ AFTER THEY ARE TAKEN INTO THE BOOKS. The sync read them as "new" (waiting) and
+  // then booked them, and the screen kept the "new" copy: every line of the sync counted once in the books and again as
+  // still waiting, so a card that matched its bank to the cent read "Your books differ from the bank by $1,419.02" (the
+  // 15 lines of that sync) until a reload. Each read is for the company asked about, and a later company switch wins.
+  const refreshBankFeedLines = async (cid = currentCompany?.id) => {
+    if (!cid) return;
+    const { data: fl, error: flErr } = await supabase.from("bank_feed_lines").select("connection_id, feed_account_id, amount, status, date").eq("company_id", cid).in("status", ["handed", "new"]).limit(10000);
+    if (!flErr && stillOn(cid)) setBankFeedLineRows(fl || []);
+  };
   const loadBankConnections = async (cid = currentCompany?.id) => {
     if (!cid) return [];
     try {
@@ -8212,9 +8221,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       if (error) { setBankConnectionsLoaded(true); return bankConnections; }   // table may not exist yet (migration 104) — keep what we have
       setBankConnections(data || []);
       setBankConnectionsLoaded(true);
-      // C784 — what came in, so Settings can say "72 received · 54 waiting for a look"
-      const { data: fl, error: flErr } = await supabase.from("bank_feed_lines").select("connection_id, feed_account_id, amount, status, date").eq("company_id", cid).in("status", ["handed", "new"]).limit(10000);
-      if (!flErr) setBankFeedLineRows(fl || []);
+      await refreshBankFeedLines(cid);   // C784 — what came in, so Settings can say "72 received · 54 waiting for a look"
       return data || [];
     } catch (e) { console.warn("[bank-feed] connections not loaded:", e?.message || e); setBankConnectionsLoaded(true); return bankConnections; }
   };
@@ -8277,6 +8284,7 @@ function ERP({ session, currentCompany, companies, onSwitchCompany, setCurrentCo
       }
     }
     onProgress?.(handed, totalLines, "book");
+    if (handed || skipIds.length) await refreshBankFeedLines(currentCompany.id);   // C841 — what was just booked is no longer "waiting"
     for (const c of conns || []) {
       if (!(c.accounts || []).some((a) => openingGiven.includes(`${c.id}|${a.feed_account_id}`))) continue;
       const accounts = c.accounts.map((a) => (openingGiven.includes(`${c.id}|${a.feed_account_id}`) ? { ...a, opening_given: true } : a));
