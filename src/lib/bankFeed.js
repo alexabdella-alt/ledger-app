@@ -522,7 +522,9 @@ export function tieOutLean(t = {}) {
   return t.diff < 0 ? "more" : "less";   // diff = bank − books (with what's waiting): below zero, the books carry more (owed or held)
 }
 export const TIE_OUT_COPY = {
-  match: "✓ Matches your books",
+  // ★ C844 (operator: "make sure it's clear that it's matching the live balances vs … statements") — the two green
+  // lines under a card read as a pair: "Live balance: …" (what the bank says now) and "Last monthly statement (date): …"
+  match: (t = {}) => `✓ Live balance: ${fmtMoney(t.bankSays)}${t.owed ? " owed" : ""} — matches your books`,
   off: (amt) => `Your books differ from the bank by ${amt}`,
   notStarted: "Set a starting balance to check this against your bank",
   more: "Your books show more than the bank — something may be counted twice. The possible doubles are listed.",
@@ -578,7 +580,7 @@ export function cardStatementChecks({ connections = [], bankAccounts = [], balan
 
 // The owner's words for each card's statement check — every figure read from the check (§9).
 export const CARD_STATEMENT_COPY = {
-  match: (c) => `✓ Last statement (${fmtDate(c.date)}): ${fmtMoney(c.statement)} owed — matches your books`,
+  match: (c) => `✓ Last monthly statement (${fmtDate(c.date)}): ${fmtMoney(c.statement)} owed — matches your books`,   // C844
   off: (c) => `Your last statement (${fmtDate(c.date)}) says ${fmtMoney(c.statement)} owed, but your books say ${fmtMoney(c.expected)} on that date — ${fmtMoney(Math.abs(c.diff))} apart. Our team is looking into it.`,
   beforeBooks: (c) => `Your last statement (${fmtDate(c.date)}) closed before your books start — the next one will be checked.`,
   // ★ C843 — a real button, and the sentence says what it costs ("one approval"), not the button's name again

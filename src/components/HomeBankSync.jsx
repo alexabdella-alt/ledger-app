@@ -209,7 +209,7 @@ export default function HomeBankSync() {
             const doubles = lean === "more" && doublesOpen === t.bankAccountId ? possibleDoubles(invoices || [], gl) : [];
             return [row, (
               <div key={`${acc.key}-tie`} data-bank-tie={t.status} style={{ margin: "-2px 0 6px 65px", fontSize: 12, lineHeight: 1.5 }}>
-                {t.status === "match" && <span style={{ color: "var(--sc-success)" }}>{TIE_OUT_COPY.match}</span>}
+                {t.status === "match" && <span style={{ color: "var(--sc-success)" }}>{TIE_OUT_COPY.match(t)}</span>}
                 {t.status === "match" && !(cs && cs.status === "match") && TIE_OUT_COPY.checkedSince(t) && <div data-bank-tie-since style={{ color: "var(--sc-text-mut)", marginTop: 1 }}>{TIE_OUT_COPY.checkedSince(t)}</div>}
                 {t.status === "not_started" && <span style={{ color: "var(--sc-text-mut)" }}>{TIE_OUT_COPY.notStarted}</span>}
                 {t.status === "off" && (<>

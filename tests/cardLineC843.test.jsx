@@ -15,7 +15,7 @@ const base = {
   isOwner: true, isAdmin: false, isViewer: false, trialLocked: false, invoices: [], bankAccounts: [{ id: "ba_card", gl_code: "2200" }],
   bankConnections: [{ id: "c1", institution_name: "U.S. Bank", status: "active", accounts: [card()] }],
 };
-const tieMatch = { bankAccountId: "ba_card", status: "match", diff: 0, checkedSince: "2026-12-01", historyFrom: "2026-06-04" };
+const tieMatch = { bankAccountId: "ba_card", status: "match", diff: 0, bankSays: 385.75, owed: true, checkedSince: "2026-12-01", historyFrom: "2026-06-04" };
 const html = (p) => renderViewHtml(HomeBankSync, { ...base, ...p }).replace(/&#x27;/g, "'");
 
 describe("C843 — no caveat the owner can't act on", () => {
@@ -28,8 +28,8 @@ describe("C843 — no caveat the owner can't act on", () => {
 
   it("★ under a monthly-statement match the 'since' line goes away — the statement says more", () => {
     const h = html({ bankTie: [tieMatch], cardChecks: [{ bankAccountId: "ba_card", connectionId: "c1", status: "match", date: "2026-11-27", statement: 1721.7 }] });
-    expect(h).toContain("✓ Matches your books");
-    expect(h).toContain("✓ Last statement (Nov 27, 2026): $1,721.70 owed — matches your books");
+    expect(h).toContain("✓ Live balance: $385.75 owed — matches your books");   // C844
+    expect(h).toContain("✓ Last monthly statement (Nov 27, 2026): $1,721.70 owed — matches your books");
     expect(h).not.toContain("data-bank-tie-since");
   });
 
@@ -65,5 +65,14 @@ describe("C843 — statement checks are obvious, and standard on a new connectio
     expect(h).toContain("data-card-statement-pending");
     expect(h).toContain("Statement checks are on");
     expect(h).not.toContain("data-card-statement-allow");
+  });
+});
+
+describe("C844 — the two green lines say which check each one is", () => {
+  it("live balance vs last monthly statement, each with its own figure; a bank account isn't 'owed'", () => {
+    expect(TIE_OUT_COPY.match({ bankSays: 385.75, owed: true })).toBe("✓ Live balance: $385.75 owed — matches your books");
+    expect(TIE_OUT_COPY.match({ bankSays: 1200, owed: false })).toBe("✓ Live balance: $1,200.00 — matches your books");
+    expect(CARD_STATEMENT_COPY.match({ date: "2026-11-27", statement: 1721.7 })).toBe("✓ Last monthly statement (Nov 27, 2026): $1,721.70 owed — matches your books");
+    expect(readFileSync("src/components/HomeBankSync.jsx", "utf8")).toContain("{TIE_OUT_COPY.match(t)}");
   });
 });

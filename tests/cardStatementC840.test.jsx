@@ -118,7 +118,7 @@ describe("C840 — the card's statement against the books on its closing date", 
   });
 
   it("the owner's words carry the figures", () => {
-    expect(CARD_STATEMENT_COPY.match({ date: "2026-11-28", statement: 600 })).toBe("✓ Last statement (Nov 28, 2026): $600.00 owed — matches your books");
+    expect(CARD_STATEMENT_COPY.match({ date: "2026-11-28", statement: 600 })).toBe("✓ Last monthly statement (Nov 28, 2026): $600.00 owed — matches your books");
     expect(CARD_STATEMENT_COPY.off({ date: "2026-11-28", statement: 600, expected: 555, diff: 45 }))
       .toBe("Your last statement (Nov 28, 2026) says $600.00 owed, but your books say $555.00 on that date — $45.00 apart. Our team is looking into it.");
   });
@@ -177,7 +177,7 @@ describe("C840 — Home, under each connected card", () => {
   };
   const html = (cardChecks) => renderViewHtml(HomeBankSync, { ...base, cardChecks }).replace(/&#x27;/g, "'");
   it("★ match, mismatch, and the one-tap consent", () => {
-    expect(html([{ bankAccountId: "ba_card", status: "match", date: "2026-11-28", statement: 600 }])).toContain("✓ Last statement (Nov 28, 2026): $600.00 owed — matches your books");
+    expect(html([{ bankAccountId: "ba_card", status: "match", date: "2026-11-28", statement: 600 }])).toContain("✓ Last monthly statement (Nov 28, 2026): $600.00 owed — matches your books");
     expect(html([{ bankAccountId: "ba_card", status: "off", date: "2026-11-28", statement: 600, expected: 555, diff: 45 }])).toContain("$45.00 apart. Our team is looking into it.");
     const c = html([{ bankAccountId: "ba_card", status: "needs_consent", connectionId: "c1" }]);
     expect(c).toContain("data-card-statement-allow");
