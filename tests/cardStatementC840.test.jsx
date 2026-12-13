@@ -181,7 +181,7 @@ describe("C840 — Home, under each connected card", () => {
     expect(html([{ bankAccountId: "ba_card", status: "off", date: "2026-11-28", statement: 600, expected: 555, diff: 45 }])).toContain("$45.00 apart. Our team is looking into it.");
     const c = html([{ bankAccountId: "ba_card", status: "needs_consent", connectionId: "c1" }]);
     expect(c).toContain("data-card-statement-allow");
-    expect(c).toContain("Allow statement checks");
+    expect(c).toContain("Turn on statement checks");   // C843 — the button's name
     expect(renderViewHtml(HomeBankSync, { ...base, isOwner: false, isAdmin: false, cardChecks: [{ bankAccountId: "ba_card", status: "needs_consent", connectionId: "c1" }] })).not.toContain("data-card-statement-allow");
   });
 });

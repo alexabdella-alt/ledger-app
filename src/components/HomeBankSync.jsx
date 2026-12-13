@@ -192,13 +192,14 @@ export default function HomeBankSync() {
                 {cs.status === "off" && <span style={{ color: "var(--sc-warning)" }}>{CARD_STATEMENT_COPY.off(cs)}</span>}
                 {cs.status === "before_books" && <span style={{ color: "var(--sc-text-mut)" }}>{CARD_STATEMENT_COPY.beforeBooks(cs)}</span>}
                 {cs.status === "unsupported" && <span style={{ color: "var(--sc-text-mut)" }}>{CARD_STATEMENT_COPY.unsupported}</span>}
+                {cs.status === "not_ready" && <span data-card-statement-pending style={{ color: "var(--sc-text-mut)" }}>{CARD_STATEMENT_COPY.notReady}</span>}
                 {cs.status === "needs_consent" && (<>
                   <div style={{ color: "var(--sc-text-2)" }}>{CARD_STATEMENT_COPY.needsConsent}</div>
-                  {canManage && <button data-card-statement-allow onClick={() => reconnectBank(cs.connectionId, { statements: true })} disabled={busy} style={{ background: "none", border: "none", padding: 0, marginTop: 2, color: "var(--sc-gold)", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>{CARD_STATEMENT_COPY.allow}</button>}
+                  {canManage && <button data-card-statement-allow onClick={() => reconnectBank(cs.connectionId, { statements: true })} disabled={busy} style={{ ...primary, marginTop: 8, padding: "7px 14px", fontSize: 12.5 }}>{CARD_STATEMENT_COPY.allow}</button>}
                 </>)}
                 {cs.status === "not_enabled" && (<>
                   <div style={{ color: "var(--sc-text-mut)" }}>{CARD_STATEMENT_COPY.notEnabled}</div>
-                  {canManage && <button data-card-statement-retry onClick={() => reconnectBank(cs.connectionId, { statements: true })} disabled={busy} style={{ background: "none", border: "none", padding: 0, marginTop: 2, color: "var(--sc-gold)", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>{CARD_STATEMENT_COPY.tryAgain}</button>}
+                  {canManage && <button data-card-statement-retry onClick={() => reconnectBank(cs.connectionId, { statements: true })} disabled={busy} style={{ ...secondary, marginTop: 8, padding: "6px 12px", fontSize: 12.5 }}>{CARD_STATEMENT_COPY.tryAgain}</button>}
                 </>)}
               </div>
             );
@@ -209,7 +210,7 @@ export default function HomeBankSync() {
             return [row, (
               <div key={`${acc.key}-tie`} data-bank-tie={t.status} style={{ margin: "-2px 0 6px 65px", fontSize: 12, lineHeight: 1.5 }}>
                 {t.status === "match" && <span style={{ color: "var(--sc-success)" }}>{TIE_OUT_COPY.match}</span>}
-                {t.status === "match" && TIE_OUT_COPY.checkedSince(t) && <div data-bank-tie-since style={{ color: "var(--sc-text-mut)", marginTop: 1 }}>{TIE_OUT_COPY.checkedSince(t)}</div>}
+                {t.status === "match" && !(cs && cs.status === "match") && TIE_OUT_COPY.checkedSince(t) && <div data-bank-tie-since style={{ color: "var(--sc-text-mut)", marginTop: 1 }}>{TIE_OUT_COPY.checkedSince(t)}</div>}
                 {t.status === "not_started" && <span style={{ color: "var(--sc-text-mut)" }}>{TIE_OUT_COPY.notStarted}</span>}
                 {t.status === "off" && (<>
                   <div style={{ color: "var(--sc-warning)", fontWeight: 600 }}>{TIE_OUT_COPY.off(fmtMoney(Math.abs(t.diff)))}</div>

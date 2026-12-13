@@ -35,19 +35,18 @@ describe("C829 — bank-connection pieces get no 'check it against the bank' car
 });
 
 describe("C829 — a match says what it proves", () => {
-  it("★★★ history before connecting: checked since the connection day, the earlier stretch named as not statement-checked", () => {
+  it("★★★ history before connecting: checked since the connection day — and (C843) no caveat about the earlier stretch", () => {
     const [t] = bankTieOut({ connections: [conn([card])], bankAccounts: accts, balanceOf: () => 1721.7,
       feedLines: [line("2026-06-04"), line("2026-11-27"), line("2026-05-01", "removed")] });
     expect(t.status).toBe("match");
     expect(t.checkedSince).toMatch(/^2026-12-0[12]$/);   // local day of 15:00 UTC
     expect(t.historyFrom).toBe("2026-06-04");            // a withdrawn line doesn't count as history
     const s = TIE_OUT_COPY.checkedSince(t);
-    expect(s).toMatch(/^Checked against your bank's balance since /);
-    expect(s).toMatch(/haven't been checked against a statement\.$/);
-    expect(s).toContain("Jun");
+    expect(s).toMatch(/^Checked against your bank since [^.]+\.$/);
+    expect(s).not.toMatch(/statement|Jun/);   // C843 — the operator asked for it off
   });
   it("★★ no history before connecting: just the date, no warning", () => {
-    expect(TIE_OUT_COPY.checkedSince({ checkedSince: "2026-12-01", historyFrom: "2026-12-03" })).toMatch(/^Checked against your bank's balance since [^.]+\.$/);
+    expect(TIE_OUT_COPY.checkedSince({ checkedSince: "2026-12-01", historyFrom: "2026-12-03" })).toMatch(/^Checked against your bank since [^.]+\.$/);
     expect(TIE_OUT_COPY.checkedSince({ checkedSince: "2026-12-01", historyFrom: null })).not.toMatch(/statement/);
   });
   it("★ no connection date: says nothing rather than guessing", () => {
@@ -57,6 +56,6 @@ describe("C829 — a match says what it proves", () => {
   });
   it("★★ wired: shown on Home only under a match (never beside a difference)", () => {
     const src = readFileSync("src/components/HomeBankSync.jsx", "utf8");
-    expect(src).toContain('{t.status === "match" && TIE_OUT_COPY.checkedSince(t) && <div data-bank-tie-since');
+    expect(src).toContain('{t.status === "match" && !(cs && cs.status === "match") && TIE_OUT_COPY.checkedSince(t) && <div data-bank-tie-since');   // C843 — not under a statement match
   });
 });

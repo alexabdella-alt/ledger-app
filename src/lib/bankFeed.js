@@ -528,14 +528,11 @@ export const TIE_OUT_COPY = {
   more: "Your books show more than the bank — something may be counted twice. The possible doubles are listed.",
   less: "Your books show less than the bank — something may be missing, or a charge may still be pending at the bank (pending ones come in once they post).",
   doubles: "Possible doubles",
-  // ★★ C829 — said under a match, so it claims exactly what is proven: since connecting, checked; before, only received.
-  checkedSince: ({ checkedSince, historyFrom } = {}) => {
-    if (!checkedSince) return null;
-    const since = fmtDate(checkedSince);
-    return historyFrom && historyFrom < checkedSince
-      ? `Checked against your bank's balance since ${since}. Transactions from ${fmtDate(historyFrom)} to then came from your bank but haven't been checked against a statement.`
-      : `Checked against your bank's balance since ${since}.`;
-  },
+  // ★★ C829 — said under a match, so it claims exactly what is proven: checked against the bank since connecting.
+  // ★ C843 (operator: "do we want that on there?") — the earlier caveat ("transactions from … haven't been checked
+  // against a statement") is gone: the owner can do nothing with it, it reads as "something may be wrong", and once a
+  // card's monthly statement matches it is no longer true. Home drops this line entirely under a statement match.
+  checkedSince: ({ checkedSince } = {}) => (checkedSince ? `Checked against your bank since ${fmtDate(checkedSince)}.` : null),
 };
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -556,7 +553,8 @@ export function cardStatementChecks({ connections = [], bankAccounts = [], balan
       const ba = (bankAccounts || []).find((b) => String(b.id) === String(a.bank_account_id));
       if (!ba || !ba.gl_code) continue;
       const base = { bankAccountId: String(ba.id), connectionId: c.id, name: feedAccountName(a, c.institution_name) };
-      if (a.statement_status === "needs_consent" || a.statement_status === "unsupported" || a.statement_status === "not_enabled") {   // C842
+      // C842 — not switched on at Plaid; C843 — not_ready: approved, but the card company hasn't sent a statement yet
+      if (a.statement_status === "needs_consent" || a.statement_status === "unsupported" || a.statement_status === "not_enabled" || a.statement_status === "not_ready") {
         if (!a.statement_date) { out.push({ ...base, status: a.statement_status }); continue; }
       }
       if (!a.statement_date || a.statement_balance == null) continue;
@@ -583,12 +581,14 @@ export const CARD_STATEMENT_COPY = {
   match: (c) => `✓ Last statement (${fmtDate(c.date)}): ${fmtMoney(c.statement)} owed — matches your books`,
   off: (c) => `Your last statement (${fmtDate(c.date)}) says ${fmtMoney(c.statement)} owed, but your books say ${fmtMoney(c.expected)} on that date — ${fmtMoney(Math.abs(c.diff))} apart. Our team is looking into it.`,
   beforeBooks: (c) => `Your last statement (${fmtDate(c.date)}) closed before your books start — the next one will be checked.`,
-  needsConsent: "Allow statement checks so we can compare your books with this card's monthly statement.",
-  allow: "Allow statement checks",
+  // ★ C843 — a real button, and the sentence says what it costs ("one approval"), not the button's name again
+  needsConsent: "Also check this card against its monthly statement — it takes one approval in Plaid's window.",
+  allow: "Turn on statement checks",
   unsupported: "This card company doesn't share its monthly statement with us, so this card is checked against its live balance only.",
   // ★ C842 — Plaid refused the permission (not switched on for us yet): said, never a window that can't grant it
   notEnabled: "Statement checks aren't switched on for us at Plaid yet, so this card is checked against its live balance only.",
   tryAgain: "Try again",
+  notReady: "Statement checks are on — this card will be checked against its monthly statement once the card company sends it (usually within a day).",   // C843
   refusedNow: "Plaid isn't allowing statement checks for us yet — nothing was changed. This card is still checked against its live balance.",
   closedEarly: "Nothing changed — the Plaid window closed before it finished, so statement checks are still off.",
   reauthClosed: (inst) => `Nothing changed — the window closed before it finished, so ${inst || "your bank"} still needs you to sign in again.`,
